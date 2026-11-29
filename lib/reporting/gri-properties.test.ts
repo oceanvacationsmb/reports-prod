@@ -88,7 +88,8 @@ describe("GRI property address", () => {
       month: 11,
       year: 2026
     }, [{ name: "NMB - 3104-2", reportAddress: "" }]);
-    assert.ok(report.html.includes(guestyAddress));
+    assert.ok(report.html.includes(guestyAddress.split(", United States")[0]));
+    assert.doesNotMatch(report.html, /United States of America/i);
     assert.equal(report.html.includes("Property address needed"), false);
     assert.equal(report.html.includes("gri-address-hint"), false);
   });
@@ -161,7 +162,8 @@ describe("GRI property address", () => {
       month: 11,
       year: 2026
     }, [{ name: "GC - 1463", reportAddress: address }]);
-    assert.ok(report.html.includes(address));
+    assert.ok(report.html.includes(address.split(", United States")[0]));
+    assert.doesNotMatch(report.html, /United States of America/i);
     assert.ok(report.html.includes("$2,962.64"));
     assert.equal(report.html.includes("$9,000.00"), false);
     assert.equal(report.summary.grossPayout, 2962.64);
