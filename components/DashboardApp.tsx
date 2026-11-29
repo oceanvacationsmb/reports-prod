@@ -164,7 +164,7 @@ type LockResponse = {
   report: ReportResponse;
 };
 
-type TabKey = "reports" | "taxes" | "simpleReports" | "income" | "owners" | "expenses" | "saved" | "settings" | "archive" | "taxSettings" | "toolSettings";
+type TabKey = "reports" | "taxes" | "simpleReports" | "income" | "owners" | "expenses" | "saved" | "settings" | "archive" | "taxSettings" | "toolSettings" | "vendorSettings" | "expenseTypeSettings";
 
 const reportOptions: { key: ReportKey; label: string; adminOnly?: boolean }[] = [
   { key: "statement", label: "Statement" },
@@ -300,6 +300,8 @@ export function DashboardApp({ user }: { user: SessionUser }) {
   if (!isAdmin) return <OwnerPortal user={user} />;
 
   const [tab, setTab] = useState<TabKey>("reports");
+  const [openNav, setOpenNav] = useState<TabKey | null>("reports");
+  const [expenseSettingsOpen, setExpenseSettingsOpen] = useState(false);
   const [owners, setOwners] = useState<Owner[]>([]);
   const [expenses, setExpenses] = useState<Expense[]>([]);
   const [savedReports, setSavedReports] = useState<SavedReport[]>([]);
@@ -1693,6 +1695,51 @@ export function DashboardApp({ user }: { user: SessionUser }) {
     )
     .sort((a, b) => a.property.localeCompare(b.property) || a.type.localeCompare(b.type));
   const reportIsAdminOnly = ["summary", "allOwnersTax"].includes(reportForm.reportKey);
+  const expenseTypeEditor = (
+    <section>
+      <div className="charge-heading">
+        <strong>Types</strong>
+        <button
+          className="secondary-action small"
+          type="button"
+          onClick={() => {
+            setExpenseTypeEditingId("");
+            setExpenseTypeForm(emptyExpenseTypeForm);
+          }}
+        >
+          <Plus size={16} />
+          Add new
+        </button>
+      </div>
+      <div className="lookup-editor-row">
+        <input
+          value={expenseTypeForm.name}
+          onChange={(event) => setExpenseTypeForm({ name: event.target.value })}
+          placeholder="Type name"
+        />
+        <button className="secondary-action small" type="button" onClick={saveExpenseType} disabled={!expenseTypeForm.name.trim() || busy === "expense-type"}>
+          <Save size={16} />
+          {expenseTypeEditingId ? "Update" : "Add"}
+        </button>
+      </div>
+      <div className="lookup-list">
+        {expenseTypes.map((expenseType) => (
+          <div key={expenseType._id}>
+            <span>{expenseType.name}</span>
+            <div className="card-actions">
+              <button className="icon-button" type="button" onClick={() => editExpenseType(expenseType)} title="Edit type">
+                <Pencil size={16} />
+              </button>
+              <button className="icon-button danger" type="button" onClick={() => deleteExpenseType(expenseType._id)} title="Delete type">
+                <Trash2 size={16} />
+              </button>
+            </div>
+          </div>
+        ))}
+      </div>
+    </section>
+  );
+
   function renderExpenseForm(inDialog = false) {
     return (
       <form className="editor-panel compact" onSubmit={saveExpense}>
@@ -1785,48 +1832,7 @@ export function DashboardApp({ user }: { user: SessionUser }) {
         </button>
         {manageExpenseLists && (
           <div className="expense-lookup-manager">
-            <section>
-              <div className="charge-heading">
-                <strong>Types</strong>
-                <button
-                  className="secondary-action small"
-                  type="button"
-                  onClick={() => {
-                    setExpenseTypeEditingId("");
-                    setExpenseTypeForm(emptyExpenseTypeForm);
-                  }}
-                >
-                  <Plus size={16} />
-                  Add new
-                </button>
-              </div>
-              <div className="lookup-editor-row">
-                <input
-                  value={expenseTypeForm.name}
-                  onChange={(event) => setExpenseTypeForm({ name: event.target.value })}
-                  placeholder="Type name"
-                />
-                <button className="secondary-action small" type="button" onClick={saveExpenseType} disabled={!expenseTypeForm.name.trim() || busy === "expense-type"}>
-                  <Save size={16} />
-                  {expenseTypeEditingId ? "Update" : "Add"}
-                </button>
-              </div>
-              <div className="lookup-list">
-                {expenseTypes.map((expenseType) => (
-                  <div key={expenseType._id}>
-                    <span>{expenseType.name}</span>
-                    <div className="card-actions">
-                      <button className="icon-button" type="button" onClick={() => editExpenseType(expenseType)} title="Edit type">
-                        <Pencil size={16} />
-                      </button>
-                      <button className="icon-button danger" type="button" onClick={() => deleteExpenseType(expenseType._id)} title="Delete type">
-                        <Trash2 size={16} />
-                      </button>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </section>
+            {expenseTypeEditor}
             <section>
               <div className="charge-heading">
                 <strong>Vendors</strong>
@@ -1909,7 +1915,7 @@ export function DashboardApp({ user }: { user: SessionUser }) {
   }
 
   const reportSectionActive = ["simpleReports", "taxes", "income", "saved"].includes(tab);
-  const settingsSectionActive = ["settings", "owners", "archive", "taxSettings", "toolSettings"].includes(tab);
+  const settingsSectionActive = ["settings", "owners", "archive", "taxSettings", "toolSettings", "vendorSettings", "expenseTypeSettings"].includes(tab);
   const navSections: { key: TabKey; label: string; icon: typeof Home; active: boolean; links: [TabKey, string][] }[] = [
     { key: "reports", label: "Statements", icon: BarChart3, active: tab === "reports" || tab === "expenses",
       links: [["reports", "Statements"], ["expenses", "Expenses"]] },
@@ -1919,7 +1925,7 @@ export function DashboardApp({ user }: { user: SessionUser }) {
   if (isAdmin) {
     navSections.push(
       { key: "settings", label: "Settings", icon: Settings, active: settingsSectionActive,
-        links: [["owners", "Owners"], ["taxSettings", "Property taxes"], ["archive", "Archive properties"], ["toolSettings", "Tools Settings"], ["settings", "General"]] }
+        links: [["owners", "Owner Settings"], ["taxSettings", "Tax Settings"], ["archive", "Archive properties"], ["toolSettings", "Tools Settings"], ["settings", "General"]] }
     );
   }
   const includedRecipients = batchRecipients.filter((recipient) => recipient.included);
@@ -1938,17 +1944,37 @@ export function DashboardApp({ user }: { user: SessionUser }) {
         <nav className="dashboard-navigation" aria-label="Dashboard">
           {navSections.map(({ key, label, icon: Icon, active, links }) => (
             <div className="dashboard-nav-group" key={key}>
-              <button type="button" className={active ? "active" : ""} aria-expanded={links.length ? active : undefined} onClick={() => setTab(key)}>
+              <button type="button" className={active ? "active" : ""} aria-expanded={openNav === key} onClick={() => setOpenNav((current) => current === key ? null : key)}>
                 <Icon size={18} />
                 <span>{label}</span>
               </button>
-              {active && links.length > 0 && (
+              {openNav === key && (
                 <div className="dashboard-nav-submenu" role="group" aria-label={label}>
                   {links.map(([link, title]) => (
                     <button type="button" key={link} className={tab === link ? "active" : ""} aria-current={tab === link ? "page" : undefined} onClick={() => setTab(link)}>
                       {title}
                     </button>
                   ))}
+                  {key === "settings" && (
+                    <>
+                      <button type="button" aria-expanded={expenseSettingsOpen}
+                        onClick={() => setExpenseSettingsOpen((current) => !current)}>
+                        Expenses Settings
+                      </button>
+                      {expenseSettingsOpen && (
+                        <div className="dashboard-nav-submenu" role="group" aria-label="Expenses Settings">
+                          <button type="button" className={tab === "vendorSettings" ? "active" : ""}
+                            aria-current={tab === "vendorSettings" ? "page" : undefined} onClick={() => setTab("vendorSettings")}>
+                            Vendor Settings
+                          </button>
+                          <button type="button" className={tab === "expenseTypeSettings" ? "active" : ""}
+                            aria-current={tab === "expenseTypeSettings" ? "page" : undefined} onClick={() => setTab("expenseTypeSettings")}>
+                            Type
+                          </button>
+                        </div>
+                      )}
+                    </>
+                  )}
                 </div>
               )}
             </div>
@@ -1972,11 +1998,12 @@ export function DashboardApp({ user }: { user: SessionUser }) {
                   ? "Taxes"
                   : tab === "simpleReports"
                     ? "Reports"
-                    : tab === "archive" ? "Archive properties" : selectedOwner?.name || user.displayName || "Reports"}
+                    : tab === "archive" ? "Archive properties" : tab === "vendorSettings" ? "Vendor Settings"
+                      : tab === "expenseTypeSettings" ? "Expense Types" : selectedOwner?.name || user.displayName || "Reports"}
             </h1>
           </div>
           <div className="topbar-actions">
-            {isAdmin && (!reportSectionActive || tab === "saved") && tab !== "archive" && tab !== "toolSettings" && (
+            {isAdmin && (!reportSectionActive || tab === "saved") && tab !== "archive" && !["toolSettings", "vendorSettings", "expenseTypeSettings"].includes(tab) && (
               <select value={selectedOwnerId} onChange={(event) => setSelectedOwnerId(event.target.value)}>
                 <option value="">All owners</option>
                 {visibleOwners.map((owner) => (
@@ -2649,7 +2676,11 @@ export function DashboardApp({ user }: { user: SessionUser }) {
           </section>
         )}
 
-        {(tab === "settings" || tab === "taxSettings") && isAdmin && (
+        {tab === "expenseTypeSettings" && isAdmin && (
+          <section className="editor-panel compact">{expenseTypeEditor}</section>
+        )}
+
+        {(tab === "settings" || tab === "taxSettings" || tab === "vendorSettings") && isAdmin && (
           <section className="split-view single-view">
             {tab === "settings" && <form className="editor-panel compact" onSubmit={saveSettings}>
               <div className="panel-heading">
@@ -2800,7 +2831,7 @@ export function DashboardApp({ user }: { user: SessionUser }) {
               </form>
               </>}
 
-              {tab === "settings" && <form className="editor-panel compact" onSubmit={saveVendor}>
+              {tab === "vendorSettings" && <form className="editor-panel compact" onSubmit={saveVendor}>
                 <div className="panel-heading">
                   <CircleDollarSign size={20} />
                   <h2>{vendorEditingId ? "Edit Vendor" : "Vendors"}</h2>
