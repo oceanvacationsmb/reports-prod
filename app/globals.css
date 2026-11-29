@@ -544,6 +544,23 @@ select:disabled {
   font-size: 0.9rem;
 }
 
+.toolbox-nav-submenu a,
+.toolbox-nav-submenu > span {
+  display: flex;
+  align-items: center;
+  min-height: 34px;
+  padding: 4px 10px;
+  border-radius: var(--radius);
+  color: #fffdf7;
+  font-size: 0.9rem;
+  text-decoration: none;
+}
+
+.toolbox-nav-submenu a:hover,
+.toolbox-nav-submenu a:focus-visible {
+  background: rgba(255, 253, 247, 0.12);
+}
+
 .toolbox-list {
   display: grid;
   gap: 12px;

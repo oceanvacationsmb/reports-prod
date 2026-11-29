@@ -193,7 +193,7 @@ describe("GRI listing names", () => {
     const unitC = buildOwnerReport(owner, rows, [], settings, { ...request, property: "MB - Tuscan C" });
     const unitB = buildOwnerReport(owner, rows, [], settings, { ...request, property: "MB - Tuscan B" });
     assert.equal(unitC.summary.reservations, 2);
-    assert.equal(Math.round(unitC.summary.grossPayout * 100), 597297);
+    assert.equal(Math.round(Number(unitC.summary.grossPayout) * 100), 597297);
     assert.equal(unitB.summary.reservations, 1);
     assert.equal(unitB.summary.grossPayout, 2962.64);
   });
