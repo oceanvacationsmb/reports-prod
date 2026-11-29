@@ -467,17 +467,21 @@ function griStoredProperty(propertyName: string, properties: PropertyLike[]) {
   return ordered.find((item) => item.street || item.city || item.state || item.postalCode || item.reportAddress?.trim()) || ordered[0];
 }
 
+function withoutGriCountry(address: string) {
+  return address.trim().replace(/(?:,\s*|\s+)United States(?: of America)?\.?$/i, "");
+}
+
 export function griPropertyAddress(
   propertyName: string,
   properties: PropertyLike[],
   rows: Array<{ property?: string; listingAddress?: string }>
 ) {
   const official = savedReportAddress(propertyName, properties);
-  if (official) return official;
+  if (official) return withoutGriCountry(official);
   const counts = new Map<string, number>();
   for (const row of rows) {
     if (!sameProperty(row.property, propertyName)) continue;
-    const address = row.listingAddress?.trim();
+    const address = withoutGriCountry(row.listingAddress || "");
     if (!address) continue;
     counts.set(address, (counts.get(address) || 0) + 1);
   }
