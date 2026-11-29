@@ -1,5 +1,6 @@
 "use client";
 
+import { Building2 } from "lucide-react";
 import { useEffect, useState, type FormEvent } from "react";
 
 type Tool = { id: string; title: string; url: string };
@@ -14,6 +15,53 @@ async function requestTools(method = "GET", body?: { title: string; url: string 
   const data = await response.json();
   if (!response.ok) throw new Error(data.error || "Unable to update the ToolBox.");
   return data.tools as Tool[];
+}
+
+const preferredToolOrder = [
+  "Guesty", "Locks Manager", "Shared Calendar", "Airbnb Host Page",
+  "Airbnb Resolution", "Collage", "Owners Dashboard", "Comp Tool", "Docusign"
+];
+
+function toolPosition(tool: Tool) {
+  const position = preferredToolOrder.indexOf(tool.title);
+  return position < 0 ? preferredToolOrder.length : position;
+}
+
+export function ToolBoxNav() {
+  const [open, setOpen] = useState(false);
+  const [tools, setTools] = useState<Tool[]>([]);
+  const [status, setStatus] = useState("");
+
+  useEffect(() => {
+    if (!open) return;
+    const controller = new AbortController();
+    setStatus("Loading tools…");
+    requestTools("GET", undefined, controller.signal)
+      .then((items) => {
+        setTools(items.sort((left, right) => toolPosition(left) - toolPosition(right)));
+        setStatus(items.length ? "" : "No tools added yet.");
+      })
+      .catch((error) => {
+        if (!controller.signal.aborted) setStatus(error.message);
+      });
+    return () => controller.abort();
+  }, [open]);
+
+  return (
+    <div className="dashboard-nav-group">
+      <button type="button" className={open ? "active" : ""} aria-expanded={open} onClick={() => setOpen(!open)}>
+        <Building2 size={18} />
+        <span>ToolBox</span>
+      </button>
+      {open && (
+        <div className="dashboard-nav-submenu toolbox-nav-submenu" role="group" aria-label="ToolBox">
+          {status ? <span role="status">{status}</span> : tools.map((tool) => (
+            <a key={tool.id} href={tool.url} target="_blank" rel="noopener noreferrer">{tool.title}</a>
+          ))}
+        </div>
+      )}
+    </div>
+  );
 }
 
 export function ToolBox({ edit = false }: { edit?: boolean }) {

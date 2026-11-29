@@ -30,7 +30,7 @@ import { AdminIncome } from "@/components/AdminIncome";
 import { OwnerPortal } from "@/components/OwnerPortal";
 import { SimpleReportsPage } from "@/components/SimpleReportsPage";
 import { TaxesPage } from "@/components/TaxesPage";
-import { ToolBox } from "@/components/ToolBox";
+import { ToolBox, ToolBoxNav } from "@/components/ToolBox";
 import { JurisdictionSelect, JurisdictionSettings } from "@/components/JurisdictionSettings";
 import { batchConfirmCopy, batchResultTitle, type BatchRecipient } from "@/lib/owner-batch";
 import { reportPropertyChoices, reportYearChoices, sameProperty } from "@/lib/reporting/report-options";
@@ -164,7 +164,7 @@ type LockResponse = {
   report: ReportResponse;
 };
 
-type TabKey = "reports" | "taxes" | "simpleReports" | "income" | "owners" | "expenses" | "saved" | "settings" | "archive" | "taxSettings" | "toolSettings" | "toolbox";
+type TabKey = "reports" | "taxes" | "simpleReports" | "income" | "owners" | "expenses" | "saved" | "settings" | "archive" | "taxSettings" | "toolSettings";
 
 const reportOptions: { key: ReportKey; label: string; adminOnly?: boolean }[] = [
   { key: "statement", label: "Statement" },
@@ -1919,8 +1919,7 @@ export function DashboardApp({ user }: { user: SessionUser }) {
   if (isAdmin) {
     navSections.push(
       { key: "settings", label: "Settings", icon: Settings, active: settingsSectionActive,
-        links: [["owners", "Owners"], ["taxSettings", "Property taxes"], ["archive", "Archive properties"], ["toolSettings", "Tools Settings"], ["settings", "General"]] },
-      { key: "toolbox", label: "ToolBox", icon: Building2, active: tab === "toolbox", links: [] }
+        links: [["owners", "Owners"], ["taxSettings", "Property taxes"], ["archive", "Archive properties"], ["toolSettings", "Tools Settings"], ["settings", "General"]] }
     );
   }
   const includedRecipients = batchRecipients.filter((recipient) => recipient.included);
@@ -1954,6 +1953,7 @@ export function DashboardApp({ user }: { user: SessionUser }) {
               )}
             </div>
           ))}
+          {isAdmin && <ToolBoxNav key={tab} />}
         </nav>
         <button className="logout-button" onClick={logout}>
           <LogOut size={18} />
@@ -1976,7 +1976,7 @@ export function DashboardApp({ user }: { user: SessionUser }) {
             </h1>
           </div>
           <div className="topbar-actions">
-            {isAdmin && (!reportSectionActive || tab === "saved") && tab !== "archive" && tab !== "toolbox" && tab !== "toolSettings" && (
+            {isAdmin && (!reportSectionActive || tab === "saved") && tab !== "archive" && tab !== "toolSettings" && (
               <select value={selectedOwnerId} onChange={(event) => setSelectedOwnerId(event.target.value)}>
                 <option value="">All owners</option>
                 {visibleOwners.map((owner) => (
@@ -1998,7 +1998,6 @@ export function DashboardApp({ user }: { user: SessionUser }) {
           </div>
         )}
 
-        {tab === "toolbox" && isAdmin && <ToolBox key="toolbox" />}
         {tab === "toolSettings" && isAdmin && <ToolBox key="settings" edit />}
         {tab === "taxes" && <TaxesPage />}
 
