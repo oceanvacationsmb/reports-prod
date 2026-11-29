@@ -318,7 +318,9 @@ export function recurringExpenses(owner: OwnerLike, startDate: string, endDate: 
 
 function matchesGriListing(listing: string, selectedProperty: string) {
   return sameProperty(listing, selectedProperty) ||
-    (sameProperty(selectedProperty, "MB - Tuscan C") && sameProperty(listing, "MB-TUS-CR"));
+    (sameProperty(selectedProperty, "MB - Tuscan C") && sameProperty(listing, "MB-TUS-CR")) ||
+    (sameProperty(selectedProperty, "NMB - 1704") && sameProperty(listing, "NMB - 1704 Perrin")) ||
+    (sameProperty(selectedProperty, "NMB - 1705") && sameProperty(listing, "NMB - 1705 Holly"));
 }
 
 function filterRows(rows: NormalizedReservation[], request: ReportRequest, startDate: string, endDate: string) {

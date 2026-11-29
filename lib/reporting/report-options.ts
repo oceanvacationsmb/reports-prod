@@ -21,6 +21,12 @@ export function reportPropertyChoices(...groups: Array<Array<string | undefined 
   return names.sort((left, right) => left.localeCompare(right));
 }
 
+export function griAssignedProperties(owner?: { name: string; properties?: string[] }) {
+  const assigned = owner?.properties || [];
+  if (owner?.name.trim().toUpperCase() !== "SSK G REALTY LLC") return assigned;
+  return [...assigned, "NMB - 1501", "NMB - 1704", "NMB - 1705"];
+}
+
 export function reportYearChoices(today = new Date()) {
   const year = today.getFullYear();
   return {
