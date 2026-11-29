@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { Download, Printer } from "lucide-react";
-import { reportPropertyChoices, reportYearChoices, sameProperty } from "@/lib/reporting/report-options";
+import { griAssignedProperties, reportPropertyChoices, reportYearChoices, sameProperty } from "@/lib/reporting/report-options";
 import { ownerReportReservationQuery } from "@/lib/reporting/reservation-query";
 
 type OwnerChoice = {
@@ -44,7 +44,7 @@ export function SimpleReportsPage({ owners, onEditOwner }: { owners: OwnerChoice
   const owner = owners.find((item) => item._id === ownerId);
   const properties = useMemo(() => {
     const names: string[] = [];
-    for (const name of reportPropertyChoices(owner?.properties || [], discoveredProperties)) {
+    for (const name of reportPropertyChoices(griAssignedProperties(owner), discoveredProperties)) {
       if (!names.some((existing) => sameProperty(existing, name))) names.push(name);
     }
     return names;
@@ -52,7 +52,7 @@ export function SimpleReportsPage({ owners, onEditOwner }: { owners: OwnerChoice
   const property = properties.length === 1 ? properties[0] : selectedProperty;
 
   useEffect(() => {
-    if (!ownerId || owner?.properties?.some((name) => name.trim())) return;
+    if (!ownerId || griAssignedProperties(owner).some((name) => name.trim())) return;
     const controller = new AbortController();
     const query = ownerReportReservationQuery(Number(year));
     const params = new URLSearchParams({
@@ -69,7 +69,7 @@ export function SimpleReportsPage({ owners, onEditOwner }: { owners: OwnerChoice
   function chooseOwner(nextOwnerId: string) {
     setOwnerId(nextOwnerId);
     setDiscoveredProperties([]);
-    setLookupBusy(!owners.find((item) => item._id === nextOwnerId)?.properties?.some((name) => name.trim()) && Boolean(nextOwnerId));
+    setLookupBusy(!griAssignedProperties(owners.find((item) => item._id === nextOwnerId)).some((name) => name.trim()) && Boolean(nextOwnerId));
     setProperty("");
     setReport(null);
     setError("");

@@ -299,8 +299,8 @@ export function DashboardApp({ user }: { user: SessionUser }) {
   const isAdmin = user.role === "admin";
   if (!isAdmin) return <OwnerPortal user={user} />;
 
-  const [tab, setTab] = useState<TabKey>("reports");
-  const [openNav, setOpenNav] = useState<TabKey | null>("reports");
+  const [tab, setTab] = useState<TabKey | null>(null);
+  const [openNav, setOpenNav] = useState<TabKey | null>(null);
   const [expenseSettingsOpen, setExpenseSettingsOpen] = useState(false);
   const [owners, setOwners] = useState<Owner[]>([]);
   const [expenses, setExpenses] = useState<Expense[]>([]);
@@ -1914,8 +1914,8 @@ export function DashboardApp({ user }: { user: SessionUser }) {
     );
   }
 
-  const reportSectionActive = ["simpleReports", "taxes", "income", "saved"].includes(tab);
-  const settingsSectionActive = ["settings", "owners", "archive", "taxSettings", "toolSettings", "vendorSettings", "expenseTypeSettings"].includes(tab);
+  const reportSectionActive = ["simpleReports", "taxes", "income", "saved"].some((key) => key === tab);
+  const settingsSectionActive = ["settings", "owners", "archive", "taxSettings", "toolSettings", "vendorSettings", "expenseTypeSettings"].some((key) => key === tab);
   const navSections: { key: TabKey; label: string; icon: typeof Home; active: boolean; links: [TabKey, string][] }[] = [
     { key: "reports", label: "Statements", icon: BarChart3, active: tab === "reports" || tab === "expenses",
       links: [["reports", "Statements"], ["expenses", "Expenses"]] },
@@ -1987,7 +1987,7 @@ export function DashboardApp({ user }: { user: SessionUser }) {
         </button>
       </aside>
 
-      <section className={tab === "reports" ? "workspace statement-workspace" : "workspace"}>
+      {tab && <section className={tab === "reports" ? "workspace statement-workspace" : "workspace"}>
         <header className="topbar">
           <div>
             <span>{isAdmin ? "Admin" : "Owner"} workspace</span>
@@ -2869,7 +2869,7 @@ export function DashboardApp({ user }: { user: SessionUser }) {
             </div>
           </section>
         )}
-      </section>
+      </section>}
 
       {expenseDialogOpen && (
         <dialog
