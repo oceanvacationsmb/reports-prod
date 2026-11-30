@@ -96,7 +96,6 @@ export function TaxesPage() {
         line(group.destination, 12);
         for (const row of group.rows) line(`${row.property}: ${money(row.amountToReport)} | tax ${money(row.totalTax)}`);
       }
-      line("Horry County, Myrtle Beach, and North Myrtle Beach forms are not included.");
       const missing = files.filter((file) => !file.pdf).map((file) => file.name);
       if (missing.length) line(`Unavailable PDFs: ${missing.join(", ")}`, 10);
       for (const file of files) {
@@ -189,6 +188,23 @@ export function TaxesPage() {
             <h2>SC MyDORWAY</h2>
             <p>Amount to report for review <strong>{money(report.amountToReport)}</strong></p>
           </section>
+          {report.groups.map((group) => (
+            <section className="tax-group" key={group.destination}>
+              <h2>{group.destination}</h2>
+              <div className="table-wrap">
+                <table>
+                  <thead><tr><th>Property</th><th>Amount to report</th><th>Total tax</th></tr></thead>
+                  <tbody>{group.rows.map((row) => (
+                    <tr key={row.property}>
+                      <td>{row.property}{row.address && <small className="tax-property-address">{row.address}</small>}</td>
+                      <td>{money(row.amountToReport)}</td><td>{money(row.totalTax)}</td>
+                    </tr>
+                  ))}</tbody>
+                  <tfoot><tr><th>Total</th><th>{money(group.amountToReport)}</th><th>{money(group.totalTax)}</th></tr></tfoot>
+                </table>
+              </div>
+            </section>
+          ))}
           {generateKey > 0 && <TaxFormsPanel key={`${year}-${month}-${generateKey}`} month={month} year={year} monthsLate={monthsLate || "0"} onGenerated={setFiles} />}
         </>
       )}

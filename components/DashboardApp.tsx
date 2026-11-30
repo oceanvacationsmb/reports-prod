@@ -313,6 +313,7 @@ export function DashboardApp({ user }: { user: SessionUser }) {
   const [ownerSaveStatus, setOwnerSaveStatus] = useState<{ id: string; error: boolean; text: string } | null>(null);
   const [creatingOwner, setCreatingOwner] = useState(false);
   const [expenseEditingId, setExpenseEditingId] = useState("");
+  const [taxOwnerId, setTaxOwnerId] = useState("");
   const [propertyEditingId, setPropertyEditingId] = useState("");
   const [vendorEditingId, setVendorEditingId] = useState("");
   const [expenseTypeEditingId, setExpenseTypeEditingId] = useState("");
@@ -1914,6 +1915,11 @@ export function DashboardApp({ user }: { user: SessionUser }) {
     );
   }
 
+  const taxOwner = visibleOwners.find((owner) => owner._id === taxOwnerId);
+  const taxProperties = taxOwnerId
+    ? properties.filter((property) => taxOwner?.properties?.some((name) => sameProperty(name, property.name)))
+    : properties;
+
   const reportSectionActive = ["simpleReports", "income", "saved"].some((key) => key === tab);
   const settingsSectionActive = ["settings", "owners", "archive", "taxSettings", "toolSettings", "vendorSettings", "expenseTypeSettings"].some((key) => key === tab);
   const navSections: { key: TabKey; label: string; icon: typeof Home; active: boolean; links: [TabKey | "summary", string][] }[] = [
@@ -2014,12 +2020,12 @@ export function DashboardApp({ user }: { user: SessionUser }) {
                   ? "Taxes"
                   : tab === "simpleReports"
                     ? "Reports"
-                    : tab === "archive" ? "Archive properties" : tab === "vendorSettings" ? "Vendor Settings"
+                    : tab === "taxSettings" ? "Tax Settings" : tab === "archive" ? "Archive properties" : tab === "vendorSettings" ? "Vendor Settings"
                       : tab === "expenseTypeSettings" ? "Expense Types" : selectedOwner?.name || user.displayName || "Reports"}
             </h1>
           </div>
           <div className="topbar-actions">
-            {isAdmin && ((!reportSectionActive && tab !== "taxes") || tab === "saved") && tab !== "archive" && !["toolSettings", "vendorSettings", "expenseTypeSettings"].includes(tab) && (
+            {isAdmin && ((!reportSectionActive && tab !== "taxes") || tab === "saved") && tab !== "archive" && !["taxSettings", "toolSettings", "vendorSettings", "expenseTypeSettings"].includes(tab) && (
               <select value={selectedOwnerId} onChange={(event) => setSelectedOwnerId(event.target.value)}>
                 <option value="">All owners</option>
                 {visibleOwners.map((owner) => (
@@ -2737,12 +2743,24 @@ export function DashboardApp({ user }: { user: SessionUser }) {
                   <h2>{propertyEditingId ? "Edit Property" : "Properties"}</h2>
                 </div>
                 <label>
+                  Owner
+                  <select value={taxOwnerId} onChange={(event) => {
+                    setTaxOwnerId(event.target.value);
+                    setPropertyEditingId("");
+                    setPropertyForm(emptyPropertyForm);
+                  }}>
+                    <option value="">All owners</option>
+                    {visibleOwners.map((owner) => <option key={owner._id} value={owner._id}>{owner.name}</option>)}
+                  </select>
+                </label>
+                <label>
                   Select property
                   <select
                     value={propertyForm.name}
                     onChange={(event) => {
                       const propertyName = event.target.value;
                       if (!propertyName) {
+                        setPropertyEditingId("");
                         setPropertyForm({ ...emptyPropertyForm, taxFlags: new Set() });
                         return;
                       }
@@ -2750,7 +2768,7 @@ export function DashboardApp({ user }: { user: SessionUser }) {
                     }}
                   >
                     <option value="">New property</option>
-                    {properties.map((property) => (
+                    {taxProperties.map((property) => (
                       <option key={property._id} value={property.name}>
                         {property.name}
                       </option>
@@ -2789,6 +2807,7 @@ export function DashboardApp({ user }: { user: SessionUser }) {
                   Managed through
                   <input type="date" value={propertyForm.managedTo} onChange={(event) => setPropertyForm({ ...propertyForm, managedTo: event.target.value })} />
                 </label>
+                <details><summary>Filing account override</summary>
                 <JurisdictionSelect value={propertyForm.jurisdictionId} onChange={(jurisdictionId) => setPropertyForm({ ...propertyForm, jurisdictionId })} />
                 <label>
                   Municipality
@@ -2798,8 +2817,9 @@ export function DashboardApp({ user }: { user: SessionUser }) {
                     placeholder="Myrtle Beach, Horry County, North Myrtle Beach"
                   />
                 </label>
+                </details>
                 <div className="flag-row">
-                  {["SC", "MB", "NMB", "SSB", "HC", "GTC"].map((flag) => (
+                  {Object.entries({ SC: "South Carolina", MB: "Myrtle Beach", NMB: "North Myrtle Beach", SSB: "Surfside Beach", HC: "Horry County", GTC: "Georgetown County" }).map(([flag, label]) => (
                     <label key={flag}>
                       <input
                         type="checkbox"
@@ -2811,7 +2831,7 @@ export function DashboardApp({ user }: { user: SessionUser }) {
                           setPropertyForm({ ...propertyForm, taxFlags: next });
                         }}
                       />
-                      {flag}
+                      {label}
                     </label>
                   ))}
                 </div>
@@ -2838,7 +2858,7 @@ export function DashboardApp({ user }: { user: SessionUser }) {
                   </div>
                 )}
                 <div className="chip-list">
-                  {properties.map((property) => (
+                  {taxProperties.map((property) => (
                     <button className="chip-button" type="button" key={property._id} onClick={() => loadPropertySettings(property.name)}>
                       {property.name}
                     </button>

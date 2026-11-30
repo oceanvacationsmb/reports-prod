@@ -1,12 +1,12 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Download } from "lucide-react";
+import { Check, Download, X } from "lucide-react";
 
 export type GeneratedTaxPdf = { id: string; name: string; pdf?: string; error?: string };
 
 type Filing = {
-  jurisdictions: Array<{ settings: { id: string; name: string }; active: boolean }>;
+  jurisdictions: Array<{ settings: { id: string; name: string; formKind: string }; active: boolean }>;
   unassigned: Array<{ property: string; amountToReport: number }>;
 };
 
@@ -28,9 +28,20 @@ export function TaxFormsPanel({ month, year, monthsLate, onGenerated }: {
         if (!response.ok) throw new Error(data.error || "Unable to generate tax PDFs.");
         if (controller.signal.aborted) return;
         const filing: Filing = data.filing;
-        const generated = filing.jurisdictions.filter((item) => item.active).map(({ settings }) => {
-          const output = data.forms.find((file: GeneratedTaxPdf) => file.id === settings.id);
-          return { id: settings.id, name: settings.name, pdf: output?.pdf, error: output?.error };
+        const expected = [
+          ["georgetown", "Georgetown County"],
+          ["surfside", "Surfside Beach"],
+          ["horry", "Horry County"],
+          ["myrtle", "Myrtle Beach"],
+          ["north-myrtle", "North Myrtle Beach"]
+        ];
+        const generated = expected.flatMap(([kind, name]) => {
+          const matches = filing.jurisdictions.filter((item) => item.settings.formKind === kind);
+          if (!matches.length) return [{ id: kind, name, error: "PDF generation is not connected for this jurisdiction." }] as GeneratedTaxPdf[];
+          return matches.map(({ settings }) => {
+            const output = data.forms.find((file: GeneratedTaxPdf) => file.id === settings.id);
+            return { id: settings.id, name: settings.name, pdf: output?.pdf, error: output?.error };
+          });
         });
         setFiles(generated);
         setUnassigned(filing.unassigned);
@@ -59,18 +70,23 @@ export function TaxFormsPanel({ month, year, monthsLate, onGenerated }: {
   return (
     <section className="editor-panel screen-controls">
       <h2>Tax PDFs</h2>
-      <p className="helper-line">Horry County, Myrtle Beach, and North Myrtle Beach forms are not included in this packet.</p>
       {busy && <p role="status">Generating PDFs…</p>}
       {error && <p role="alert">{error}</p>}
       {unassigned.length > 0 && <p role="alert">No PDF generated for {unassigned.map(({ property }) => property).join(", ")}.</p>}
       {!busy && !error && files.length === 0 && <p>No tax PDFs are available for this period.</p>}
       {files.map((file) => (
-        <div key={file.id}>
-          <button className="secondary-action" type="button" disabled={!file.pdf} onClick={() => openPdf(file)}>
-            <Download size={16} />
-            {file.name}{file.id.startsWith("uploaded-") ? " draft PDF" : " PDF"}
-          </button>
-          {file.error && <p role="alert">{file.error}</p>}
+        <div key={file.id} className="tax-pdf-status">
+          {file.pdf
+            ? <Check aria-label="PDF generated" color="#177245" size={20} />
+            : <span title={file.error || "PDF unavailable."} tabIndex={0} aria-label={file.error || "PDF unavailable."}>
+                <X aria-hidden="true" color="#a62725" size={20} />
+              </span>}
+          {file.pdf ? (
+            <button className="secondary-action" type="button" onClick={() => openPdf(file)}>
+              <Download size={16} />
+              {file.name}{file.id.startsWith("uploaded-") ? " draft PDF" : " PDF"}
+            </button>
+          ) : <span title={file.error || "PDF unavailable."}>{file.name}</span>}
         </div>
       ))}
     </section>

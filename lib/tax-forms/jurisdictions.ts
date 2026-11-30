@@ -50,8 +50,8 @@ export function jurisdictionSettings(doc: Record<string, unknown>): Jurisdiction
     hospitalityRate: Number(doc.hospitalityRate || 0),
     discountRate: Number(doc.discountRate || 0),
     penaltyRatePerMonth: Number(doc.penaltyRatePerMonth ?? 0.05),
-    signatureName: text(doc.signatureName),
-    position: text(doc.position),
+    signatureName: "TZAHI ISRAEL",
+    position: "Admin",
     phone: text(doc.phone),
     hasTemplate: Boolean(doc.templateFilename) || doc.formKind === "georgetown" || doc.formKind === "surfside"
   };

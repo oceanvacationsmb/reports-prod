@@ -5,6 +5,7 @@ import { sameProperty } from "@/lib/reporting/report-options";
 
 export type TaxPropertyRow = {
   property: string;
+  address?: string;
   amountToReport: number;
   totalTax: number;
 };
@@ -175,6 +176,7 @@ export function buildPropertyTaxReport(
     const total = totalsByProperty.get(name.toLowerCase());
     const row = {
       property: name,
+      ...(property?.reportAddress?.trim() ? { address: property.reportAddress.trim() } : {}),
       amountToReport: cents(total?.amountToReport || 0),
       totalTax: cents(total?.totalTax || 0)
     };
