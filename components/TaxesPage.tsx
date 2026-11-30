@@ -68,12 +68,10 @@ export function TaxesPage({ testMode = false }: { testMode?: boolean }) {
 
   const [files, setFiles] = useState<GeneratedTaxPdf[]>([]);
 
-  async function printPacket() {
-    if (!report) return;
-    const tab = window.open("about:blank", "_blank");
-    if (!tab) return;
-    tab.opener = null;
-    try {
+  const [packetUrl, setPacketUrl] = useState("");
+  const [packetStatus, setPacketStatus] = useState("");
+
+  async function buildPacket(report: PropertyTaxReport, files: GeneratedTaxPdf[]) {
       const { PDFDocument, StandardFonts } = await import("pdf-lib");
       const packet = await PDFDocument.create();
       const font = await packet.embedFont(StandardFonts.Helvetica);
@@ -117,8 +115,54 @@ export function TaxesPage({ testMode = false }: { testMode?: boolean }) {
         pages.forEach((formPage) => packet.addPage(formPage));
       }
       if (testMode) packet.addJavaScript("PrintTaxReports", "this.print({bUI: true, bSilent: false});");
-      const bytes = new Uint8Array(await packet.save());
-      tab.location.href = URL.createObjectURL(new Blob([bytes], { type: "application/pdf" }));
+      return new Blob([new Uint8Array(await packet.save())], { type: "application/pdf" });
+  }
+
+  useEffect(() => {
+    if (!testMode || !report || !files.some((file) => file.pdf)) return;
+    let current = true;
+    let url = "";
+    const controller = new AbortController();
+    setPacketStatus("Preparing print packetâ€¦");
+    void (async () => {
+      try {
+        const packet = await buildPacket(report, files);
+        if (!current) return;
+        url = URL.createObjectURL(packet);
+        setPacketUrl(url);
+        if (files.some((file) => !file.pdf)) {
+          setPacketStatus("Print packet is incomplete. Tax History saves only complete packages.");
+          return;
+        }
+        const result = await fetch(`/api/tax-history?year=${year}&month=${month}`, {
+          method: "POST", body: packet, signal: controller.signal
+        });
+        if (!result.ok) throw new Error("Unable to save the report to Tax History.");
+        const saved = await result.json() as { id: string };
+        if (current) {
+          setPacketUrl(`/api/tax-history?id=${encodeURIComponent(saved.id)}`);
+          setPacketStatus("Saved to Tax History.");
+        }
+      } catch (error) {
+        if (current) setPacketStatus(error instanceof Error ? error.message : "Unable to prepare the print packet.");
+      }
+    })();
+    return () => {
+      current = false;
+      controller.abort();
+      setPacketUrl("");
+      setPacketStatus("");
+      if (url) URL.revokeObjectURL(url);
+    };
+  }, [testMode, report, files, year, month]);
+
+  async function printPacket() {
+    if (!report) return;
+    const tab = window.open("about:blank", "_blank");
+    if (!tab) return;
+    tab.opener = null;
+    try {
+      tab.location.href = URL.createObjectURL(await buildPacket(report, files));
     } catch {
       tab.close();
       setError("Unable to open the print packet. Generate the PDFs and try again.");
@@ -150,19 +194,25 @@ export function TaxesPage({ testMode = false }: { testMode?: boolean }) {
             ))}
           </select>
         </label>
-        <label>
+        {!testMode && <label>
           Months late
           <input type="number" min="0" max="24" value={monthsLate} onChange={(event) => { setMonthsLate(event.target.value); setGenerateKey(0); setFiles([]); }} />
-        </label>
+        </label>}
         <button className="primary-action" type="button" onClick={() => { setFiles([]); setGenerateKey((current) => current + 1); }} disabled={!canPrint || Number(monthsLate) < 0 || Number(monthsLate) > 24 || !Number.isInteger(Number(monthsLate))}>
           <FileText size={18} />
           {testMode ? "Generate Tax Reports" : "Generate"}
         </button>
-        <button className="secondary-action" type="button" onClick={() => void printPacket()} disabled={!canPrint || !files.some((file) => file.pdf)}>
+        {testMode ? (
+          packetUrl
+            ? <a className="secondary-action" href={packetUrl} target="_blank" rel="noopener noreferrer"><Printer size={18} />Print Reports</a>
+            : <button className="secondary-action" type="button" disabled><Printer size={18} />Print Reports</button>
+        ) : <button className="secondary-action" type="button" onClick={() => void printPacket()} disabled={!canPrint || !files.some((file) => file.pdf)}>
           <Printer size={18} />
-          {testMode ? "Print Reports" : "Print"}
-        </button>
+          Print
+        </button>}
       </form>
+
+      {testMode && packetStatus && <p className="helper-line" role="status">{packetStatus}</p>}
 
       {busy && (
         <p className="helper-line" role="status">
