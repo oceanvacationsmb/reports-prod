@@ -27,7 +27,7 @@ function toolPosition(tool: Tool) {
   return position < 0 ? preferredToolOrder.length : position;
 }
 
-export function ToolBoxNav() {
+export function ToolBoxNav({ refreshKey }: { refreshKey: string | null }) {
   const [open, setOpen] = useState(false);
   const [tools, setTools] = useState<Tool[]>([]);
   const [status, setStatus] = useState("");
@@ -45,7 +45,7 @@ export function ToolBoxNav() {
         if (!controller.signal.aborted) setStatus(error.message);
       });
     return () => controller.abort();
-  }, [open]);
+  }, [open, refreshKey]);
 
   return (
     <div className="dashboard-nav-group">

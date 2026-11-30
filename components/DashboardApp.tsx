@@ -300,7 +300,7 @@ export function DashboardApp({ user }: { user: SessionUser }) {
   if (!isAdmin) return <OwnerPortal user={user} />;
 
   const [tab, setTab] = useState<TabKey | null>(null);
-  const [openNav, setOpenNav] = useState<TabKey | null>(null);
+  const [openNav, setOpenNav] = useState<TabKey[]>(["reports"]);
   const [expenseSettingsOpen, setExpenseSettingsOpen] = useState(false);
   const [owners, setOwners] = useState<Owner[]>([]);
   const [expenses, setExpenses] = useState<Expense[]>([]);
@@ -1944,11 +1944,11 @@ export function DashboardApp({ user }: { user: SessionUser }) {
         <nav className="dashboard-navigation" aria-label="Dashboard">
           {navSections.map(({ key, label, icon: Icon, active, links }) => (
             <div className="dashboard-nav-group" key={key}>
-              <button type="button" className={active ? "active" : ""} aria-expanded={openNav === key} onClick={() => setOpenNav((current) => current === key ? null : key)}>
+              <button type="button" className={active ? "active" : ""} aria-expanded={openNav.includes(key)} onClick={() => setOpenNav((current) => current.includes(key) ? current.filter((section) => section !== key) : [...current, key])}>
                 <Icon size={18} />
                 <span>{label}</span>
               </button>
-              {openNav === key && (
+              {openNav.includes(key) && (
                 <div className="dashboard-nav-submenu" role="group" aria-label={label}>
                   {links.map(([link, title]) => {
                     const selected = link === "summary"
@@ -1995,7 +1995,7 @@ export function DashboardApp({ user }: { user: SessionUser }) {
               )}
             </div>
           ))}
-          {isAdmin && <ToolBoxNav key={tab} />}
+          {isAdmin && <ToolBoxNav refreshKey={tab} />}
         </nav>
         <button className="logout-button" onClick={logout}>
           <LogOut size={18} />
