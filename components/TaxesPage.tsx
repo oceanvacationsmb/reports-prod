@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { FileText, Printer } from "lucide-react";
-import { TaxFormsPanel } from "@/components/TaxFormsPanel";
+import { TaxFormsPanel, type GeneratedTaxPdf } from "@/components/TaxFormsPanel";
 import type { PropertyTaxReport } from "@/lib/reporting/report-taxes";
 
 const months = [
@@ -66,6 +66,65 @@ export function TaxesPage() {
   const [generateKey, setGenerateKey] = useState(0);
   const [monthsLate, setMonthsLate] = useState("0");
 
+  const [files, setFiles] = useState<GeneratedTaxPdf[]>([]);
+
+  async function printPacket() {
+    if (!report) return;
+    const tab = window.open("about:blank", "_blank");
+    if (!tab) return;
+    tab.opener = null;
+    try {
+      const { PDFDocument, StandardFonts } = await import("pdf-lib");
+      const packet = await PDFDocument.create();
+      const font = await packet.embedFont(StandardFonts.Helvetica);
+      let page = packet.addPage([612, 792]);
+      let y = 738;
+      const line = (text: string, size = 10) => {
+        if (y < 54) { page = packet.addPage([612, 792]); y = 738; }
+        const safeText = text.replace(/[^\x20-\x7E]/g, " ");
+        page.drawText(safeText, { x: 46, y, size, font });
+        y -= size + 8;
+      };
+      line("Ocean Vacations | Tax Report", 18);
+      line(report.periodLabel, 13);
+      line(`Amount to report: ${money(report.amountToReport)} | Collected tax: ${money(report.totalTax)}`);
+      line("SC MyDORWAY", 14);
+      line(`Amount to review: ${money(report.amountToReport)}`);
+      line("Review eligibility and adjustments, then enter the amount in MyDORWAY.");
+      line("Provide the net taxable sales and address for each reportable location.");
+      for (const group of report.groups) {
+        line(group.destination, 12);
+        for (const row of group.rows) line(`${row.property}: ${money(row.amountToReport)} | tax ${money(row.totalTax)}`);
+      }
+      line("Horry County, Myrtle Beach, and North Myrtle Beach forms are not included.");
+      const missing = files.filter((file) => !file.pdf).map((file) => file.name);
+      if (missing.length) line(`Unavailable PDFs: ${missing.join(", ")}`, 10);
+      for (const file of files) {
+        if (!file.pdf) continue;
+        const bytes = Uint8Array.from(atob(file.pdf), (character) => character.charCodeAt(0));
+        const pdf = await PDFDocument.load(bytes);
+        // Paint filled widgets before copying, so values survive merging.
+        const form = pdf.getForm();
+        for (const field of form.getFields()) {
+          for (const widget of field.acroField.getWidgets()) {
+            if (widget.getAppearances()?.normal) continue;
+            const { width, height } = widget.getRectangle();
+            const blank = pdf.context.formXObject([], { BBox: [0, 0, width, height] });
+            widget.setNormalAppearance(pdf.context.register(blank));
+          }
+        }
+        form.flatten({ updateFieldAppearances: false });
+        const pages = await packet.copyPages(pdf, pdf.getPageIndices());
+        pages.forEach((formPage) => packet.addPage(formPage));
+      }
+      const bytes = new Uint8Array(await packet.save());
+      tab.location.href = URL.createObjectURL(new Blob([bytes], { type: "application/pdf" }));
+    } catch {
+      tab.close();
+      setError("Unable to open the print packet. Generate the PDFs and try again.");
+    }
+  }
+
   const canPrint = Boolean(report && !busy && !error);
 
   return (
@@ -73,7 +132,7 @@ export function TaxesPage() {
       <form className="control-grid screen-controls" onSubmit={(event) => event.preventDefault()}>
         <label>
           Month
-          <select value={month} disabled={busy} onChange={(event) => { setMonth(event.target.value); setGenerateKey(0); }}>
+          <select value={month} disabled={busy} onChange={(event) => { setMonth(event.target.value); setGenerateKey(0); setFiles([]); }}>
             {months.map((label, index) => (
               <option key={label} value={String(index + 1)}>
                 {label}
@@ -83,7 +142,7 @@ export function TaxesPage() {
         </label>
         <label>
           Year
-          <select value={year} disabled={busy} onChange={(event) => { setYear(event.target.value); setGenerateKey(0); }}>
+          <select value={year} disabled={busy} onChange={(event) => { setYear(event.target.value); setGenerateKey(0); setFiles([]); }}>
             {years.map((value) => (
               <option key={value} value={String(value)}>
                 {value}
@@ -93,13 +152,13 @@ export function TaxesPage() {
         </label>
         <label>
           Months late
-          <input type="number" min="0" max="24" value={monthsLate} onChange={(event) => { setMonthsLate(event.target.value); setGenerateKey(0); }} />
+          <input type="number" min="0" max="24" value={monthsLate} onChange={(event) => { setMonthsLate(event.target.value); setGenerateKey(0); setFiles([]); }} />
         </label>
-        <button className="primary-action" type="button" onClick={() => setGenerateKey((current) => current + 1)} disabled={!canPrint || Number(monthsLate) < 0 || Number(monthsLate) > 24 || !Number.isInteger(Number(monthsLate))}>
+        <button className="primary-action" type="button" onClick={() => { setFiles([]); setGenerateKey((current) => current + 1); }} disabled={!canPrint || Number(monthsLate) < 0 || Number(monthsLate) > 24 || !Number.isInteger(Number(monthsLate))}>
           <FileText size={18} />
           Generate
         </button>
-        <button className="secondary-action" type="button" onClick={() => window.print()} disabled={!canPrint}>
+        <button className="secondary-action" type="button" onClick={() => void printPacket()} disabled={!canPrint || !files.some((file) => file.pdf)}>
           <Printer size={18} />
           Print
         </button>
@@ -129,74 +188,10 @@ export function TaxesPage() {
           <section className="editor-panel">
             <h2>SC MyDORWAY</h2>
             <p>Amount to report for review <strong>{money(report.amountToReport)}</strong></p>
-            <p className="helper-line">Each property is counted once in this total. Review its state filing eligibility and any adjustments before filing.</p>
           </section>
-          {generateKey > 0 && <TaxFormsPanel key={`${year}-${month}-${generateKey}`} month={month} year={year} monthsLate={monthsLate || "0"} />}
+          {generateKey > 0 && <TaxFormsPanel key={`${year}-${month}-${generateKey}`} month={month} year={year} monthsLate={monthsLate || "0"} onGenerated={setFiles} />}
         </>
       )}
-
-      {!busy && !error && report && report.properties > 0 && (
-        <article className="tax-print">
-          <header className="tax-print-heading">
-            <span>Report Taxes</span>
-            <h2>{report.periodLabel}</h2>
-            {report.reservationsUsed === 0 && (
-              <p className="tax-empty-note">No reservations in {months[Number(month) - 1]} {year} yet, so nothing to report.</p>
-            )}
-          </header>
-          <div className="metric-grid">
-            <div className="metric">
-              <span>Properties</span>
-              <strong>{report.properties}</strong>
-            </div>
-            <div className="metric">
-              <span>Reservations used</span>
-              <strong>{report.reservationsUsed}</strong>
-            </div>
-            <div className="metric">
-              <span>Amount to report</span>
-              <strong>{money(report.amountToReport)}</strong>
-            </div>
-            <div className="metric">
-              <span>Total tax</span>
-              <strong>{money(report.totalTax)}</strong>
-            </div>
-          </div>
-          {report.groups.map((group) => (
-            <section className="tax-group" key={group.destination}>
-              <h2>{group.destination}</h2>
-              <div className="table-wrap">
-                <table>
-                  <thead>
-                    <tr>
-                      <th>Property name</th>
-                      <th>Amount to report</th>
-                      <th>Total tax</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {group.rows.map((row) => (
-                      <tr key={row.property}>
-                        <td>{row.property}</td>
-                        <td>{money(row.amountToReport)}</td>
-                        <td>{money(row.totalTax)}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                  <tfoot>
-                    <tr>
-                      <th>Total</th>
-                      <th>{money(group.amountToReport)}</th>
-                      <th>{money(group.totalTax)}</th>
-                    </tr>
-                  </tfoot>
-                </table>
-              </div>
-            </section>
-          ))}
-        </article>
-      )}
-
     </section>
   );
 }
