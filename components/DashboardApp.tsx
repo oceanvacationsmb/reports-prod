@@ -1914,13 +1914,13 @@ export function DashboardApp({ user }: { user: SessionUser }) {
     );
   }
 
-  const reportSectionActive = ["simpleReports", "taxes", "income", "saved"].some((key) => key === tab);
+  const reportSectionActive = ["simpleReports", "income", "saved"].some((key) => key === tab);
   const settingsSectionActive = ["settings", "owners", "archive", "taxSettings", "toolSettings", "vendorSettings", "expenseTypeSettings"].some((key) => key === tab);
-  const navSections: { key: TabKey; label: string; icon: typeof Home; active: boolean; links: [TabKey, string][] }[] = [
-    { key: "reports", label: "Statements", icon: BarChart3, active: tab === "reports" || tab === "expenses",
-      links: [["reports", "Statements"], ["expenses", "Expenses"]] },
+  const navSections: { key: TabKey; label: string; icon: typeof Home; active: boolean; links: [TabKey | "summary", string][] }[] = [
+    { key: "reports", label: "Accounting", icon: BarChart3, active: tab === "reports" || tab === "expenses" || tab === "taxes",
+      links: [["reports", "Statement"], ["expenses", "Expenses"], ["summary", "Summary"], ["taxes", "Taxes"]] },
     { key: "simpleReports", label: "Reports", icon: FileText, active: reportSectionActive,
-      links: [["simpleReports", "GRI"], ["taxes", "Taxes"], ...(isAdmin ? [["income", "Income"] as [TabKey, string]] : []), ["saved", "Saved"]] }
+      links: [["simpleReports", "GRI"], ...(isAdmin ? [["income", "Income"] as [TabKey, string]] : []), ["saved", "Saved"]] }
   ];
   if (isAdmin) {
     navSections.push(
@@ -1950,11 +1950,27 @@ export function DashboardApp({ user }: { user: SessionUser }) {
               </button>
               {openNav === key && (
                 <div className="dashboard-nav-submenu" role="group" aria-label={label}>
-                  {links.map(([link, title]) => (
-                    <button type="button" key={link} className={tab === link ? "active" : ""} aria-current={tab === link ? "page" : undefined} onClick={() => setTab(link)}>
-                      {title}
-                    </button>
-                  ))}
+                  {links.map(([link, title]) => {
+                    const selected = link === "summary"
+                      ? tab === "reports" && reportForm.reportKey === "summary"
+                      : tab === link && (link !== "reports" || reportForm.reportKey !== "summary");
+                    return (
+                      <button type="button" key={link} className={selected ? "active" : ""} aria-current={selected ? "page" : undefined}
+                        onClick={() => {
+                          if (link === "reports" || link === "summary") {
+                            setReportForm((current) => ({
+                              ...current,
+                              reportKey: link === "summary" ? "summary" : "statement",
+                              property: "",
+                              month: current.month === "full-year" ? String(new Date().getMonth() + 1) : current.month
+                            }));
+                          }
+                          setTab(link === "summary" ? "reports" : link);
+                        }}>
+                        {title}
+                      </button>
+                    );
+                  })}
                   {key === "settings" && (
                     <>
                       <button type="button" aria-expanded={expenseSettingsOpen}
@@ -2003,7 +2019,7 @@ export function DashboardApp({ user }: { user: SessionUser }) {
             </h1>
           </div>
           <div className="topbar-actions">
-            {isAdmin && (!reportSectionActive || tab === "saved") && tab !== "archive" && !["toolSettings", "vendorSettings", "expenseTypeSettings"].includes(tab) && (
+            {isAdmin && ((!reportSectionActive && tab !== "taxes") || tab === "saved") && tab !== "archive" && !["toolSettings", "vendorSettings", "expenseTypeSettings"].includes(tab) && (
               <select value={selectedOwnerId} onChange={(event) => setSelectedOwnerId(event.target.value)}>
                 <option value="">All owners</option>
                 {visibleOwners.map((owner) => (

@@ -57,7 +57,7 @@ function ratesOf(settings: JurisdictionSettings): TaxRates {
   return {
     accommodationRate: settings.accommodationRate,
     hospitalityRate: settings.hospitalityRate,
-    discountRate: settings.discountRate,
+    discountRate: settings.formKind === "surfside" ? settings.discountRate || 0.02 : settings.discountRate,
     penaltyRatePerMonth: settings.penaltyRatePerMonth
   };
 }
