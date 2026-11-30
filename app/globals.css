@@ -4300,3 +4300,14 @@ tr:last-child td {
     padding-top: 7px;
   }
 }
+
+.tax-pdf-status {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-block: 8px;
+}
+.tax-property-address {
+  display: block;
+  color: var(--muted);
+}

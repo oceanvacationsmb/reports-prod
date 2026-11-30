@@ -236,12 +236,13 @@ export function JurisdictionSettings() {
       {field("state", "State")}
       {field("postalCode", "ZIP")}
       {field("email", "Email")}
+      <details>
+        <summary>Calculation settings</summary>
       {field("accommodationRate", "Accommodations rate (0.03 = 3%)")}
       {field("hospitalityRate", "Hospitality rate (0.01 = 1%)")}
       {field("discountRate", "Timely filing discount (0.02 = 2%)")}
       {field("penaltyRatePerMonth", "Penalty per late month (0.05 = 5%)")}
-      {field("signatureName", "Signature")}
-      {field("position", "Position")}
+      </details>
       {field("phone", "Phone")}
       <button className="secondary-action" disabled={busy === "save"}>
         <Save size={17} />
