@@ -7,7 +7,7 @@ const sources = [
   { name: "Myrtle Beach", url: "https://cms6.revize.com/revize/myrtlebeachsc/HOSP%20Blank%202022%20Form%20%28FILLABLE%29.pdf?t=202212061522470" },
   { name: "North Myrtle Beach", url: "https://www.nmb.us/DocumentCenter/View/512/Hospitality-Fee-Submission-Form-PDF" },
   { name: "Surfside Beach", url: "https://www.surfsidebeach.org/DocumentCenter/View/4894/Hospitality-Accommodations-and-Admissions-Tax-Form-2026-Fillable" },
-  { name: "Georgetown County", url: "https://www.gtcounty.org/DocumentCenter/View/573/Hospitality-and-Accommodation-Tax-Reporting-Form-PDF" }
+  { name: "Georgetown County", url: "https://www.gtcountysc.gov/DocumentCenter/View/573/Hospitality-and-Accommodation-Tax-Reporting-Form-PDF" }
 ];
 
 async function inspectForm({ name, url }: (typeof sources)[number]) {
