@@ -185,7 +185,7 @@ export function propertyLocation(rows: ScheduleRow[]) {
   return lines[0];
 }
 
-function fillSurfside(form: Form, font: PDFFont, filled: FilledReturn) {
+function fillSurfside(page: PDFPage, form: Form, font: PDFFont, filled: FilledReturn) {
   const settings = filled.settings;
   const result = filled.result;
   const put = (name: string, value: string, required = false) => writeText(form, font, name, value, required);
@@ -200,11 +200,26 @@ function fillSurfside(form: Form, font: PDFFont, filled: FilledReturn) {
   put("Total Gross Proceeds", amount(result, "4"), true);
   put("Line 4 x .01", amount(result, "5"), true);
   put("Line 5 x .05", amount(result, "6"), true);
-  put("Hospitality Discount If Filed Timely", amount(result, "7"), true);
+
   put("Total Hospitatlity Fee", amount(result, "8"), true);
   put("Line 2 x .005", amount(result, "9"), true);
   put("Line 9 x .05", amount(result, "10"), true);
-  put("Accomadations Discount If Filed Timely", amount(result, "11"), true);
+  const sharedDiscount = form.getFieldMaybe("Discount For Returns Filed Timely");
+  if (sharedDiscount && !form.getFieldMaybe("Hospitality Discount If Filed Timely")) {
+    // The uploaded city PDF links both discount boxes to one field value.
+    const boxes = sharedDiscount.acroField.getWidgets().map((widget) => widget.getRectangle()).sort((a, b) => b.y - a.y);
+    if (boxes.length !== 2) throw new Error("Expected two Surfside discount boxes.");
+    form.removeField(sharedDiscount);
+    [amount(result, "7"), amount(result, "11")].forEach((value, index) => {
+      const box = boxes[index];
+      const field = form.createTextField(index === 0 ? "Hospitality Discount If Filed Timely" : "Accomadations Discount If Filed Timely");
+      field.addToPage(page, { x: box.x, y: box.y, width: box.width, height: box.height, borderWidth: 0, font });
+      put(field.getName(), value, true);
+    });
+  } else {
+    put("Hospitality Discount If Filed Timely", amount(result, "7"), true);
+    put("Accomadations Discount If Filed Timely", amount(result, "11"), true);
+  }
   put("Total Accomadations Tax", amount(result, "12"), true);
   put("TOTAL AMOUNT DUE", amount(result, "total"), true);
   put("Telephone", settings.phone);
@@ -217,7 +232,7 @@ export async function fillTaxForm(template: Uint8Array, filled: FilledReturn) {
   const form = pdf.getForm();
   const font = await pdf.embedFont(StandardFonts.Helvetica);
   if (filled.settings.formKind === "surfside") {
-    fillSurfside(form, font, filled);
+    fillSurfside(pdf.getPages()[0], form, font, filled);
     markMonthly(pdf, form);
   } else {
     fillGeorgetown(form, font, filled);
