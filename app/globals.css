@@ -2442,7 +2442,7 @@ tr:last-child td {
 }
 
 .tax-sheet .control-grid {
-  grid-template-columns: minmax(140px, 180px) minmax(120px, 140px) auto;
+  grid-template-columns: minmax(115px, 180px) minmax(80px, 140px) minmax(90px, 120px) auto auto;
   justify-content: start;
 }
 
@@ -4239,8 +4239,7 @@ tr:last-child td {
 }
 
 
-.dashboard-navigation button,
-.dashboard-navigation .toolbox-nav-submenu a {
+.dashboard-navigation .dashboard-nav-group > button {
   text-transform: uppercase;
   font-weight: 700;
 }
@@ -4284,5 +4283,20 @@ tr:last-child td {
   }
   .side-nav .dashboard-nav-submenu button {
     width: 100%;
+  }
+}
+
+
+.dashboard-nav-divider {
+  border-top: 1px solid rgba(255, 253, 247, 0.25);
+  margin-top: 6px;
+  padding-top: 7px;
+}
+
+@media screen and (max-width: 760px) {
+  .side-nav:has(.dashboard-nav-submenu) .dashboard-nav-group:last-child {
+    border-top: 1px solid rgba(255, 253, 247, 0.25);
+    margin-top: 6px;
+    padding-top: 7px;
   }
 }

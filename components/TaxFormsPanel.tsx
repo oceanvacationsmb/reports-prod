@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Download, FileText } from "lucide-react";
 
 type TaxLine = { line: string; label: string; amount: number; formula: string };
@@ -30,8 +30,8 @@ function money(value: number) {
   return new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(value || 0);
 }
 
-export function TaxFormsPanel({ month, year }: { month: string; year: string }) {
-  const [monthsLate, setMonthsLate] = useState("0");
+export function TaxFormsPanel({ month, year, monthsLate }: { month: string; year: string; monthsLate: string }) {
+  const [forms, setForms] = useState<Record<string, { pdf?: string; error?: string }>>({});
   const [filing, setFiling] = useState<Filing | null>(null);
   const [periodEnding, setPeriodEnding] = useState("");
   const [hospitality, setHospitality] = useState("");
@@ -39,14 +39,15 @@ export function TaxFormsPanel({ month, year }: { month: string; year: string }) 
   const [error, setError] = useState("");
   const [showEmptyLines, setShowEmptyLines] = useState<Record<string, boolean>>({});
 
-  async function preview() {
+  const preview = useCallback(async () => {
     setBusy("preview");
     setError("");
     try {
-      const response = await fetch(`/api/tax-forms?month=${month}&year=${year}&monthsLate=${monthsLate || "0"}`);
+      const response = await fetch(`/api/tax-forms?month=${month}&year=${year}&monthsLate=${monthsLate || "0"}&fill=1`);
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || "Unable to preview tax forms.");
       setFiling(data.filing);
+      setForms(Object.fromEntries(data.forms.map((form: { id: string }) => [form.id, form])));
       setPeriodEnding(data.periodEnding || "");
       setHospitality(data.surfsideHospitality || "");
     } catch (err) {
@@ -55,33 +56,20 @@ export function TaxFormsPanel({ month, year }: { month: string; year: string }) 
     } finally {
       setBusy("");
     }
-  }
+  }, [month, year, monthsLate]);
 
-  async function download(jurisdictionId: string, name: string) {
-    setBusy(jurisdictionId);
-    setError("");
-    try {
-      const response = await fetch("/api/tax-forms/pdf", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ month: Number(month), year: Number(year), monthsLate: Number(monthsLate || 0), jurisdictionId })
-      });
-      if (!response.ok) {
-        const data = await response.json().catch(() => ({}));
-        throw new Error(data.error || "pdf");
-      }
-      const blob = await response.blob();
-      const url = URL.createObjectURL(blob);
-      const link = document.createElement("a");
-      link.href = url;
-      link.download = `${name || "tax-form"}.pdf`;
-      link.click();
-      URL.revokeObjectURL(url);
-    } catch {
-      setError("Couldn't create the PDF. Try again. If it keeps failing, check this jurisdiction in Settings.");
-    } finally {
-      setBusy("");
-    }
+  useEffect(() => { void preview(); }, [preview]);
+
+  function download(jurisdictionId: string, name: string) {
+    const pdf = forms[jurisdictionId]?.pdf;
+    if (!pdf) return;
+    const bytes = Uint8Array.from(atob(pdf), (character) => character.charCodeAt(0));
+    const url = URL.createObjectURL(new Blob([bytes], { type: "application/pdf" }));
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `${name || "tax-form"}-${year}-${month.padStart(2, "0")}.pdf`;
+    link.click();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
 
   return (
@@ -90,18 +78,8 @@ export function TaxFormsPanel({ month, year }: { month: string; year: string }) 
         <FileText size={18} />
         <h2>Tax forms</h2>
       </div>
-      <p className="helper-line">Amounts come from the tax report above. Preview them, then download one PDF per jurisdiction.</p>
-      <div className="tax-form-actions">
-        <label>
-          Months late
-          <input value={monthsLate} inputMode="numeric" onChange={(event) => setMonthsLate(event.target.value.replace(/[^\d]/g, "").slice(0, 2))} />
-        </label>
-        <button className="primary-action" type="button" onClick={() => void preview()} disabled={busy === "preview"}>
-          <FileText size={18} />
-          {busy === "preview" ? "Preparing..." : "Generate Tax Forms"}
-        </button>
-      </div>
-      <p className="helper-line">Leave months late at 0 to file on time. The discount applies, and no penalty is added.</p>
+      <p className="helper-line">Review the amounts and download each completed PDF.</p>
+      {busy === "preview" && <p role="status">Preparing tax forms…</p>}
 
       {error && (
         <div className="message error" role="alert">
@@ -175,14 +153,15 @@ export function TaxFormsPanel({ month, year }: { month: string; year: string }) 
                   </details>
                 </>
               )}
+              {forms[item.settings.id]?.error && <p role="alert">{forms[item.settings.id].error}</p>}
               <button
                 className="secondary-action"
                 type="button"
-                disabled={!item.settings.hasTemplate || busy === item.settings.id}
+                disabled={!forms[item.settings.id]?.pdf}
                 onClick={() => void download(item.settings.id, item.settings.name)}
               >
                 <Download size={16} />
-                {busy === item.settings.id ? "Generating..." : item.settings.hasTemplate ? "Download PDF" : "Upload the official PDF in Settings"}
+                Download filled PDF
               </button>
             </article>
           ))}

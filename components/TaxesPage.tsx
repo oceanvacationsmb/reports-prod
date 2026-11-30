@@ -1,11 +1,9 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
-import { Printer } from "lucide-react";
+import { useEffect, useState } from "react";
+import { FileText, Printer } from "lucide-react";
 import { TaxFormsPanel } from "@/components/TaxFormsPanel";
 import type { PropertyTaxReport } from "@/lib/reporting/report-taxes";
-
-type FormSource = { name: string; url: string; status: string };
 
 const months = [
   "January",
@@ -65,26 +63,8 @@ export function TaxesPage() {
     };
   }, [month, year, reloadKey]);
 
-  const [sources, setSources] = useState<FormSource[]>([]);
-  const [sourceBusy, setSourceBusy] = useState(false);
-  const [sourceError, setSourceError] = useState("");
-
-  const inspectSources = useCallback(async () => {
-    setSourceBusy(true);
-    setSourceError("");
-    try {
-      const response = await fetch("/api/tax-forms/sources");
-      if (!response.ok) throw new Error("Unable to inspect form URLs. Try again.");
-      const data = await response.json();
-      setSources(data.sources);
-    } catch {
-      setSourceError("Unable to inspect form URLs. Try again.");
-    } finally {
-      setSourceBusy(false);
-    }
-  }, []);
-
-  useEffect(() => { void inspectSources(); }, [inspectSources]);
+  const [generateKey, setGenerateKey] = useState(0);
+  const [monthsLate, setMonthsLate] = useState("0");
 
   const canPrint = Boolean(report && !busy && !error);
 
@@ -93,7 +73,7 @@ export function TaxesPage() {
       <form className="control-grid screen-controls" onSubmit={(event) => event.preventDefault()}>
         <label>
           Month
-          <select value={month} disabled={busy} onChange={(event) => setMonth(event.target.value)}>
+          <select value={month} disabled={busy} onChange={(event) => { setMonth(event.target.value); setGenerateKey(0); }}>
             {months.map((label, index) => (
               <option key={label} value={String(index + 1)}>
                 {label}
@@ -103,7 +83,7 @@ export function TaxesPage() {
         </label>
         <label>
           Year
-          <select value={year} disabled={busy} onChange={(event) => setYear(event.target.value)}>
+          <select value={year} disabled={busy} onChange={(event) => { setYear(event.target.value); setGenerateKey(0); }}>
             {years.map((value) => (
               <option key={value} value={String(value)}>
                 {value}
@@ -111,29 +91,19 @@ export function TaxesPage() {
             ))}
           </select>
         </label>
+        <label>
+          Months late
+          <input type="number" min="0" max="24" value={monthsLate} onChange={(event) => { setMonthsLate(event.target.value); setGenerateKey(0); }} />
+        </label>
+        <button className="primary-action" type="button" onClick={() => setGenerateKey((current) => current + 1)} disabled={!canPrint || Number(monthsLate) < 0 || Number(monthsLate) > 24 || !Number.isInteger(Number(monthsLate))}>
+          <FileText size={18} />
+          Generate
+        </button>
         <button className="secondary-action" type="button" onClick={() => window.print()} disabled={!canPrint}>
           <Printer size={18} />
           Print
         </button>
       </form>
-
-      <section className="editor-panel screen-controls">
-        <h2>Official form links</h2>
-        <button className="secondary-action" type="button" disabled={sourceBusy} onClick={() => void inspectSources()}>
-          {sourceBusy ? "Checking form URLs…" : "Inspect form URLs"}
-        </button>
-        {sourceError && <p role="alert">{sourceError}</p>}
-        {sources.length > 0 && (
-          <ul aria-live="polite">
-            {sources.map((source) => (
-              <li key={source.name}>
-                <a href={source.url} target="_blank" rel="noopener noreferrer">{source.name}</a>
-                {" — "}{source.status}
-              </li>
-            ))}
-          </ul>
-        )}
-      </section>
 
       {busy && (
         <p className="helper-line" role="status">
@@ -156,12 +126,12 @@ export function TaxesPage() {
 
       {!busy && !error && report && report.properties > 0 && (
         <>
-          <section className="editor-panel screen-controls">
+          <section className="editor-panel">
             <h2>SC MyDORWAY</h2>
             <p>Amount to report for review <strong>{money(report.amountToReport)}</strong></p>
             <p className="helper-line">Each property is counted once in this total. Review its state filing eligibility and any adjustments before filing.</p>
           </section>
-          <TaxFormsPanel key={`${year}-${month}`} month={month} year={year} />
+          {generateKey > 0 && <TaxFormsPanel key={`${year}-${month}-${generateKey}`} month={month} year={year} monthsLate={monthsLate || "0"} />}
         </>
       )}
 
