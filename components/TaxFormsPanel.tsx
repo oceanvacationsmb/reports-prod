@@ -2,17 +2,19 @@
 
 import { useEffect, useState } from "react";
 import { Check, Download, X } from "lucide-react";
+import type { PropertyTaxReport } from "@/lib/reporting/report-taxes";
 
-export type GeneratedTaxPdf = { id: string; name: string; pdf?: string; error?: string };
+export type GeneratedTaxPdf = { id: string; name: string; pdf?: string; error?: string; draftReason?: string };
 
 type Filing = {
   jurisdictions: Array<{ settings: { id: string; name: string; formKind: string }; active: boolean }>;
   unassigned: Array<{ property: string; amountToReport: number }>;
 };
 
-export function TaxFormsPanel({ month, year, monthsLate, onGenerated }: {
+export function TaxFormsPanel({ month, year, monthsLate, onGenerated, testReport }: {
   month: string; year: string; monthsLate: string;
   onGenerated: (files: GeneratedTaxPdf[]) => void;
+  testReport?: PropertyTaxReport;
 }) {
   const [files, setFiles] = useState<GeneratedTaxPdf[]>([]);
   const [unassigned, setUnassigned] = useState<Filing["unassigned"]>([]);
@@ -35,7 +37,13 @@ export function TaxFormsPanel({ month, year, monthsLate, onGenerated }: {
           ["myrtle", "Myrtle Beach"],
           ["north-myrtle", "North Myrtle Beach"]
         ];
+        const overlays: GeneratedTaxPdf[] = testReport
+          ? await (await import("@/lib/tax-forms/test-overlays")).generateTestForms(testReport, Number(year), Number(month), Number(monthsLate), controller.signal)
+          : [];
+        if (controller.signal.aborted) return;
         const generated = expected.flatMap(([kind, name]) => {
+          const overlay = overlays.find((file) => file.id === kind);
+          if (overlay) return [overlay];
           const matches = filing.jurisdictions.filter((item) => item.settings.formKind === kind);
           if (!matches.length) return [{ id: kind, name, error: "PDF generation is not connected for this jurisdiction." }] as GeneratedTaxPdf[];
           return matches.map(({ settings }) => {
@@ -54,7 +62,7 @@ export function TaxFormsPanel({ month, year, monthsLate, onGenerated }: {
     }
     void generate();
     return () => controller.abort();
-  }, [month, year, monthsLate, onGenerated]);
+  }, [month, year, monthsLate, onGenerated, testReport]);
 
   function openPdf(file: GeneratedTaxPdf) {
     if (!file.pdf) return;
@@ -62,9 +70,14 @@ export function TaxFormsPanel({ month, year, monthsLate, onGenerated }: {
     const url = URL.createObjectURL(new Blob([bytes], { type: "application/pdf" }));
     const link = document.createElement("a");
     link.href = url;
-    link.download = `${file.name}-${year}-${month.padStart(2, "0")}.pdf`;
+    if (testReport) {
+      link.target = "_blank";
+      link.rel = "noopener noreferrer";
+    } else {
+      link.download = `${file.name}-${year}-${month.padStart(2, "0")}.pdf`;
+    }
     link.click();
-    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    window.setTimeout(() => URL.revokeObjectURL(url), testReport ? 60_000 : 1000);
   }
 
   return (
@@ -84,9 +97,10 @@ export function TaxFormsPanel({ month, year, monthsLate, onGenerated }: {
           {file.pdf ? (
             <button className="secondary-action" type="button" onClick={() => openPdf(file)}>
               <Download size={16} />
-              {file.name}{file.id.startsWith("uploaded-") ? " draft PDF" : " PDF"}
+              {file.name}{(file.draftReason || file.id.startsWith("uploaded-")) ? " draft PDF" : " PDF"}
             </button>
-          ) : <span title={file.error || "PDF unavailable."}>{file.name}</span>}
+          ) : <span title={file.error || "PDF unavailable."}>{file.name}{testReport && file.error ? ` — ${file.error}` : ""}</span>}
+          {testReport && file.draftReason && <small>{file.draftReason}</small>}
         </div>
       ))}
     </section>

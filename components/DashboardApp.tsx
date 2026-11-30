@@ -164,7 +164,7 @@ type LockResponse = {
   report: ReportResponse;
 };
 
-type TabKey = "reports" | "taxes" | "simpleReports" | "income" | "owners" | "expenses" | "saved" | "settings" | "archive" | "taxSettings" | "toolSettings" | "vendorSettings" | "expenseTypeSettings";
+type TabKey = "reports" | "taxes" | "taxTest" | "simpleReports" | "income" | "owners" | "expenses" | "saved" | "settings" | "archive" | "taxSettings" | "toolSettings" | "vendorSettings" | "expenseTypeSettings";
 
 const reportOptions: { key: ReportKey; label: string; adminOnly?: boolean }[] = [
   { key: "statement", label: "Statement" },
@@ -1923,8 +1923,8 @@ export function DashboardApp({ user }: { user: SessionUser }) {
   const reportSectionActive = ["simpleReports", "income", "saved"].some((key) => key === tab);
   const settingsSectionActive = ["settings", "owners", "archive", "taxSettings", "toolSettings", "vendorSettings", "expenseTypeSettings"].some((key) => key === tab);
   const navSections: { key: TabKey; label: string; icon: typeof Home; active: boolean; links: [TabKey | "summary", string][] }[] = [
-    { key: "reports", label: "Accounting", icon: BarChart3, active: tab === "reports" || tab === "expenses" || tab === "taxes",
-      links: [["reports", "Statement"], ["expenses", "Expenses"], ["summary", "Summary"], ["taxes", "Taxes"]] },
+    { key: "reports", label: "Accounting", icon: BarChart3, active: tab === "reports" || tab === "expenses" || tab === "taxes" || tab === "taxTest",
+      links: [["reports", "Statement"], ["expenses", "Expenses"], ["summary", "Summary"], ["taxes", "Taxes"], ...(isAdmin ? [["taxTest", "TAX TEST"] as [TabKey, string]] : [])] },
     { key: "simpleReports", label: "Reports", icon: FileText, active: reportSectionActive,
       links: [["simpleReports", "GRI"], ...(isAdmin ? [["income", "Income"] as [TabKey, string]] : []), ["saved", "Saved"]] }
   ];
@@ -2018,6 +2018,7 @@ export function DashboardApp({ user }: { user: SessionUser }) {
                 ? "Income"
                 : tab === "taxes"
                   ? "Taxes"
+                  : tab === "taxTest" ? "TAX TEST"
                   : tab === "simpleReports"
                     ? "Reports"
                     : tab === "taxSettings" ? "Tax Settings" : tab === "archive" ? "Archive properties" : tab === "vendorSettings" ? "Vendor Settings"
@@ -2025,7 +2026,7 @@ export function DashboardApp({ user }: { user: SessionUser }) {
             </h1>
           </div>
           <div className="topbar-actions">
-            {isAdmin && ((!reportSectionActive && tab !== "taxes") || tab === "saved") && tab !== "archive" && !["taxSettings", "toolSettings", "vendorSettings", "expenseTypeSettings"].includes(tab) && (
+            {isAdmin && ((!reportSectionActive && tab !== "taxes" && tab !== "taxTest") || tab === "saved") && tab !== "archive" && !["taxSettings", "toolSettings", "vendorSettings", "expenseTypeSettings"].includes(tab) && (
               <select value={selectedOwnerId} onChange={(event) => setSelectedOwnerId(event.target.value)}>
                 <option value="">All owners</option>
                 {visibleOwners.map((owner) => (
@@ -2048,7 +2049,8 @@ export function DashboardApp({ user }: { user: SessionUser }) {
         )}
 
         {tab === "toolSettings" && isAdmin && <ToolBox key="settings" edit />}
-        {tab === "taxes" && <TaxesPage />}
+        {tab === "taxes" && <TaxesPage key="taxes" />}
+        {tab === "taxTest" && isAdmin && <TaxesPage key="taxTest" testMode />}
 
         {tab === "simpleReports" && (
           <SimpleReportsPage

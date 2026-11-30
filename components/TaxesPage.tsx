@@ -31,7 +31,7 @@ async function readReport(month: number, year: number) {
   return data.report as PropertyTaxReport;
 }
 
-export function TaxesPage() {
+export function TaxesPage({ testMode = false }: { testMode?: boolean }) {
   const today = new Date();
   const [month, setMonth] = useState(String(today.getMonth() + 1));
   const [year, setYear] = useState(String(today.getFullYear()));
@@ -116,6 +116,7 @@ export function TaxesPage() {
         const pages = await packet.copyPages(pdf, pdf.getPageIndices());
         pages.forEach((formPage) => packet.addPage(formPage));
       }
+      if (testMode) packet.addJavaScript("PrintTaxReports", "this.print({bUI: true, bSilent: false});");
       const bytes = new Uint8Array(await packet.save());
       tab.location.href = URL.createObjectURL(new Blob([bytes], { type: "application/pdf" }));
     } catch {
@@ -155,11 +156,11 @@ export function TaxesPage() {
         </label>
         <button className="primary-action" type="button" onClick={() => { setFiles([]); setGenerateKey((current) => current + 1); }} disabled={!canPrint || Number(monthsLate) < 0 || Number(monthsLate) > 24 || !Number.isInteger(Number(monthsLate))}>
           <FileText size={18} />
-          Generate
+          {testMode ? "Generate Tax Reports" : "Generate"}
         </button>
         <button className="secondary-action" type="button" onClick={() => void printPacket()} disabled={!canPrint || !files.some((file) => file.pdf)}>
           <Printer size={18} />
-          Print
+          {testMode ? "Print Reports" : "Print"}
         </button>
       </form>
 
@@ -188,6 +189,7 @@ export function TaxesPage() {
             <h2>SC MyDORWAY</h2>
             <p>Amount to report for review <strong>{money(report.amountToReport)}</strong></p>
           </section>
+          {testMode && generateKey > 0 && <TaxFormsPanel key={`${year}-${month}-${generateKey}`} month={month} year={year} monthsLate={monthsLate || "0"} onGenerated={setFiles} testReport={report} />}
           {report.groups.map((group) => (
             <section className="tax-group" key={group.destination}>
               <h2>{group.destination}</h2>
@@ -205,7 +207,7 @@ export function TaxesPage() {
               </div>
             </section>
           ))}
-          {generateKey > 0 && <TaxFormsPanel key={`${year}-${month}-${generateKey}`} month={month} year={year} monthsLate={monthsLate || "0"} onGenerated={setFiles} />}
+          {!testMode && generateKey > 0 && <TaxFormsPanel key={`${year}-${month}-${generateKey}`} month={month} year={year} monthsLate={monthsLate || "0"} onGenerated={setFiles} />}
         </>
       )}
     </section>
