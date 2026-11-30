@@ -81,12 +81,13 @@ export function TaxFormsPanel({ month, year, monthsLate, onGenerated, testReport
   }
 
   return (
-    <section className="editor-panel screen-controls">
-      <h2>Tax PDFs</h2>
+    <section className={testReport ? "tax-test-pdfs screen-controls" : "editor-panel screen-controls"} aria-label={testReport ? "Tax PDFs" : undefined}>
+      {!testReport && <h2>Tax PDFs</h2>}
       {busy && <p role="status">Generating PDFs…</p>}
       {error && <p role="alert">{error}</p>}
       {unassigned.length > 0 && <p role="alert">No PDF generated for {unassigned.map(({ property }) => property).join(", ")}.</p>}
       {!busy && !error && files.length === 0 && <p>No tax PDFs are available for this period.</p>}
+      <div className={testReport ? "tax-test-pdf-list" : "tax-summary-contents"}>
       {files.map((file) => (
         <div key={file.id} className="tax-pdf-status">
           {file.pdf
@@ -103,6 +104,7 @@ export function TaxFormsPanel({ month, year, monthsLate, onGenerated, testReport
           {testReport && file.draftReason && <small>{file.draftReason}</small>}
         </div>
       ))}
+      </div>
     </section>
   );
 }

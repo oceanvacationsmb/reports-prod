@@ -183,7 +183,6 @@ export async function overlayTaxForm(
     }
     draw(schedule, row.property, 42, y, 10, 390);
     draw(schedule, "$" + amount(row.amountToReport), 480, y);
-    if (id === "horry") draw(schedule, "Line " + row.countyLine, 425, y);
     if (row.address) draw(schedule, row.address, 42, y + 15, 9, 430);
     y += 36;
   }

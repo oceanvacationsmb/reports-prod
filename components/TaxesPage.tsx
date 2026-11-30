@@ -172,7 +172,7 @@ export function TaxesPage({ testMode = false }: { testMode?: boolean }) {
   const canPrint = Boolean(report && !busy && !error);
 
   return (
-    <section className="view-band tax-sheet">
+    <section className={testMode ? "view-band tax-sheet tax-test" : "view-band tax-sheet"}>
       <form className="control-grid screen-controls" onSubmit={(event) => event.preventDefault()}>
         <label>
           Month
@@ -236,10 +236,12 @@ export function TaxesPage({ testMode = false }: { testMode?: boolean }) {
       {!busy && !error && report && report.properties > 0 && (
         <>
           <section className="editor-panel">
-            <h2>SC MyDORWAY</h2>
-            <p>Amount to report for review <strong>{money(report.amountToReport)}</strong></p>
-          </section>
+            <div className={testMode ? "tax-test-summary" : "tax-summary-contents"}>
+              <h2>SC MyDORWAY</h2>
+              <p>{testMode ? "Amount to report" : "Amount to report for review"} <strong>{money(report.amountToReport)}</strong></p>
+            </div>
           {testMode && generateKey > 0 && <TaxFormsPanel key={`${year}-${month}-${generateKey}`} month={month} year={year} monthsLate={monthsLate || "0"} onGenerated={setFiles} testReport={report} />}
+          </section>
           {report.groups.map((group) => (
             <section className="tax-group" key={group.destination}>
               <h2>{group.destination}</h2>
