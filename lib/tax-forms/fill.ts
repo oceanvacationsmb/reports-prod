@@ -118,7 +118,6 @@ async function appendSchedule(pdf: PDFDocument, filled: FilledReturn) {
   };
   write(`Property schedule - ${filled.settings.name}`, 14, bold);
   write(periodLabel(filled.year, filled.month), 11, font);
-  write("Taxable revenue is the tax report amount to report. Tax is this form's own tax before penalty or discount.", 9, font);
   y -= 6;
   const header = "Property";
   write(header, 10, bold);
