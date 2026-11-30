@@ -300,7 +300,7 @@ export function DashboardApp({ user }: { user: SessionUser }) {
   if (!isAdmin) return <OwnerPortal user={user} />;
 
   const [tab, setTab] = useState<TabKey | null>(null);
-  const [openNav, setOpenNav] = useState<TabKey[]>(["reports"]);
+  const [openNav, setOpenNav] = useState<TabKey[]>(["reports", "simpleReports"]);
   const [expenseSettingsOpen, setExpenseSettingsOpen] = useState(false);
   const [owners, setOwners] = useState<Owner[]>([]);
   const [expenses, setExpenses] = useState<Expense[]>([]);
@@ -1943,7 +1943,7 @@ export function DashboardApp({ user }: { user: SessionUser }) {
         </div>
         <nav className="dashboard-navigation" aria-label="Dashboard">
           {navSections.map(({ key, label, icon: Icon, active, links }) => (
-            <div className="dashboard-nav-group" key={key}>
+            <div className={`dashboard-nav-group${key === "settings" ? " dashboard-nav-divider" : ""}`} key={key}>
               <button type="button" className={active ? "active" : ""} aria-expanded={openNav.includes(key)} onClick={() => setOpenNav((current) => current.includes(key) ? current.filter((section) => section !== key) : [...current, key])}>
                 <Icon size={18} />
                 <span>{label}</span>

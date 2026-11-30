@@ -1,3 +1,5 @@
+import { readFile } from "node:fs/promises";
+import path from "node:path";
 import { connectDb } from "@/lib/db";
 import { TaxJurisdiction } from "@/lib/models";
 import type { TaxFormKind } from "@/lib/tax-forms/calculate";
@@ -50,7 +52,7 @@ export function jurisdictionSettings(doc: Record<string, unknown>): Jurisdiction
     signatureName: text(doc.signatureName),
     position: text(doc.position),
     phone: text(doc.phone),
-    hasTemplate: Boolean(doc.templateFilename)
+    hasTemplate: Boolean(doc.templateFilename) || doc.formKind === "georgetown" || doc.formKind === "surfside"
   };
 }
 
@@ -78,9 +80,14 @@ export async function jurisdictionTemplate(id: string) {
   await connectDb();
   const doc = await TaxJurisdiction.findById(id).lean() as Record<string, unknown> | null;
   if (!doc) return null;
-  const bytes = pdfBytes(doc.template);
+  const settings = jurisdictionSettings(doc);
+  const filename = settings.formKind === "surfside" ? "ssb.pdf" : "GTC.pdf";
+  const bytes = pdfBytes(doc.template) || await readFile(path.join(process.cwd(), filename)).catch((error) => {
+    if (error.code === "ENOENT") return null;
+    throw error;
+  });
   return {
-    settings: { ...jurisdictionSettings(doc), hasTemplate: Boolean(bytes?.length) },
+    settings: { ...settings, hasTemplate: Boolean(bytes?.length) },
     bytes
   };
 }

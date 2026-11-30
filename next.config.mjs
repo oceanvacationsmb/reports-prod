@@ -2,7 +2,8 @@
 const nextConfig = {
   outputFileTracingIncludes: {
     "/api/reports/pdf/*": ["./node_modules/@sparticuz/chromium/bin/**/*"],
-    "/api/tax-forms/pdf": ["./node_modules/@neslinesli93/qpdf-wasm/dist/**/*"],
+    "/api/tax-forms": ["./node_modules/@neslinesli93/qpdf-wasm/dist/**/*", "./GTC.pdf", "./ssb.pdf"],
+    "/api/tax-forms/pdf": ["./node_modules/@neslinesli93/qpdf-wasm/dist/**/*", "./GTC.pdf", "./ssb.pdf"],
     "/api/tax-jurisdictions/*/template": ["./node_modules/@neslinesli93/qpdf-wasm/dist/**/*"]
   },
   serverExternalPackages: [
