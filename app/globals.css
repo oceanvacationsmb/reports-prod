@@ -4251,3 +4251,38 @@ tr:last-child td {
 .dashboard-navigation .toolbox-nav-submenu a {
   font-size: 0.95rem;
 }
+
+.side-nav .dashboard-navigation {
+  min-height: 0;
+  overflow-y: auto;
+  align-content: start;
+}
+.side-nav .logout-button {
+  flex-shrink: 0;
+}
+
+@media screen and (max-width: 760px) {
+  .app-shell:has(.dashboard-nav-submenu) {
+    padding-bottom: min(44vh, 340px);
+  }
+  .side-nav:has(.dashboard-nav-submenu) {
+    height: auto;
+    max-height: min(44vh, 340px);
+    overflow-y: auto;
+  }
+  .side-nav:has(.dashboard-nav-submenu) .dashboard-navigation {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: start;
+  }
+  .side-nav .dashboard-nav-submenu {
+    position: static;
+    display: grid;
+    justify-content: stretch;
+    padding: 2px 4px;
+    background: transparent;
+  }
+  .side-nav .dashboard-nav-submenu button {
+    width: 100%;
+  }
+}
