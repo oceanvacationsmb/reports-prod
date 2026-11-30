@@ -1,3 +1,4 @@
+import { defaultTaxJurisdiction } from "@/lib/tax-forms/defaults";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { connectDb } from "@/lib/db";
@@ -77,6 +78,13 @@ function pdfBytes(value: unknown) {
 }
 
 export async function jurisdictionTemplate(id: string) {
+  if (id === "uploaded-georgetown" || id === "uploaded-surfside") {
+    const kind = id === "uploaded-georgetown" ? "georgetown" : "surfside";
+    const settings = defaultTaxJurisdiction(kind);
+    const filename = kind === "surfside" ? "ssb.pdf" : "GTC.pdf";
+    const bytes = await readFile(path.join(process.cwd(), filename));
+    return { settings, bytes };
+  }
   await connectDb();
   const doc = await TaxJurisdiction.findById(id).lean() as Record<string, unknown> | null;
   if (!doc) return null;

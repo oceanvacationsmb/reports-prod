@@ -6,6 +6,7 @@ import { buildFilingActivity } from "@/lib/reporting/report-taxes";
 import { periodFromRequest } from "@/lib/reporting/reports";
 import { reservationQueryForPeriod } from "@/lib/reporting/reservation-query";
 import type { NormalizedReservation, OwnerLike, PropertyLike } from "@/lib/types";
+import { defaultsForFiling } from "@/lib/tax-forms/defaults";
 import { prepareFiling } from "@/lib/tax-forms/prepare";
 import { listJurisdictionSettings } from "@/lib/tax-forms/jurisdictions";
 
@@ -35,13 +36,13 @@ export async function loadPreparedFiling(month: number, year: number, monthsLate
     })
   );
   const activity = buildFilingActivity(owners, reservationsByOwner, settings, month, year, properties);
-  const jurisdictions = await listJurisdictionSettings();
+  const { jurisdictions, routedProperties } = defaultsForFiling(properties, await listJurisdictionSettings());
   return prepareFiling({
     periodLabel: activity.periodLabel,
     year,
     month,
     monthsLate,
-    properties,
+    properties: routedProperties,
     activity: activity.rows,
     jurisdictions
   });
