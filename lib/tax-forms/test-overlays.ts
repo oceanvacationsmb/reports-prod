@@ -117,13 +117,15 @@ export async function overlayTaxForm(
     [308, 327, 344, 363, 383, 400, 419, 455, 470, 485, 520, 539, 637].forEach((y, index) => {
       right(lines[index], 429, y);
     });
-    place(profile.business, 21, 129, 172);
-    place(profile.address, 21, 142, 172);
+    const [street, ...locality] = (profile.address || "").split(",").map((part) => part.trim());
+    place(profile.business, 21, 132, 132);
+    place(street, 21, 152, 132);
+    place(locality.join(", "), 21, 173, 132);
     place(profile.account, 202, 129, 85);
     place(profile.federalId, 295, 129, 48);
     place(profile.businessLicense, 202, 169, 85);
     place(profile.retailLicense, 291, 169, 51);
-    place("Monthly", 438, 167);
+    place("Monthly", 493, 155, 71);
     place(monthName + " " + year, 439, 111, 65);
     place(dateText(due), 518, 111);
     place(signature, 20, 685);
@@ -132,9 +134,18 @@ export async function overlayTaxForm(
     place(dateText(filedOn), 460, 685);
   } else {
     const tax = cents(gross * 0.015);
-    const filedDate = Date.UTC(filedOn.getFullYear(), filedOn.getMonth(), filedOn.getDate());
-    const discount = monthsLate === 0 && filedDate <= due.getTime() ? cents(tax * 0.02) : 0;
-    if (monthsLate === 0 && filedDate > due.getTime()) draftReason = "Confirm months late before filing.";
+    const filingDay = filedOn.toLocaleDateString("en-US", { timeZone: "America/New_York" });
+    const [filedMonth, filedDay, filedYear] = filingDay.split("/").map(Number);
+    const filedDate = Date.UTC(filedYear, filedMonth - 1, filedDay);
+    const closed = () => {
+      const day = due.getUTCDay();
+      const mlkDay = due.getUTCMonth() === 0 && day === 1 && due.getUTCDate() >= 15 && due.getUTCDate() <= 21;
+      return day === 0 || day === 6 || mlkDay;
+    };
+    while (closed()) due.setUTCDate(due.getUTCDate() + 1);
+    const discount = cents(tax * 0.02);
+    const timely = filedDate <= due.getTime();
+    if (!timely && tax > 0) draftReason = "Verify the payment date and any penalty before filing.";
     const penalty = cents(tax * 0.05 * monthsLate);
     cover(23, 106, 85, 17);
     cover(112, 106, 93, 17);
@@ -142,10 +153,16 @@ export async function overlayTaxForm(
     place(dateText(due), 132, 118);
     place(profile.account, 516, 46, 78);
     place(profile.onlineCode, 516, 76, 78);
-    [0, 0, gross].forEach((value, index) => right(value, 450, [115, 130, 145][index]));
-    [0, 0, tax, tax, discount, penalty, cents(tax - discount + penalty)].forEach((value, index) => {
-      right(value, 568, [115, 130, 145, 172, 190, 207, 234][index]);
-    });
+    right(gross, 450, 145);
+    right(tax, 568, 145);
+    right(tax, 568, 172);
+    if (timely) right(discount, 568, 190);
+    else place("On-time discount: $" + amount(discount), 31, 222);
+    right(cents(tax - (timely ? discount : 0) + penalty), 568, 234);
+    const [street, ...locality] = (profile.address || "").split(",").map((part) => part.trim());
+    place(profile.business, 31, 169, 260);
+    place(street, 31, 183, 260);
+    place(locality.join(", "), 31, 197, 260);
     place(signature, 105, 239);
   }
 

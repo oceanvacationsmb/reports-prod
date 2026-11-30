@@ -29,6 +29,7 @@ import {
 import { AdminIncome } from "@/components/AdminIncome";
 import { OwnerPortal } from "@/components/OwnerPortal";
 import { SimpleReportsPage } from "@/components/SimpleReportsPage";
+import { TaxHistory } from "@/components/TaxHistory";
 import { TaxesPage } from "@/components/TaxesPage";
 import { ToolBox, ToolBoxNav } from "@/components/ToolBox";
 import { JurisdictionSelect, JurisdictionSettings } from "@/components/JurisdictionSettings";
@@ -164,7 +165,7 @@ type LockResponse = {
   report: ReportResponse;
 };
 
-type TabKey = "reports" | "taxes" | "taxTest" | "simpleReports" | "income" | "owners" | "expenses" | "saved" | "settings" | "archive" | "taxSettings" | "toolSettings" | "vendorSettings" | "expenseTypeSettings";
+type TabKey = "reports" | "taxes" | "taxTest" | "taxHistory" | "simpleReports" | "income" | "owners" | "expenses" | "saved" | "settings" | "archive" | "taxSettings" | "toolSettings" | "vendorSettings" | "expenseTypeSettings";
 
 const reportOptions: { key: ReportKey; label: string; adminOnly?: boolean }[] = [
   { key: "statement", label: "Statement" },
@@ -1920,13 +1921,13 @@ export function DashboardApp({ user }: { user: SessionUser }) {
     ? properties.filter((property) => taxOwner?.properties?.some((name) => sameProperty(name, property.name)))
     : properties;
 
-  const reportSectionActive = ["simpleReports", "income", "saved"].some((key) => key === tab);
+  const reportSectionActive = ["simpleReports", "income", "saved", "taxHistory"].some((key) => key === tab);
   const settingsSectionActive = ["settings", "owners", "archive", "taxSettings", "toolSettings", "vendorSettings", "expenseTypeSettings"].some((key) => key === tab);
   const navSections: { key: TabKey; label: string; icon: typeof Home; active: boolean; links: [TabKey | "summary", string][] }[] = [
     { key: "reports", label: "Accounting", icon: BarChart3, active: tab === "reports" || tab === "expenses" || tab === "taxes" || tab === "taxTest",
       links: [["reports", "Statement"], ["expenses", "Expenses"], ["summary", "Summary"], ["taxes", "Taxes"], ...(isAdmin ? [["taxTest", "TAX TEST"] as [TabKey, string]] : [])] },
     { key: "simpleReports", label: "Reports", icon: FileText, active: reportSectionActive,
-      links: [["simpleReports", "GRI"], ...(isAdmin ? [["income", "Income"] as [TabKey, string]] : []), ["saved", "Saved"]] }
+      links: [["simpleReports", "GRI"], ...(isAdmin ? [["income", "Income"] as [TabKey, string]] : []), ["saved", "Saved"], ...(isAdmin ? [["taxHistory", "Tax History"] as [TabKey, string]] : [])] }
   ];
   if (isAdmin) {
     navSections.push(
@@ -2019,6 +2020,7 @@ export function DashboardApp({ user }: { user: SessionUser }) {
                 : tab === "taxes"
                   ? "Taxes"
                   : tab === "taxTest" ? "TAX TEST"
+                  : tab === "taxHistory" ? "Tax History"
                   : tab === "simpleReports"
                     ? "Reports"
                     : tab === "taxSettings" ? "Tax Settings" : tab === "archive" ? "Archive properties" : tab === "vendorSettings" ? "Vendor Settings"
@@ -2050,6 +2052,7 @@ export function DashboardApp({ user }: { user: SessionUser }) {
 
         {tab === "toolSettings" && isAdmin && <ToolBox key="settings" edit />}
         {tab === "taxes" && <TaxesPage key="taxes" />}
+        {tab === "taxHistory" && isAdmin && <TaxHistory />}
         {tab === "taxTest" && isAdmin && <TaxesPage key="taxTest" testMode />}
 
         {tab === "simpleReports" && (
