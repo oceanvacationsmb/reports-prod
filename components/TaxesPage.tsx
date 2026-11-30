@@ -1,8 +1,11 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Printer } from "lucide-react";
+import { TaxFormsPanel } from "@/components/TaxFormsPanel";
 import type { PropertyTaxReport } from "@/lib/reporting/report-taxes";
+
+type FormSource = { name: string; url: string; status: string };
 
 const months = [
   "January",
@@ -62,6 +65,27 @@ export function TaxesPage() {
     };
   }, [month, year, reloadKey]);
 
+  const [sources, setSources] = useState<FormSource[]>([]);
+  const [sourceBusy, setSourceBusy] = useState(false);
+  const [sourceError, setSourceError] = useState("");
+
+  const inspectSources = useCallback(async () => {
+    setSourceBusy(true);
+    setSourceError("");
+    try {
+      const response = await fetch("/api/tax-forms/sources");
+      if (!response.ok) throw new Error("Unable to inspect form URLs. Try again.");
+      const data = await response.json();
+      setSources(data.sources);
+    } catch {
+      setSourceError("Unable to inspect form URLs. Try again.");
+    } finally {
+      setSourceBusy(false);
+    }
+  }, []);
+
+  useEffect(() => { void inspectSources(); }, [inspectSources]);
+
   const canPrint = Boolean(report && !busy && !error);
 
   return (
@@ -93,6 +117,24 @@ export function TaxesPage() {
         </button>
       </form>
 
+      <section className="editor-panel screen-controls">
+        <h2>Official form links</h2>
+        <button className="secondary-action" type="button" disabled={sourceBusy} onClick={() => void inspectSources()}>
+          {sourceBusy ? "Checking form URLs…" : "Inspect form URLs"}
+        </button>
+        {sourceError && <p role="alert">{sourceError}</p>}
+        {sources.length > 0 && (
+          <ul aria-live="polite">
+            {sources.map((source) => (
+              <li key={source.name}>
+                <a href={source.url} target="_blank" rel="noopener noreferrer">{source.name}</a>
+                {" — "}{source.status}
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+
       {busy && (
         <p className="helper-line" role="status">
           Loading {months[Number(month) - 1]} {year} taxes...
@@ -110,6 +152,17 @@ export function TaxesPage() {
 
       {!busy && !error && report && report.properties === 0 && (
         <p className="empty-state">No properties are set up yet. Add properties before filing taxes.</p>
+      )}
+
+      {!busy && !error && report && report.properties > 0 && (
+        <>
+          <section className="editor-panel screen-controls">
+            <h2>SC MyDORWAY</h2>
+            <p>Amount to report for review <strong>{money(report.amountToReport)}</strong></p>
+            <p className="helper-line">Each property is counted once in this total. Review its state filing eligibility and any adjustments before filing.</p>
+          </section>
+          <TaxFormsPanel key={`${year}-${month}`} month={month} year={year} />
+        </>
       )}
 
       {!busy && !error && report && report.properties > 0 && (

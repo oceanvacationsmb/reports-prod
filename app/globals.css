@@ -4237,3 +4237,17 @@ tr:last-child td {
   display: grid;
   gap: 18px;
 }
+
+
+.dashboard-navigation button,
+.dashboard-navigation .toolbox-nav-submenu a {
+  text-transform: uppercase;
+  font-weight: 700;
+}
+.dashboard-navigation .dashboard-nav-group > button {
+  font-size: 1.05rem;
+}
+.side-nav .dashboard-navigation .dashboard-nav-submenu button,
+.dashboard-navigation .toolbox-nav-submenu a {
+  font-size: 0.95rem;
+}
