@@ -104,6 +104,9 @@ export function TaxFormsPanel({ month, year, monthsLate }: { month: string; year
           {filing.jurisdictions.map((item) => (
             <article className="tax-group" key={item.settings.id}>
               <h2>{item.settings.name}</h2>
+              {item.settings.id.startsWith("uploaded-") && (
+                <p className="helper-line">Draft PDF. Add the filing account details in Tax Settings before filing.</p>
+              )}
               {item.rows.length === 0 && (
                 <>
                   <p className="empty-state">No properties were actively managed in this jurisdiction for this month.</p>
@@ -161,7 +164,7 @@ export function TaxFormsPanel({ month, year, monthsLate }: { month: string; year
                 onClick={() => void download(item.settings.id, item.settings.name)}
               >
                 <Download size={16} />
-                Download filled PDF
+                {item.settings.id.startsWith("uploaded-") ? "Download draft PDF" : "Download filled PDF"}
               </button>
             </article>
           ))}

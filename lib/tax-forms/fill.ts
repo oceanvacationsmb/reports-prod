@@ -244,6 +244,13 @@ export async function fillTaxForm(template: Uint8Array, filled: FilledReturn) {
       drawFittedLine(page, font, filled.settings.signatureName, box);
     }
   }
+  if (filled.settings.id.startsWith("uploaded-")) {
+    for (const page of pdf.getPages()) {
+      page.drawText("DRAFT - FILING ACCOUNT DETAILS REQUIRED", {
+        x: 36, y: page.getHeight() - 20, size: 9, font, color: rgb(0.65, 0.08, 0.08)
+      });
+    }
+  }
   return pdf.save({ updateFieldAppearances: false });
 }
 
