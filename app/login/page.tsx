@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Anchor, KeyRound, Mail } from "lucide-react";
+import { Anchor, Eye, EyeOff, KeyRound, Mail } from "lucide-react";
 
 type Mode = "login" | "requestReset" | "setPassword";
 
@@ -20,6 +20,7 @@ export default function LoginPage() {
   const [mode, setMode] = useState<Mode>("login");
   const [identifier, setIdentifier] = useState("");
   const [password, setPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
   const [resetToken, setResetToken] = useState("");
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -66,6 +67,7 @@ export default function LoginPage() {
 
   function switchMode(nextMode: Mode) {
     setMode(nextMode);
+    setShowPassword(false);
     setError("");
     setNotice("");
     if (nextMode !== "setPassword") {
@@ -106,18 +108,38 @@ export default function LoginPage() {
             </label>
           )}
           {mode !== "requestReset" && (
-            <label>
-              {mode === "setPassword" ? "New password" : "Password"}
-              <input
-                value={password}
-                onChange={(event) => setPassword(event.target.value)}
-                type="password"
-                autoComplete={mode === "login" ? "current-password" : "new-password"}
-                placeholder={mode === "setPassword" ? "Choose a new password" : undefined}
-                minLength={mode === "login" ? undefined : 8}
-                required
-              />
-            </label>
+            <div style={{ display: "grid", gap: "0.45rem" }}>
+              <label htmlFor="login-password">{mode === "setPassword" ? "New password" : "Password"}</label>
+              <div style={{ position: "relative" }}>
+                <input
+                  id="login-password"
+                  value={password}
+                  onChange={(event) => setPassword(event.target.value)}
+                  type={mode === "login" && showPassword ? "text" : "password"}
+                  autoComplete={mode === "login" ? "current-password" : "new-password"}
+                  placeholder={mode === "setPassword" ? "Choose a new password" : undefined}
+                  minLength={mode === "login" ? undefined : 8}
+                  style={mode === "login" ? { width: "100%", paddingInlineEnd: "3rem" } : { width: "100%" }}
+                  required
+                />
+                {mode === "login" && (
+                  <button
+                    type="button"
+                    aria-label={showPassword ? "Hide password" : "Show password"}
+                    aria-controls="login-password"
+                    onClick={() => setShowPassword((visible) => !visible)}
+                    style={{
+                      position: "absolute", insetInlineEnd: "0.25rem", top: "50%",
+                      transform: "translateY(-50%)", display: "grid", placeItems: "center",
+                      width: "2.5rem", height: "2.5rem", border: 0, borderRadius: "0.4rem",
+                      padding: 0, background: "transparent", color: "inherit", cursor: "pointer"
+                    }}
+                  >
+                    {showPassword ? <EyeOff size={18} aria-hidden="true" /> : <Eye size={18} aria-hidden="true" />}
+                  </button>
+                )}
+              </div>
+            </div>
           )}
           {mode === "requestReset" && <p className="helper-line">Enter your email or username and we will email a reset link.</p>}
           {mode === "setPassword" && <p className="helper-line">Enter a new password for this reset link.</p>}
