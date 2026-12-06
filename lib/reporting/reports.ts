@@ -570,10 +570,12 @@ export function layoutSavedStatement(html: string, month: number, performance?: 
   const performanceSection = /<section id="property-performance" class="property-performance"[\s\S]*?<\/section>/;
   const summaryHeading = /<h2 class="statement-month-summary">[^<]*<\/h2>/;
   const savedPerformance = html.match(performanceSection)?.[0] ?? "";
+  const ytdSection = /<div class="statement-year-to-date">[\s\S]*?<\/section><\/div>/;
+  const savedYearToDate = html.match(ytdSection)?.[0] ?? "";
   const hero = /<header class="report-hero[^"]*"[^>]*>[\s\S]*?<\/header>/;
   const currentHeader = currentStatementHtml?.match(hero)?.[0];
-  const intro = (performance || savedPerformance) + yearToDate + statementSummaryHeading(month);
-  let body = html.replace(performanceSection, "").replace(summaryHeading, "")
+  const intro = (performance || savedPerformance) + (yearToDate || savedYearToDate) + statementSummaryHeading(month);
+  let body = html.replace(performanceSection, "").replace(ytdSection, "").replace(summaryHeading, "")
     .replace(/(<header class="report-hero[^"]*"[^>]*>[\s\S]*?<h1[^>]*>)[^<]*(<\/h1>)/,
       (_match, start: string, end: string) => `${start}Statement${end}`);
   if (currentStatementHtml && !body.includes('class="property-address"')) {
@@ -1811,7 +1813,7 @@ export function buildOwnerReport(
           : ["netAccommodation", "pmc", "expenses", "recurringCharges", "ownerPayout", "bookedNights", "ownerStay"];
         const monthSummaries = months.map((month) => {
           const monthly = month === selectedMonth ? summary : buildOwnerReport(owner, rows, rawExpenses, settings, {
-            ...request, month, lockedMonths: undefined, showAccommodationProgress: false
+            ...request, month, lockedMonths: undefined, recurringOverride: undefined, showAccommodationProgress: false
           }, properties).summary;
           const locked = locks.get(month);
           if (!locked) return monthly;

@@ -57,16 +57,15 @@ export async function buildOwnerBatchPrint(month: number, year: number, closeout
       statementAmounts.set(ownerId, finalStatement.totals.ownerPayout);
       statementSnapshots.set(ownerId, finalStatement.htmlSnapshot);
     }
-    const report = finalStatement
-      ? reportFromFinal(finalStatement, owner.name)
-      : buildOwnerReport(
+    const presentation = buildOwnerReport(
           owner,
           reservationsByOwner.get(ownerId) || [],
           expensesByOwner.get(ownerId) || [],
           settings,
-          { reportKey: "statement", ownerId, month, year, readOnly: true, hideZeroReservations: true, lockedMonths: await listFinalMonths(ownerId, year) },
+          { reportKey: "statement", ownerId, month, year, readOnly: true, hideZeroReservations: true, showAccommodationProgress: true, lockedMonths: await listFinalMonths(ownerId, year) },
           properties
         );
+    const report = finalStatement ? reportFromFinal(finalStatement, owner.name, presentation) : presentation;
     sections.push({ title: owner.name, html: report.html });
   }
 

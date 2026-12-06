@@ -104,11 +104,14 @@ function sourceKindValue(value: unknown): FinalStatement["sourceKind"] {
   return value === "saved-report" || value === "uploaded-pdf" || value === "fixture" ? value : "";
 }
 
-export function reportFromFinal(statement: FinalStatement, ownerName: string) {
+export function reportFromFinal(statement: FinalStatement, ownerName: string, presentation?: {
+  performanceHtml?: string;
+  yearToDateHtml?: string;
+}) {
   return {
     title: `${ownerName || "Owner"} Statement`,
     periodLabel: statement.periodLabel,
-    html: layoutSavedStatement(statement.htmlSnapshot, statement.month),
+    html: layoutSavedStatement(statement.htmlSnapshot, statement.month, presentation?.performanceHtml, presentation?.yearToDateHtml),
     summary: statement.totals
   };
 }
@@ -226,7 +229,8 @@ async function computeStatement(ownerId: string, year: number, month: number, re
       calculationSource: "reports",
       readOnly: true,
       hideZeroReservations,
-      lockedMonths: lockedMonths.filter((lock) => lock.month < month),
+      showAccommodationProgress: true,
+      lockedMonths,
       ...(recurringOverride ? { recurringOverride } : {})
     },
     asPlain(properties) as PropertyLike[]
@@ -247,11 +251,17 @@ async function computeStatement(ownerId: string, year: number, month: number, re
   };
 }
 
+export async function reportFromFinalWithProgress(statement: FinalStatement, ownerName: string) {
+  const presentation = await computeStatement(statement.ownerId, statement.year, statement.month)
+    .then(({ report }) => report).catch(() => undefined);
+  return reportFromFinal(statement, ownerName, presentation);
+}
+
 export async function statementForDelivery(ownerId: string, year: number, month: number) {
   const availability = await statementAvailability(ownerId, year, month);
   if (!availability.locked) return { ...(await computeStatement(ownerId, year, month, undefined, false)).report, shareId: "" };
   const owner = await Owner.findById(ownerId).select("name").lean() as { name: string } | null;
-  return { ...reportFromFinal(availability.statement, owner?.name || "Owner"), shareId: availability.statement.shareId };
+  return { ...await reportFromFinalWithProgress(availability.statement, owner?.name || "Owner"), shareId: availability.statement.shareId };
 }
 
 export async function findFinalStatement(ownerId: string, year: number, month: number) {
