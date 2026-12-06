@@ -13,7 +13,7 @@ import { reservationQueryForPeriod } from "@/lib/reporting/reservation-query";
 import { buildAllOwnersTaxReport, buildOwnerReport, buildSummaryReport, periodFromRequest, recurringExpenses } from "@/lib/reporting/reports";
 import { renderPdf } from "@/lib/reporting/render-pdf";
 import { eligibleForAnnual1099 } from "@/lib/reporting/annual-source-import";
-import { readOwnerTin } from "@/lib/owner-w9";
+import { OwnerW9Error, readOwnerTin } from "@/lib/owner-w9";
 import type { ExpenseLike, NormalizedReservation, OwnerLike, PropertyLike } from "@/lib/types";
 
 export const runtime = "nodejs";
@@ -133,12 +133,13 @@ export async function POST(req: NextRequest) {
               annualAchWaiver: body.achWaivers?.[ownerId],
               annualOwnerTaxId: includeAnnualTaxId ? readOwnerTin(owner) : null }, properties);
           sections.push(`<section class="view-band">${report.html}</section>`);
-        } catch {
+        } catch (error) {
+          if (error instanceof OwnerW9Error) throw error;
           const name = owner.name.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
           sections.push(`<section class="view-band"><h2>${name}</h2><p>Annual data could not be loaded.</p></section>`);
         }
       }
-      return annualReviewResponse(req, { title: `${year} Annual Owner Summaries`, periodLabel: String(year), html: sections.join(""), summary: {} });
+      return await annualReviewResponse(req, { title: `${year} Annual Owner Summaries`, periodLabel: String(year), html: sections.join(""), summary: {} });
     }
 
     if (body.reportKey === "summary" || body.reportKey === "allOwnersTax") {
@@ -245,13 +246,16 @@ export async function POST(req: NextRequest) {
     }
     if (body.reportKey === "1099" && current1099) {
       if (req.nextUrl.searchParams.get("format") !== "pdf") Object.assign(report.summary, await historicalLandscaping(owner, ownerId, body.year || new Date().getUTCFullYear()));
-      return annualReviewResponse(req, report);
+      return await annualReviewResponse(req, report);
     }
     if (body.reportKey === "statement" && body.month) {
       return ok({ report, locked: false, previouslySent: false, shareId: "", recurring: [], history: [] });
     }
     return ok({ report });
   } catch (error) {
+    if (error instanceof OwnerW9Error) {
+      return ok({ code: "OWNER_W9_UNAVAILABLE", error: error.message }, { status: 500, headers: { "Cache-Control": "no-store" } });
+    }
     return fail(error);
   }
 }

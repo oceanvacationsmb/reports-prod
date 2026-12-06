@@ -1506,9 +1506,11 @@ export function DashboardApp({ user }: { user: SessionUser }) {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ reportKey: "1099", current1099: true, year: Number(year), ownerId, achEntries, achWaivers, includeArchived: showArchivedAnnual, publishAnnual: publish || undefined })
       });
-      if (!response.ok) throw new Error(publish
-        ? (await response.json()).error || "Unable to publish the annual summary."
-        : "Unable to prepare the annual review PDF.");
+      if (!response.ok) {
+        const failure = await response.json().catch(() => null);
+        const message = publish || failure?.code === "OWNER_W9_UNAVAILABLE" ? failure?.error : undefined;
+        throw new Error(message || (publish ? "Unable to publish the annual summary." : "Unable to prepare the annual review PDF."));
+      }
       if (publish) return true;
       const url = URL.createObjectURL(await response.blob());
       if (viewer) {

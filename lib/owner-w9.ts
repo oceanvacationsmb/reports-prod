@@ -8,10 +8,12 @@ export const ownerW9Fields = {
   w9Tin: z.string().trim().regex(/^(?:\d{9}|\d{2}-\d{7}|\d{3}-\d{2}-\d{4})?$/, "Enter a nine-digit EIN or SSN.").optional()
 };
 
+export class OwnerW9Error extends Error {}
+
 function encryptionKey() {
   const key = process.env.OWNER_W9_ENCRYPTION_KEY?.trim();
-  if (!key) throw new Error("OWNER_W9_ENCRYPTION_KEY is missing from this deployment.");
-  if (!/^[a-f\d]{64}$/i.test(key)) throw new Error("OWNER_W9_ENCRYPTION_KEY must contain exactly 64 hexadecimal characters.");
+  if (!key) throw new OwnerW9Error("OWNER_W9_ENCRYPTION_KEY is missing from this deployment.");
+  if (!/^[a-f\d]{64}$/i.test(key)) throw new OwnerW9Error("OWNER_W9_ENCRYPTION_KEY must contain exactly 64 hexadecimal characters.");
   return Buffer.from(key, "hex");
 }
 
@@ -42,9 +44,9 @@ export function readOwnerTin(record?: { w9TinType?: string; w9TinEncrypted?: str
     decipher.setAuthTag(tag);
     digits = Buffer.concat([decipher.update(ciphertext), decipher.final()]).toString("utf8");
   } catch {
-    throw new Error("The saved owner tax ID could not be decrypted with this deployment’s W-9 key.");
+    throw new OwnerW9Error("The saved owner tax ID could not be decrypted with this deployment’s W-9 key.");
   }
-  if (!/^\d{9}$/.test(digits)) throw new Error("Stored owner tax ID is invalid.");
+  if (!/^\d{9}$/.test(digits)) throw new OwnerW9Error("Stored owner tax ID is invalid.");
   const value = type === "EIN" ? digits.replace(/^(\d{2})(\d{7})$/, "$1-$2")
     : digits.replace(/^(\d{3})(\d{2})(\d{4})$/, "$1-$2-$3");
   return { type, value };
