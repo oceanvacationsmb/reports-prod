@@ -403,3 +403,23 @@ it("reconciles the annual receipt to processed ACH without showing payment excep
   assert.match(over, /Remaining ACH balance<\/dt><dd>\$0\.00/);
   assert.doesNotMatch(over, /Amount due|Overpaid|Underpaid|OVP|UDP/i);
 });
+
+it("groups the annual booking deductions without changing recorded amounts or exposing the admin comparison", () => {
+  const owner: OwnerLike = { name: "YZ fixture", type: "payout", percent: 0.12, properties: ["NMB - 1501"] };
+  const rows = [{ ...reservation("NMB - 1501", 700, "2026-07-01", 0), totalPayout: 1000, cleaningFare: 100, rowTaxTotal: 20 }];
+  const request = { reportKey: "1099" as const, current1099: true, year: 2026 };
+  const screen = buildOwnerReport(owner, rows, [], settings, request);
+  const pdf = buildOwnerReport(owner, rows, [], settings, { ...request, annualRecipientCopy: true });
+  assert.equal(pdf.summary.grossPayout, 1000);
+  assert.equal(pdf.summary.pmc, 84);
+  assert.equal(pdf.summary.ownerPayout, 616);
+  assert.deepEqual(screen.summary, pdf.summary);
+  assert.match(pdf.html, /Guest cleaning fees<\/dt><dd>-\$100\.00/);
+  assert.match(pdf.html, /Booking fees, taxes, linens, channel commission, credit card processing fees, insurance<\/dt><dd>-\$200\.00/);
+  assert.doesNotMatch(pdf.html, /annual-fee-review|Was -\$20\.00/);
+  if (process.env.VERCEL_ENV !== "production") {
+    assert.match(screen.html, /Was -\$20\.00 · \+\$180\.00 in grouped deductions/);
+  }
+  const excluded = buildOwnerReport({ ...owner, name: "GHO REVOCABLE TRUST" }, rows, [], settings, request);
+  assert.doesNotMatch(excluded.html, /annual-fee-review|Booking fees, taxes, linens/);
+});

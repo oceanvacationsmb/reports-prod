@@ -7,7 +7,7 @@ import { localityLine, postalAddressFromProperty, singleLineAddress } from "@/li
 import { buildAnnual1099, buildOwner1099, normalizeBasis, propertySplitsFromSnapshot, renderAnnual1099 } from "@/lib/reporting/ten-ninety-nine";
 import { cleaningPaymentKey, confirmedCleaningPayment, usesEranCleaningSplit, type CleaningPaymentSplit } from "@/lib/eran-cleaning";
 import type { TenNinetyNineBasis } from "@/lib/types";
-import { annualOwnerDisplayName, annualOwnerPickerLabel, archivedManagementMonths, buildOwnerPaymentCheck, showsAnnualDirectVrbo, dateValue, isFormer11315Owner, type AnnualAchEntry } from "@/lib/reporting/annual-source-import";
+import { annualOwnerDisplayName, annualOwnerPickerLabel, archivedManagementMonths, buildOwnerPaymentCheck, eligibleForAnnual1099, showsAnnualDirectVrbo, dateValue, isFormer11315Owner, type AnnualAchEntry } from "@/lib/reporting/annual-source-import";
 
 import { annualPaymentReceiptHtml } from "@/lib/reporting/annual-payment-receipt";
 
@@ -1228,14 +1228,26 @@ function current1099Receipt(owner: OwnerLike, rows: CalculatedReservation[], exp
     fees.card += cardFee;
     return fees;
   }, { vrbo: 0, website: 0, other: 0, card: 0 });
-  const receiptLine = (label: string, value: string, divider = false) => {
+  const usesGroupedBookingFees = year === 2026 && guests.length > 0 && eligibleForAnnual1099(owner.name) &&
+    !/^gho revocable trust$/i.test(annualOwnerDisplayName(owner).trim());
+  const grossCents = Math.round(total.grossPayout * 100);
+  const cleaningCents = Math.round(total.cleaning * 100);
+  const netAccommodationCents = Math.round(netAccommodation * 100);
+  const previousBookingFeeCents = [total.taxes, feeTotals.vrbo, feeTotals.website, feeTotals.other, feeTotals.card]
+    .reduce((sum, value) => sum + Math.round(value * 100), 0);
+  const groupedBookingFeeCents = grossCents - cleaningCents - netAccommodationCents;
+  const bookingFeeDifference = groupedBookingFeeCents - previousBookingFeeCents;
+  const bookingFeeReview = !recipientCopy && process.env.VERCEL_ENV !== "production" && bookingFeeDifference
+    ? `Was ${formatMoney(-previousBookingFeeCents / 100)} · ${bookingFeeDifference > 0 ? "+" : ""}${formatMoney(bookingFeeDifference / 100)} in grouped deductions`
+    : "";
+  const receiptLine = (label: string, value: string, divider = false, review = "") => {
     const classes = [
       divider ? "annual-receipt-divider" : "",
       label === "Net accommodation" ? "annual-net-accommodation" : "",
-      label === "Total Gross payout" ? "annual-total-gross-payout" : ""
+      label === "Total Gross payout" || label === "Gross Payout" ? "annual-total-gross-payout" : ""
     ].filter(Boolean);
-    const emphasize = label === "Total Gross payout" || label === "Net accommodation";
-    return `<div${classes.length ? ` class="${classes.join(" ")}"` : ""}><dt>${emphasize ? `<strong>${escapeHtml(label)}</strong>` : escapeHtml(label)}</dt><dd>${emphasize ? `<strong>${value}</strong>` : value}</dd></div>`;
+    const emphasize = label === "Total Gross payout" || label === "Gross Payout" || label === "Net accommodation";
+    return `<div${classes.length ? ` class="${classes.join(" ")}"` : ""}><dt>${emphasize ? `<strong>${escapeHtml(label)}</strong>` : escapeHtml(label)}</dt><dd>${emphasize ? `<strong>${value}</strong>` : value}${review ? ` <small class="annual-fee-review">${escapeHtml(review)}</small>` : ""}</dd></div>`;
   };
   const pmcLabel = `PMC (${new Intl.NumberFormat("en-US", { style: "percent", maximumFractionDigits: 4 }).format(pmcPercent(owner))})`;
   expenseItems.sort((a, b) => a.year - b.year || a.month - b.month);
@@ -1248,6 +1260,12 @@ function current1099Receipt(owner: OwnerLike, rows: CalculatedReservation[], exp
     <tbody>${expenseItems.map((item) => `<tr><td>${escapeHtml(monthLabels[item.month - 1] || String(item.month))}</td>
       <td>${escapeHtml([item.type, item.vendor, item.notes].map((part) => part?.trim()).filter(Boolean).join(" · ") || "Expense")}</td><td>${formatMoney(item.amount)}</td></tr>`).join("")}</tbody></table></div>${recipientCopy ? "</section>" : "</details>"}` : "";
   const body = `<section class="annual-payout-receipt" aria-label="Annual payout receipt"><dl>
+    ${usesGroupedBookingFees ? `
+      ${receiptLine("Gross Payout", formatMoney(total.grossPayout), true)}
+      ${receiptLine("Guest cleaning fees", formatMoney(-cleaningCents / 100))}
+      ${receiptLine("Booking fees, taxes, linens, channel commission, credit card processing fees, insurance",
+        formatMoney(-groupedBookingFeeCents / 100), false, bookingFeeReview)}
+    ` : `
     ${receiptLine("Gross Rentals", formatMoney(total.grossPayout))}
     ${showDirectVrbo ? receiptLine("Vrbo direct deposit to owner", directVrboDeposit === null ? "—" : formatMoney(directVrboDeposit)) : ""}
     ${receiptLine("Total Gross payout", formatMoney(combinedGrossPayout), true)}
@@ -1257,6 +1275,7 @@ function current1099Receipt(owner: OwnerLike, rows: CalculatedReservation[], exp
     ${receiptLine("Website fees", formatMoney(-feeTotals.website || 0))}
     ${receiptLine("Other channel commission", formatMoney(-feeTotals.other || 0))}
     ${receiptLine("Card processing fees", formatMoney(-feeTotals.card || 0))}
+    `}
     ${receiptLine("Net accommodation", formatMoney(netAccommodation), true)}
     ${showDirectVrbo ? receiptLine(`Direct Vrbo ${pmcLabel}`, formatMoney(-directVrbo.filter((item) =>
       receiptExpenseCategory(item) === "Direct Vrbo management commission").reduce((sum, item) => sum + item.amount, 0))) : ""}
