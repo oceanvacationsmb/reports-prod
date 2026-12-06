@@ -56,8 +56,16 @@ export function OwnerMessenger({ owners, onUnreadChange, view }: {
   const [message, setMessage] = useState("");
   const [attachments, setAttachments] = useState<File[]>([]);
   const [editing, setEditing] = useState<Message>();
+  const editor = useRef<HTMLFormElement>(null);
+  const audience = useRef<HTMLSelectElement>(null);
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState("");
+
+  useEffect(() => {
+    if (!editing) return;
+    editor.current?.scrollIntoView({ block: "center" });
+    if (editing.kind === "announcement") audience.current?.focus({ preventScroll: true });
+  }, [editing]);
 
   function load(data: { records: Message[]; incoming: Message[]; incomingCount: number }) {
     setRecords(data.records.filter((item) => item.kind === (view === "email" ? "email" : "announcement")));
@@ -155,11 +163,11 @@ export function OwnerMessenger({ owners, onUnreadChange, view }: {
 
   return (
     <section className="panel owner-messenger">
-      {view !== "requests" && <form onSubmit={submit}>
+      {view !== "requests" && <form ref={editor} onSubmit={submit}>
         <fieldset disabled={busy}>
           <legend>{editing ? "Edit saved message" : "New message"}</legend>
           {(!editing || editing.kind === "announcement") && <>
-            <label>{view === "announcements" ? "Audience" : "Recipient"}<select value={recipient} onChange={(event) => setRecipient(event.target.value)}>
+            <label>{view === "announcements" ? "Audience" : "Recipient"}<select ref={audience} value={recipient} onChange={(event) => setRecipient(event.target.value)}>
               <option value="">All owners</option>
               {owners.map((owner) => <option key={owner._id} value={owner._id}>{owner.name}</option>)}
               {editing?.ownerId && !owners.some((owner) => owner._id === editing.ownerId) &&
