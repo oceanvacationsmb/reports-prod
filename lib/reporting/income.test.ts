@@ -424,18 +424,23 @@ it("groups the annual booking deductions without changing recorded amounts or ex
   assert.doesNotMatch(excluded.html, /annual-fee-review|Booking fees, taxes, linens/);
 });
 
-it("includes Carl's direct Vrbo payment in 2026 gross performance only", () => {
+it("includes Carl's direct Vrbo payment in 2026 property performance without changing the statement totals", () => {
   const owner: OwnerLike = { _id: "carl", name: "113-13 - CARL", properties: ["Cottage"], type: "payout", percent: 0.12, projectedRevenue: 75000 };
   const rows = [reservation("Cottage", 80439.21, "2026-08-04", 1)];
   const expenses = [{ ownerId: "carl", property: "Cottage", year: 2026, month: 8, type: "Management fee",
-    notes: "PMC on $2,527.87 paid to the owner from Vrbo", amount: 255.34 }];
+    notes: "PMC on $2,527.87 paid to the owner from Vrbo", amount: 255.34 },
+    { ownerId: "carl", property: "Cottage", year: 2026, month: 8, type: "Cleaning",
+      notes: "Paid to the owner on Vrbo", amount: 400 }];
   const request = { reportKey: "statement" as const, year: 2026, month: 12, lockedMonths: [], showAccommodationProgress: true };
-  const baseline = buildOwnerReport(owner, rows, [{ ...expenses[0], notes: "" }], settings, request);
+  const baseline = buildOwnerReport(owner, rows, [{ ...expenses[0], notes: "" }, expenses[1]], settings, request);
   const report = buildOwnerReport(owner, rows, expenses, settings, request);
   const portal = buildOwnerReport(owner, rows, expenses, settings, { ...request, readOnly: true });
   assert.match(report.performanceHtml || "", /Gross Rental So Far<\/span><strong>\$82,967\.08/);
   assert.match(report.performanceHtml || "", /Includes \$2,527\.87 Vrbo paid to owner/);
   assert.match(report.performanceHtml || "", /\+\$7,967\.08/);
+  assert.match(report.performanceHtml || "", /Year to date \$80,439\.21/);
+  assert.match(report.performanceHtml || "", /\+\$2,127\.87 Vrbo paid to owner after cleaning/);
+  assert.match(report.performanceHtml || "", /Year to date with direct Vrbo \$82,567\.08/);
   assert.equal(portal.performanceHtml, report.performanceHtml);
   assert.deepEqual(report.summary, baseline.summary);
   for (const unadjusted of [

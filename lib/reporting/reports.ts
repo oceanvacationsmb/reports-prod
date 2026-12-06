@@ -455,6 +455,7 @@ type PropertyPerformance = {
   property?: string;
   gross: number;
   directVrboDeposit?: number;
+  directVrboNetAfterCleaning?: number;
   projected: number;
   accommodation?: { current: number | null; yearToDate: number | null };
 };
@@ -519,12 +520,16 @@ function propertyPerformanceHtml(items: PropertyPerformance[], accommodationMont
     <tfoot><tr><th scope="row">Total</th><td>${total.projected > 0 ? formatMoney(total.projected) : "—"}</td>
       <td><strong>${formatMoney(total.gross)}</strong>${total.comparable ? target(total.gross, total.projected) + progress(total.gross, total.projected) : ""}</td>
       ${showAccommodation ? `<td>${accommodationAmounts({ current: sumAccommodation("current"), yearToDate: sumAccommodation("yearToDate") })}</td>` : ""}
-    </tr></tfoot></table></div>` : items.map(({ gross, projected, accommodation, directVrboDeposit }) => {
+    </tr></tfoot></table></div>` : items.map(({ gross, projected, accommodation, directVrboDeposit, directVrboNetAfterCleaning }) => {
+    const recordedNet = accommodation?.yearToDate;
+    const directVrboNetNote = directVrboNetAfterCleaning === undefined ? "" :
+      `<small class="property-direct-vrbo-note">+${formatMoney(directVrboNetAfterCleaning)} Vrbo paid to owner after cleaning</small>${typeof recordedNet === "number"
+        ? `<small>Year to date with direct Vrbo ${formatMoney(recordedNet + directVrboNetAfterCleaning)}</small>` : ""}`;
     return `
     <div class="metric-grid">
       <div class="metric"><span>Projected Gross Revenue</span><strong>${projected > 0 ? formatMoney(projected) : "—"}</strong></div>
       <div class="metric"><span>Gross Rental So Far</span><strong>${formatMoney(gross)}</strong>${target(gross, projected)}${directVrboDeposit ? `<small class="property-direct-vrbo-note">Includes ${formatMoney(directVrboDeposit)} Vrbo paid to owner</small>` : ""}</div>
-      ${showAccommodation ? `<div class="metric"><span>Net Accommodation</span>${accommodationAmounts(accommodation)}</div>` : ""}
+      ${showAccommodation ? `<div class="metric"><span>Net Accommodation</span>${accommodationAmounts(accommodation)}${directVrboNetNote}</div>` : ""}
     </div>
     ${progress(gross, projected)}`;
   }).join("");
@@ -1821,11 +1826,18 @@ export function buildOwnerReport(
     if (!figures.length) figures.push({ gross: gross(), projected: owner.projectedRevenue || 0 });
     if (year === 2026 && assigned.length <= 1 && (showsAnnualDirectVrbo(owner.name) || showsAnnualDirectVrbo(annualOwnerDisplayName(owner)))) {
       const throughMonth = request.month ?? 12;
-      const deposit = recordedDirectVrboDeposit(rawExpenses.filter((expense) =>
-        expense.year === year && expense.month <= throughMonth && Boolean(receiptExpenseCategory(expense)?.startsWith("Direct Vrbo "))));
+      const directVrbo = rawExpenses.filter((expense) =>
+        expense.year === year && expense.month <= throughMonth && Boolean(receiptExpenseCategory(expense)?.startsWith("Direct Vrbo ")));
+      const deposit = recordedDirectVrboDeposit(directVrbo);
       if (deposit) {
-        figures[0].gross = (Math.round(figures[0].gross * 100) + Math.round(deposit * 100)) / 100;
+        const depositCents = Math.round(deposit * 100);
+        const cleaningCharges = directVrbo.filter((expense) => receiptExpenseCategory(expense) === "Direct Vrbo cleaning");
+        figures[0].gross = (Math.round(figures[0].gross * 100) + depositCents) / 100;
         figures[0].directVrboDeposit = deposit;
+        if (cleaningCharges.length) {
+          const cleaningCents = cleaningCharges.reduce((sum, expense) => sum + Math.round(expense.amount * 100), 0);
+          figures[0].directVrboNetAfterCleaning = (depositCents - cleaningCents) / 100;
+        }
       }
     }
     if (request.showAccommodationProgress) {
