@@ -454,6 +454,7 @@ function totals(
 type PropertyPerformance = {
   property?: string;
   gross: number;
+  directVrboDeposit?: number;
   projected: number;
   accommodation?: { current: number | null; yearToDate: number | null };
 };
@@ -518,11 +519,11 @@ function propertyPerformanceHtml(items: PropertyPerformance[], accommodationMont
     <tfoot><tr><th scope="row">Total</th><td>${total.projected > 0 ? formatMoney(total.projected) : "—"}</td>
       <td><strong>${formatMoney(total.gross)}</strong>${total.comparable ? target(total.gross, total.projected) + progress(total.gross, total.projected) : ""}</td>
       ${showAccommodation ? `<td>${accommodationAmounts({ current: sumAccommodation("current"), yearToDate: sumAccommodation("yearToDate") })}</td>` : ""}
-    </tr></tfoot></table></div>` : items.map(({ gross, projected, accommodation }) => {
+    </tr></tfoot></table></div>` : items.map(({ gross, projected, accommodation, directVrboDeposit }) => {
     return `
     <div class="metric-grid">
       <div class="metric"><span>Projected Gross Revenue</span><strong>${projected > 0 ? formatMoney(projected) : "—"}</strong></div>
-      <div class="metric"><span>Gross Rental So Far</span><strong>${formatMoney(gross)}</strong>${target(gross, projected)}</div>
+      <div class="metric"><span>Gross Rental So Far</span><strong>${formatMoney(gross)}</strong>${target(gross, projected)}${directVrboDeposit ? `<small class="property-direct-vrbo-note">Includes ${formatMoney(directVrboDeposit)} Vrbo paid to owner</small>` : ""}</div>
       ${showAccommodation ? `<div class="metric"><span>Net Accommodation</span>${accommodationAmounts(accommodation)}</div>` : ""}
     </div>
     ${progress(gross, projected)}`;
@@ -1170,6 +1171,14 @@ function ownerManagementWindow(owner: OwnerLike, year: number) {
   return { firstMonth, lastMonth, startDate: first.startDate, endDate: last.endDate, labelStart: start ?? first.startDate };
 }
 
+function recordedDirectVrboDeposit(expenses: ExpenseLike[]) {
+  const deposits = expenses.flatMap((item) => {
+    const memo = item.notes?.match(/\$([\d,]+\.\d{2})\s+paid to the owner from vrbo\b/i);
+    return memo ? [Number(memo[1].replaceAll(",", ""))] : [];
+  });
+  return deposits.length === 1 ? deposits[0] : expenses.length ? null : 0;
+}
+
 function current1099Receipt(owner: OwnerLike, rows: CalculatedReservation[], expenses: ExpenseLike[], year: number, lockedMonths: FinalMonthInput[], firstMonth: number, lastMonth: number, recipientCopy = false) {
   const guests = rows.filter((row) => !row.isOwnerStay);
   const ownerStays = rows.filter((row) => row.isOwnerStay).reduce((sum, row) => sum + ownerStayCharge(row), 0);
@@ -1208,11 +1217,7 @@ function current1099Receipt(owner: OwnerLike, rows: CalculatedReservation[], exp
     if (category === "Owner stay cleaning" && !listOwnerStayLedgerCharges) ownerStayCleaning += expense.amount;
     else expenseItems.push(expense);
   }
-  const directVrboDeposits = directVrbo.flatMap((item) => {
-    const memo = item.notes?.match(/\$([\d,]+\.\d{2})\s+paid to the owner from vrbo\b/i);
-    return memo ? [Number(memo[1].replaceAll(",", ""))] : [];
-  });
-  const directVrboDeposit = directVrboDeposits.length === 1 ? directVrboDeposits[0] : directVrbo.length ? null : 0;
+  const directVrboDeposit = recordedDirectVrboDeposit(directVrbo);
   const combinedGrossPayout = total.grossPayout + (directVrboDeposit ?? 0);
   const reservationAudit = guests.map((row) => {
     const isAirbnb = /airbnb/i.test(`${row.platform} ${row.source}`);
@@ -1814,6 +1819,15 @@ export function buildOwnerReport(
         .map((property) => ({ property, gross: gross(property), projected: propertyRevenueTarget(owner, property) }))
       : [];
     if (!figures.length) figures.push({ gross: gross(), projected: owner.projectedRevenue || 0 });
+    if (year === 2026 && assigned.length <= 1 && (showsAnnualDirectVrbo(owner.name) || showsAnnualDirectVrbo(annualOwnerDisplayName(owner)))) {
+      const throughMonth = request.month ?? 12;
+      const deposit = recordedDirectVrboDeposit(rawExpenses.filter((expense) =>
+        expense.year === year && expense.month <= throughMonth && Boolean(receiptExpenseCategory(expense)?.startsWith("Direct Vrbo "))));
+      if (deposit) {
+        figures[0].gross = (Math.round(figures[0].gross * 100) + Math.round(deposit * 100)) / 100;
+        figures[0].directVrboDeposit = deposit;
+      }
+    }
     if (request.showAccommodationProgress) {
       const selectedMonth = request.month;
       const throughMonth = Math.min(selectedMonth ?? 12, management.lastMonth);

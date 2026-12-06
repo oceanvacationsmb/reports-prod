@@ -3054,6 +3054,7 @@ tr:last-child td {
 
 .property-target-status { color: var(--muted); }
 .property-target-status.reached { color: #14613f; font-weight: 700; }
+.property-direct-vrbo-note { display: block; color: #a12620; font-weight: 700; }
 .statement-month-summary { break-after: avoid; margin: 1rem 0 0.6rem; }
 
 .property-performance progress {
