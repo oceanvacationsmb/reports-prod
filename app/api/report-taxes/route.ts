@@ -8,6 +8,7 @@ import { asPlain, fail, ok } from "@/lib/http";
 import { getSettings } from "@/lib/settings";
 import { buildPropertyTaxReport } from "@/lib/reporting/report-taxes";
 import { periodFromRequest } from "@/lib/reporting/reports";
+import { sameProperty } from "@/lib/reporting/report-options";
 import { reservationQueryForPeriod } from "@/lib/reporting/reservation-query";
 import type { NormalizedReservation, OwnerLike, PropertyLike } from "@/lib/types";
 
@@ -41,8 +42,8 @@ export async function GET(req: NextRequest) {
     });
     const period = periodFromRequest({ reportKey: "statement", month, year });
     const settings = await getSettings();
-    const owners = (asPlain(await Owner.find().sort({ name: 1 }).lean()) as OwnerLike[]).filter((owner) => !isAggregateOwner(owner));
-    const properties = asPlain(await Property.find().sort({ name: 1 }).lean()) as PropertyLike[];
+    const owners = (asPlain(await Owner.find({ type: "payout", archived: { $ne: true } }).sort({ name: 1 }).lean()) as OwnerLike[]).filter((owner) => !isAggregateOwner(owner));
+    const propertyCatalog = asPlain(await Property.find().sort({ name: 1 }).lean()) as PropertyLike[];
     const reservationsByOwner = new Map<string, NormalizedReservation[]>();
 
     await Promise.all(
@@ -52,6 +53,13 @@ export async function GET(req: NextRequest) {
       })
     );
 
+    const payoutPropertyNames = [
+      ...owners.flatMap((owner) => owner.properties || []),
+      ...[...reservationsByOwner.values()].flatMap((rows) => rows.map((row) => row.property))
+    ];
+    const properties = propertyCatalog.filter((property) =>
+      payoutPropertyNames.some((name) => sameProperty(name, property.name))
+    );
     return ok({ report: buildPropertyTaxReport(owners, reservationsByOwner, settings, month, year, properties) });
   } catch (error) {
     return fail(error);

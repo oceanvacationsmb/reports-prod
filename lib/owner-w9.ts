@@ -1,0 +1,44 @@
+import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
+import { z } from "zod";
+
+export const ownerW9Fields = {
+  w9LegalName: z.string().trim().max(160).optional(),
+  w9BusinessName: z.string().trim().max(160).optional(),
+  w9TinType: z.enum(["EIN", "SSN"]).optional(),
+  w9Tin: z.string().trim().regex(/^(?:\d{9}|\d{2}-\d{7}|\d{3}-\d{2}-\d{4})?$/, "Enter a nine-digit EIN or SSN.").optional()
+};
+
+function encryptionKey() {
+  const key = process.env.OWNER_W9_ENCRYPTION_KEY || "";
+  if (!/^[a-f\d]{64}$/i.test(key)) throw new Error("Owner W-9 encryption key is not configured.");
+  return Buffer.from(key, "hex");
+}
+
+export function ownerTinUpdate(value: string | undefined, kind: "EIN" | "SSN" | undefined) {
+  if (!value) return {};
+  if (!kind) throw Object.assign(new Error("Choose EIN or SSN."), { status: 400 });
+  const digits = value.replace(/\D/g, "");
+  const iv = randomBytes(12);
+  const cipher = createCipheriv("aes-256-gcm", encryptionKey(), iv);
+  cipher.setAAD(Buffer.from(kind));
+  const encrypted = Buffer.concat([cipher.update(digits, "utf8"), cipher.final()]);
+  return {
+    w9TinType: kind,
+    w9TinLast4: digits.slice(-4),
+    w9TinEncrypted: [iv, cipher.getAuthTag(), encrypted].map((part) => part.toString("base64url")).join(".")
+  };
+}
+
+export function readOwnerTin(record?: { w9TinType?: string; w9TinEncrypted?: string } | null): { type: "EIN" | "SSN"; value: string } | null {
+  const type = record?.w9TinType;
+  if ((type !== "EIN" && type !== "SSN") || !record?.w9TinEncrypted) return null;
+  const [iv, tag, ciphertext] = record.w9TinEncrypted.split(".").map((value) => Buffer.from(value, "base64url"));
+  const decipher = createDecipheriv("aes-256-gcm", encryptionKey(), iv);
+  decipher.setAAD(Buffer.from(type));
+  decipher.setAuthTag(tag);
+  const digits = Buffer.concat([decipher.update(ciphertext), decipher.final()]).toString("utf8");
+  if (!/^\d{9}$/.test(digits)) throw new Error("Stored owner tax ID is invalid.");
+  const value = type === "EIN" ? digits.replace(/^(\d{2})(\d{7})$/, "$1-$2")
+    : digits.replace(/^(\d{3})(\d{2})(\d{4})$/, "$1-$2-$3");
+  return { type, value };
+}

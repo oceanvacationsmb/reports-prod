@@ -1,4 +1,6 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
+import { Types } from "mongoose";
+import { PDFDocument } from "pdf-lib";
 import type { NextRequest } from "next/server";
 import { assertAdmin } from "@/lib/auth";
 import { connectDb } from "@/lib/db";
@@ -6,7 +8,7 @@ import { fail, ok } from "@/lib/http";
 
 export const runtime = "nodejs";
 
-type Snapshot = { id: string; year: number; month: number; createdAt: Date; pdf: string };
+type Snapshot = { id: string; year: number; month: number; createdAt: Date; pdf: string; archive?: "monthly" };
 
 async function collection() {
   return (await connectDb()).connection.collection<Snapshot>("taxReportHistory");
@@ -18,7 +20,9 @@ export async function GET(request: NextRequest) {
     const history = await collection();
     const id = request.nextUrl.searchParams.get("id");
     if (!id) {
-      const reports = await history.find({}, { projection: { _id: 0, pdf: 0 } })
+      const filter = request.nextUrl.searchParams.get("archive") === "monthly"
+        ? { archive: "monthly" as const } : { archive: { $exists: false } };
+      const reports = await history.find(filter, { projection: { _id: 0, pdf: 0 } })
         .sort({ year: -1, month: -1, createdAt: -1 }).limit(120).toArray();
       const response = ok({ reports });
       response.headers.set("Cache-Control", "private, no-store");
@@ -52,8 +56,22 @@ export async function POST(request: NextRequest) {
       return Response.json({ error: "Invalid or oversized tax report PDF." }, { status: 400 });
     }
     const history = await collection();
+    const snapshot = { year, month, createdAt: new Date(), pdf: bytes.toString("base64") };
+    if (request.nextUrl.searchParams.get("archive") === "monthly") {
+      const profiles = JSON.parse(process.env.TAX_TEST_FILING_PROFILES || "{}") as Record<string, { account?: string }>;
+      if (["horry", "myrtle", "north-myrtle"].some((kind) => !String(profiles[kind]?.account || "").trim())) {
+        return Response.json({ error: "Filing accounts are missing. The previous monthly tax packet was kept." }, { status: 409 });
+      }
+      const document = await PDFDocument.load(bytes);
+      if (!document.getPageCount()) return Response.json({ error: "The tax packet has no pages." }, { status: 400 });
+      const key = createHash("sha256").update(`monthly-tax-packet:${year}:${month}`).digest("hex");
+      const id = `${key.slice(0, 8)}-${key.slice(8, 12)}-${key.slice(12, 16)}-${key.slice(16, 20)}-${key.slice(20, 32)}`;
+      await history.updateOne({ _id: new Types.ObjectId(key.slice(0, 24)), archive: "monthly" },
+        { $set: { ...snapshot, id, archive: "monthly" } }, { upsert: true });
+      return ok({ id });
+    }
     const id = randomUUID();
-    await history.insertOne({ id, year, month, createdAt: new Date(), pdf: bytes.toString("base64") });
+    await history.insertOne({ id, ...snapshot });
     return ok({ id });
   } catch (error) {
     return fail(error);

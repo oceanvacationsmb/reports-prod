@@ -36,15 +36,24 @@ export type CleaningCap = {
 };
 
 export type OwnerLike = {
+  archived?: boolean;
+  projectedRevenue?: number;
+  propertyRevenueProjections?: { property: string; amount: number }[];
   _id?: string;
   id?: string;
   name: string;
+  portalGreetingName?: string;
+  mailingAddress?: string;
+  cleaningPaymentConfirmations?: Record<string, { amountCents: number; confirmedAt: string }>;
+  w9LegalName?: string;
+  w9BusinessName?: string;
   email?: string;
   type: OwnerType;
   percent?: number;
   salesFeePercent?: number;
   splitOwnerPercent?: number;
   cleaningFee?: number;
+  propertyOwnerStayCleaningFees?: { property: string; amount: number }[];
   cleaningCaps?: CleaningCap[];
   taxFlags?: Record<string, boolean>;
   guestyReportUrl?: string;

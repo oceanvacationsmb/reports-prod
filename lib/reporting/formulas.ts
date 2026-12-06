@@ -124,6 +124,12 @@ export function expectedPayoutDate(checkOut: string) {
   return new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + 1, 5)).toISOString().slice(0, 10);
 }
 
+export function ownerStayCleaningFee(owner: OwnerLike, property: string) {
+  const key = (value: string) => value.toLowerCase().replace(/[^a-z0-9]/g, "").replace(/(1704)perrin$/, "$1").replace(/(1705)holly$/, "$1");
+  const assigned = owner.propertyOwnerStayCleaningFees?.find((item) => key(item.property) === key(property));
+  return Math.max(0, Number(assigned?.amount ?? owner.cleaningFee) || 0);
+}
+
 export function calculateReservation(
   row: NormalizedReservation,
   owner: OwnerLike,
@@ -131,8 +137,8 @@ export function calculateReservation(
   options: { expenses?: number; calculationSource?: "reports" | "portal" } = {}
 ): CalculatedReservation {
   const calculationSource = options.calculationSource || "reports";
-  const isOwnerStay = row.guestName.toUpperCase().includes("OWNER STAY");
-  const cleaning = isOwnerStay ? Math.max(0, owner.cleaningFee || 0) : cleaningFee(row, owner, settings);
+  const isOwnerStay = /\bowner(?:['’]?s)?\s+stay\b/i.test(row.guestName);
+  const cleaning = isOwnerStay ? ownerStayCleaningFee(owner, row.property) : cleaningFee(row, owner, settings);
   const websiteFee = websiteVrboFee(row, owner, calculationSource);
   const netAccommodation = isOwnerStay
     ? 0
@@ -156,7 +162,7 @@ export function calculateReservation(
 
   return {
     ...row,
-    grossPayout: grossPayout(row),
+    grossPayout: isOwnerStay ? 0 : grossPayout(row),
     cleaning,
     websiteVrboFee: websiteFee,
     taxes: taxes(row),

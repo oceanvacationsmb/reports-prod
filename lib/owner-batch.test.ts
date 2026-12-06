@@ -1,5 +1,8 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
+import { ownerRequestMime, statementSender } from "@/lib/gmail-statement-delivery";
+import { overlapsStay, validStayDate } from "@/lib/owner-request-dates";
+import { ownerPortalProperties } from "@/lib/reporting/report-options";
 import {
   batchConfirmCopy,
   batchRecipients,
@@ -8,6 +11,30 @@ import {
   ownerBatchPrintDocument,
   statementEmailDraft
 } from "@/lib/owner-batch";
+
+describe("owner portal requests", () => {
+  it("blocks reserved nights and allows checkout on the next booking's check-in date", () => {
+    const booked = [{ checkIn: "2026-12-29", checkOut: "2027-01-03" }];
+    assert.equal(overlapsStay({ checkIn: "2026-12-27", checkOut: "2026-12-29" }, booked), false);
+    assert.equal(overlapsStay({ checkIn: "2026-12-27", checkOut: "2026-12-30" }, booked), true);
+    assert.equal(overlapsStay({ checkIn: "2027-01-03", checkOut: "2027-01-04" }, booked), false);
+    assert.equal(validStayDate("2026-02-29"), false);
+  });
+
+  it("offers only assigned listings and preserves SSK's named units", () => {
+    assert.deepEqual(ownerPortalProperties({ name: "Example", properties: ["GC - 1463"] }), ["GC - 1463"]);
+    assert.deepEqual(ownerPortalProperties({ name: "SSK G REALTY LLC" }), ["NMB - 1501", "NMB - 1704", "NMB - 1705"]);
+  });
+
+  it("uses the company inbox and keeps message text out of the mail headers", () => {
+    const mime = ownerRequestMime({ subject: "Owner Stay Request from Example\nBcc: unsafe@example.com",
+      message: "Test booking dates", replyTo: "owner@example.com" });
+    const [headers, body] = mime.split("\r\n\r\n");
+    assert.deepEqual(headers.split("\r\n").filter((line) => /^(to|cc|bcc):/i.test(line)), [`To: ${statementSender}`]);
+    assert.match(headers, /Reply-To: owner@example\.com/);
+    assert.equal(Buffer.from(body, "base64").toString(), "Test booking dates");
+  });
+});
 
 describe("owner batch", () => {
   const owners = [

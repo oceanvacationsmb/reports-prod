@@ -5,6 +5,8 @@ import { connectDb } from "@/lib/db";
 import { getGuestyReservations } from "@/lib/guesty";
 import { asPlain, fail, ok } from "@/lib/http";
 import { Expense, Owner, Property } from "@/lib/models";
+import { annualOwnerPickerLabel, isFormer11315Owner } from "@/lib/reporting/annual-source-import";
+import { griAssignedProperties, sameProperty } from "@/lib/reporting/report-options";
 import { ownerReportReservationQuery } from "@/lib/reporting/reservation-query";
 import { buildAdminIncomeData } from "@/lib/reporting/reports";
 import { getSettings } from "@/lib/settings";
@@ -13,6 +15,8 @@ import type { ExpenseLike, NormalizedReservation, OwnerLike, PropertyLike } from
 export const runtime = "nodejs";
 
 const querySchema = z.object({
+  ownerId: z.string().optional(),
+  includeArchived: z.boolean(),
   month: z.coerce.number().min(1).max(12).optional(),
   year: z.coerce.number().min(2000).max(2100)
 });
@@ -54,25 +58,45 @@ export async function GET(req: NextRequest) {
     assertAdmin(req);
     await connectDb();
     const query = querySchema.parse({
+      ownerId: req.nextUrl.searchParams.get("ownerId") || undefined,
+      includeArchived: req.nextUrl.searchParams.get("includeArchived") === "true",
       month: req.nextUrl.searchParams.get("month") || undefined,
       year: req.nextUrl.searchParams.get("year")
     });
     const [ownerDocuments, expenseDocuments, propertyDocuments, settings] = await Promise.all([
-      Owner.find().sort({ name: 1 }).lean(),
-      Expense.find({ year: query.year, ...(query.month ? { month: query.month } : {}) }).lean(),
+      Owner.find(query.includeArchived ? {} : { archived: { $ne: true } }).sort({ name: 1 }).lean(),
+      Expense.find({ year: query.year, ...(query.month ? { month: query.month } : {}), ...(query.ownerId ? { ownerId: query.ownerId } : {}) }).lean(),
       Property.find().sort({ name: 1 }).lean(),
       getSettings()
     ]);
-    const owners = (asPlain(ownerDocuments) as OwnerLike[]).filter((owner) => !isAggregateOwner(owner));
+    const allOwners = (asPlain(ownerDocuments) as OwnerLike[]).filter((owner) => !isAggregateOwner(owner));
+    const ownerOptions = allOwners.map((owner) => ({ id: String(owner._id || owner.id), name: annualOwnerPickerLabel(owner), formerOwner: isFormer11315Owner(owner.name), archived: Boolean(owner.archived) }));
     const expenses = asPlain(expenseDocuments) as ExpenseLike[];
-    const properties = asPlain(propertyDocuments) as PropertyLike[];
+    const inactiveNames = ["MB - Tuscan C", ...(process.env.INCOME_INACTIVE_PROPERTIES || "").split("|").map((name) => name.trim()).filter(Boolean)];
+    const isActive = (property: string) => !inactiveNames.some((name) => sameProperty(name, property));
+    const owners = allOwners
+      .filter((owner) => !query.ownerId || String(owner._id || owner.id) === query.ownerId)
+      .map((owner) => {
+        const properties = griAssignedProperties(owner).map((name) => sameProperty(name, "MB - Tuscan C") ? "MB-TUS-CR" : name);
+        if (owner.name.trim().toUpperCase() === "BREAKERS 1670 LLC" && !properties.some((name) => sameProperty(name, "MB - BRK-1670"))) {
+          properties.push("MB - BRK-1670");
+        }
+        return { ...owner, properties: [...new Set(properties.filter(isActive))] };
+      });
+    const assignedNames = owners.flatMap((owner) => owner.properties);
+    const properties = (asPlain(propertyDocuments) as PropertyLike[]).filter((property) =>
+      assignedNames.some((name) => sameProperty(name, property.name))
+    );
     const reservationsByOwner = new Map<string, NormalizedReservation[]>();
     const expensesByOwner = new Map<string, ExpenseLike[]>();
     const warnings: string[] = [];
 
     await mapWithConcurrency(owners, 4, async (owner) => {
       const ownerId = String(owner._id || owner.id || "");
-      expensesByOwner.set(ownerId, expenses.filter((expense) => String(expense.ownerId) === ownerId));
+      const assigned = owner.properties || [];
+      const isAssigned = (property: string) => isActive(property) && assigned.some((name) => sameProperty(name, property));
+      expensesByOwner.set(ownerId, expenses.filter((expense) => String(expense.ownerId) === ownerId &&
+        (isAssigned(expense.property) || /^(?:owner|recurring)$/i.test(expense.property))));
       if (!owner.guestyReportUrl && !owner.guestyAllPropertiesUrl) {
         reservationsByOwner.set(ownerId, []);
         warnings.push(`${owner.name}: Guesty report URL is not configured.`);
@@ -80,7 +104,7 @@ export async function GET(req: NextRequest) {
       }
 
       try {
-        reservationsByOwner.set(ownerId, await loadIncomeReservations(owner, query.year));
+        reservationsByOwner.set(ownerId, (await loadIncomeReservations(owner, query.year)).filter((row) => isAssigned(row.property)));
       } catch (error) {
         reservationsByOwner.set(ownerId, []);
         warnings.push(`${owner.name}: ${error instanceof Error ? error.message : "Reservation data could not be loaded."}`);
@@ -88,7 +112,7 @@ export async function GET(req: NextRequest) {
     });
 
     const income = buildAdminIncomeData(owners, reservationsByOwner, expensesByOwner, settings, query, properties);
-    return ok({ income, warnings });
+    return ok({ income, warnings, ownerOptions });
   } catch (error) {
     return fail(error);
   }

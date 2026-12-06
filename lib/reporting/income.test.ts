@@ -5,8 +5,11 @@ function close(actual: unknown, expected: number) {
   assert.equal(typeof actual, "number");
   assert.ok(Math.abs(Number(actual) - expected) < 0.001, `${actual} is not within 0.001 of ${expected}`);
 }
-import { buildAdminIncomeData, buildOwnerReport } from "@/lib/reporting/reports";
+import { buildAdminIncomeData, buildOwnerReport, buildSummaryReport, layoutSavedMonthlyReport } from "@/lib/reporting/reports";
 import { ownerReportReservationQuery, reservationQueryForPeriod } from "@/lib/reporting/reservation-query";
+import { buildOwnerPaymentCheck, dateValue } from "@/lib/reporting/annual-source-import";
+import { stripReportEditControls } from "@/lib/reporting/sanitize";
+import { eranCleaningReminderPeriod } from "@/lib/eran-cleaning";
 import type { AppSettings, NormalizedReservation, OwnerLike, PropertyLike } from "@/lib/types";
 
 const settings: AppSettings = { guestyCacheTtlMinutes: 30, defaultCleaningCaps: [] };
@@ -201,4 +204,186 @@ describe("SSK November statement", () => {
     assert.ok(report.html.includes("Pool Service"));
     assert.ok(report.html.includes("Pest Control"));
   });
+});
+
+it("keeps SSK payouts and expense-only drafts in their own bank accounts", () => {
+  const owner = { ...sskOwner(0), recurringCharges: [] };
+  const stays = [reservation("NMB - 1501", 500, "2026-11-17", 0)];
+  const expenses = [{ ownerId: "ssk", property: "NMB - 1705 HOLLY", year: 2026, month: 11, type: "Repair", amount: 90 }];
+  const report = buildSummaryReport([owner], new Map([["ssk", stays]]), new Map([["ssk", expenses]]),
+    settings, { reportKey: "summary", summaryView: "ach", year: 2026, month: 11 });
+
+  assert.match(report.html, /From 1704 \+ 1705 account<\/small><\/td>\s*<td>\$90\.00/);
+  assert.match(report.html, /To 1501 account<\/small><\/td>\s*<td>\$500\.00/);
+});
+
+it("shows February's cumulative revenue without including March stays", () => {
+  const owner: OwnerLike = { _id: "owner", name: "Example Owner", type: "payout", percent: 0, projectedRevenue: 75000 };
+  const rows = [
+    reservation("Cottage", 5000, "2026-01-03", 0),
+    reservation("Cottage", 2000, "2026-02-03", 1),
+    reservation("Cottage", 4000, "2026-03-03", 2)
+  ];
+  const report = buildOwnerReport(owner, rows, [], settings, { reportKey: "statement", year: 2026, month: 2, lockedMonths: [] });
+  assert.match(report.performanceHtml || "", /max="75000" value="7000"/);
+  assert.match(report.performanceHtml || "", /Gross Rental So Far<\/span><strong>\$7,000\.00/);
+  assert.doesNotMatch(report.performanceHtml || "", /Owner Net|Net Accommodation/);
+  assert.equal(report.summary.ownerPayout, 2000);
+});
+
+it("shows separate property targets above the December statement totals", () => {
+  const owner: OwnerLike = {
+    _id: "owner", name: "Three cottages", type: "payout", percent: 0,
+    properties: ["NMB - 3104-1", "NMB - 3104-2", "NMB - 3104-3"],
+    propertyRevenueProjections: [{ property: "NMB - 3104-1", amount: 4000 }, { property: "NMB - 3104-2", amount: 3000 }]
+  };
+  const rows = [
+    reservation("NMB - 3104-1", 5000, "2026-11-03", 0),
+    reservation("NMB - 3104-2", 2000, "2026-12-03", 1)
+  ];
+  const report = buildOwnerReport(owner, rows, [], settings, { reportKey: "statement", year: 2026, month: 12, lockedMonths: [] });
+  const propertyRows = report.performanceHtml?.split("</tbody>")[0];
+  assert.equal(propertyRows?.match(/<th scope="row">/g)?.length, 3);
+  assert.match(report.html, /3104-1<\/th>[\s\S]*?gross-progress-overage[\s\S]*?gross-progress-label">4k<\/small>[\s\S]*?gross-progress-overage-label[^>]*>\+1k<\/small>/);
+  assert.match(report.html, /3104-2<\/th>[\s\S]*?\$1,000\.00 below target[\s\S]*?gross-progress-label">3k<\/small>/);
+  const portal = buildOwnerReport(owner, rows, [], settings, {
+    reportKey: "statement", year: 2026, month: 12, lockedMonths: [], showAccommodationProgress: true
+  });
+  assert.match(portal.yearToDateHtml || "", /Owner Payout<\/span><strong>\$7,000\.00/);
+  assert.match(portal.html, /Year-to-Date Summary[\s\S]*December Summary/);
+  assert.match(portal.performanceHtml || "", /property-target-status reached">\+\$1,000\.00<\/small>/);
+  assert.match(portal.performanceHtml || "", /property-target-status">-\$1,000\.00<\/small>/);
+  assert.match(report.performanceHtml || "", /<tfoot><tr><th scope="row">Total<\/th><td>\$7,000\.00<\/td>\s*<td><strong>\$7,000\.00/);
+  assert.match(report.html, /<\/header>\s*<section id="property-performance"[\s\S]*<h2 class="statement-month-summary">December Summary<\/h2>\s*<section class="metric-grid">/);
+  assert.equal(report.summary.ownerPayout, 2000);
+});
+
+it("excludes Eran's archived listings and keeps property addresses out of a multi-property header", () => {
+  const owner: OwnerLike = { name: "ERAN MARON", type: "payout", percent: 0, properties: ["MB - Tuscan C", "NMB - 304B"] };
+  const stays = [reservation("MB-TUS-CR", 1000, "2026-12-03", 0), reservation("GC - 1211A", 800, "2026-12-03", 1)];
+  const properties = [{ name: "MB - Tuscan C", reportAddress: "1 Active Street" }, { name: "NMB - 304B", reportAddress: "2 Active Street" }];
+  const report = buildOwnerReport(owner, stays, [], settings, { reportKey: "statement", year: 2026, month: 12, lockedMonths: [] }, properties);
+  assert.doesNotMatch(report.html, /1211A/);
+  assert.doesNotMatch(report.html.split("</header>")[0], /Active Street/);
+  assert.match(report.performanceHtml || "", /Tuscan C<\/th>[\s\S]*?\$1,000\.00/);
+  assert.equal(report.summary.ownerPayout, 1000);
+});
+
+it("limits archived annual statements to their managed months and keeps October ACH for September", () => {
+  for (const [name, firstMonth] of [["113-15 - JESSE", 7], ["7401 - ZVIKA ELYA", 4]] as const) {
+    const owner: OwnerLike = {
+      _id: "owner", name, type: "payout", percent: 0,
+      recurringCharges: [{ label: "Pest control", amount: 50 }]
+    };
+    const rows = [
+      reservation("Cottage", 700, "2026-01-03", 0),
+      reservation("Cottage", 1000, "2026-09-03", 1),
+      reservation("Cottage", 4000, "2026-10-03", 2)
+    ];
+    const expenses = [{ ownerId: "owner", property: "Cottage", year: 2026, month: 10, type: "Repair", amount: 99 }];
+    const report = buildOwnerReport(owner, rows, expenses, settings, { reportKey: "1099", current1099: true, year: 2026 });
+    const expected = 1000 - 50 * (10 - firstMonth);
+    assert.equal(report.summary.firstStatementMonth, firstMonth);
+    assert.equal(report.summary.lastStatementMonth, 9);
+    assert.equal(report.summary.ownerPayout, expected);
+    assert.equal(report.summary.statementMonth10, 0);
+    assert.match(report.html, /September 30, 2026/);
+    const outside = buildOwnerReport(owner, rows, expenses, settings, { reportKey: "statement", year: 2026, month: 10 });
+    assert.equal(outside.summary.ownerPayout, 0);
+    assert.equal(outside.summary.recurringCharges, 0);
+    assert.doesNotMatch(outside.html, /Repair/);
+    const managedMonth = buildOwnerReport(owner, rows, expenses, settings, { reportKey: "statement", year: 2026, month: 9 });
+    assert.equal(managedMonth.summary.ownerPayout, report.summary.statementMonth9);
+    const transactions = ["10/05/2026", "11/05/2026"].map((date) => ({
+      date, timestamp: dateValue(date), kind: "payout" as const, amount: expected * 100, pending: false
+    }));
+    assert.equal(buildOwnerPaymentCheck(2026, report.summary, transactions).difference, 0);
+  }
+});
+
+it("keeps the two 113-15 owners separate and counts only their management months in PMC", () => {
+  const property = "GCSSB - 113B-15S";
+  const owners: OwnerLike[] = [
+    { _id: "jesse", name: "113-15 - JESSE", w9LegalName: "Jesse E. Holt", archived: true, type: "payout", percent: 0.12, properties: [property] },
+    { _id: "matthew", name: "113-15 - MATTHEW", w9LegalName: "Matthew Biddington", archived: true, type: "payout", percent: 0.12, properties: [property] }
+  ];
+  const rows = [reservation(property, 1000, "2026-06-10", 0), reservation(property, 2000, "2026-07-10", 1)];
+  const sharedFeed = new Map(owners.map((owner) => [String(owner._id), rows]));
+  const annual = buildAdminIncomeData(owners, sharedFeed, new Map(), settings, { year: 2026 });
+  assert.deepEqual(annual.properties.map((row) => [row.ownerId, row.pmc]), [["matthew", 120], ["jesse", 240]]);
+  assert.match(annual.properties[0].ownerLabel || "", /113-15 - Matthew Biddington · Former owner/);
+  assert.equal(annual.summary.pmc, 360);
+  const july = buildAdminIncomeData(owners, sharedFeed, new Map(), settings, { year: 2026, month: 7 });
+  assert.deepEqual(july.properties.map((row) => row.ownerId), ["jesse"]);
+  const followingYear = buildAdminIncomeData(owners, sharedFeed, new Map(), settings, { year: 2027 });
+  assert.ok(followingYear.owners.every((row) => row.ownerId !== "matthew"));
+});
+
+it("keeps annual receipt rows and a performance box when an owner has no Vrbo or ACH activity", () => {
+  const owner: OwnerLike = { name: "Owner fixture", type: "payout", percent: 0.12 };
+  const request = { reportKey: "1099" as const, year: 2026, current1099: true };
+  const screen = buildOwnerReport(owner, [], [], settings, request);
+  const printed = buildOwnerReport(owner, [], [], settings, { ...request, annualRecipientCopy: true });
+  const receipt = (html: string) => html.match(/aria-label="Annual payout receipt"[\s\S]*?<\/section>/)?.[0] || "";
+  const screenReceipt = receipt(screen.html);
+  assert.equal(screenReceipt, receipt(printed.html));
+  for (const label of ["Gross Rentals", "Vrbo direct deposit to owner", "Total Gross payout", "Other channel commission",
+    "Net accommodation", "Direct Vrbo PMC", "Direct Vrbo cleaning", "Verified net ACH", "Net ACH received", "Total received"]) {
+    assert.ok(screenReceipt.includes(label), label);
+  }
+  assert.ok(screenReceipt.includes("<dt>Verified net ACH</dt><dd>—</dd>"));
+  assert.ok(screen.html.includes("Actual Gross Revenue"));
+});
+
+it("normalizes an archived statement heading for web and print while keeping its saved amounts", () => {
+  const original = '<article class="report-sheet"><h1>Archived Owner Statement</h1><p>July 2026</p><p>Net to owner: $200.00</p></article>';
+  const html = layoutSavedMonthlyReport(original, "July 2026");
+  assert.ok(html.includes('<h1>Statement</h1>'));
+  assert.ok(html.includes('<strong>Archived Owner</strong>'));
+  assert.ok(html.includes('July Summary'));
+  assert.ok(html.includes('Net to owner: $200.00'));
+  assert.equal(layoutSavedMonthlyReport(html, "July 2026").replace(/\s+/g, " "), html.replace(/\s+/g, " "));
+});
+
+it("splits Eran's cleaning from January 2027 and reduces the draft only by confirmed payments", () => {
+  const owner: OwnerLike = { _id: "eran", name: "ERAN MARON", type: "draft", percent: 0, properties: ["NMB - 304B", "NMB - 400A", "NMB - 400B"] };
+  const rows = [
+    { ...reservation("NMB - 304B", 1000, "2027-02-15", 0), manualCleaningFare: 500 },
+    { ...reservation("NMB - 304B", 1000, "2027-02-16", 1), manualCleaningFare: 400 }
+  ];
+  const month = { reportKey: "statement" as const, year: 2027, month: 2 };
+  const pending = buildOwnerReport(owner, rows, [], settings, month);
+  assert.deepEqual(pending.cleaningSplit, {
+    year: 2027, month: 2, midMonthDueDate: "2027-02-15", finalDueDate: "2027-03-05",
+    firstPaymentCents: 50000, monthTotalCents: 90000, confirmedCents: null
+  });
+  assert.match(pending.html, /Pending confirmation/);
+  assert.match(pending.html, /Remaining cleaning balance in next draft[\s\S]*?<strong>\$900\.00<\/strong>/);
+  assert.match(pending.html, /400A<\/h2>[\s\S]*?No reservations found\.[\s\S]*?Property Expenses/);
+  assert.match(pending.html, /400B<\/h2>[\s\S]*?No reservations found\.[\s\S]*?Property Expenses/);
+  const confirmed = buildOwnerReport({ ...owner, cleaningPaymentConfirmations: {
+    "2027-02": { amountCents: 45000, confirmedAt: "2027-02-15" }
+  } }, rows, [], settings, month);
+  assert.equal(confirmed.cleaningSplit?.confirmedCents, 45000);
+  assert.equal(Number(confirmed.summary.draftDue), Number(pending.summary.draftDue) - 450);
+  assert.equal(confirmed.summary.cleaning, pending.summary.cleaning);
+  assert.match(confirmed.html, /Remaining cleaning balance[\s\S]*?<strong>\$450\.00<\/strong>/);
+  assert.equal(buildOwnerReport(owner, [], [], settings, { ...month, year: 2026 }).cleaningSplit, undefined);
+  assert.equal(buildOwnerReport({ ...owner, name: "Another Owner" }, [], [], settings, month).cleaningSplit, undefined);
+  assert.equal(eranCleaningReminderPeriod("2026-12-10"), "");
+  assert.equal(eranCleaningReminderPeriod("2027-02-09"), "");
+  assert.equal(eranCleaningReminderPeriod("2027-02-10"), "2027-02");
+});
+
+
+it("includes a property expense action on empty admin tables for payout owners", () => {
+  const owner: OwnerLike = { _id: "owner", name: "Payout Owner", type: "payout", percent: 0, properties: ["NMB - 1501"] };
+  const request = { reportKey: "statement" as const, year: 2027, month: 2 };
+  const admin = buildOwnerReport(owner, [], [], settings, request);
+  const portal = buildOwnerReport(owner, [], [], settings, { ...request, readOnly: true });
+  assert.match(admin.html, /data-report-action="add-expense" data-report-property="NMB - 1501"/);
+  assert.doesNotMatch(stripReportEditControls(admin.html), /Add Property Expense/);
+  assert.match(portal.html, /No reservations found/);
+  assert.match(portal.html, /Property Expenses/);
+  assert.doesNotMatch(portal.html, /Add Property Expense/);
 });

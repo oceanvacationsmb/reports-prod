@@ -25,6 +25,10 @@ export async function connectDb() {
     throw new Error("MONGODB_URI is required.");
   }
 
+  if (process.env.VERCEL_ENV === "preview" && new URL(uri).pathname !== "/ocean-vacations-v2") {
+    throw new Error("Vercel Preview must use the ocean-vacations-v2 database.");
+  }
+
   cache.promise ??= mongoose.connect(uri, {
     bufferCommands: false,
     maxPoolSize: 5

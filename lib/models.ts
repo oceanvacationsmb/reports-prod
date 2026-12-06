@@ -73,16 +73,40 @@ const userSchema = new Schema(
   { versionKey: false }
 );
 
+const ownerW9SchemaFields = {
+  w9LegalName: { type: String, default: "", trim: true },
+  w9BusinessName: { type: String, default: "", trim: true },
+  w9TinType: { type: String, enum: ["EIN", "SSN"], select: false },
+  w9TinLast4: { type: String, select: false },
+  w9TinEncrypted: { type: String, select: false }
+};
+
+const ownerMailingAddressField = { type: String, default: "", trim: true, maxlength: 500 };
+const portalGreetingNameField = { type: String, default: "", trim: true, maxlength: 80 };
+
 const ownerSchema = new Schema(
   {
     name: { type: String, required: true, trim: true },
     archived: { type: Boolean, default: false },
+    ...ownerW9SchemaFields,
+    portalGreetingName: portalGreetingNameField,
+    mailingAddress: ownerMailingAddressField,
+    cleaningPaymentConfirmations: { type: Schema.Types.Mixed, default: () => ({}) },
     email: { type: String, default: "", trim: true },
     type: { type: String, enum: ["draft", "payout", "split"], required: true, default: "draft" },
     percent: { type: Number, default: 0 },
+    projectedRevenue: { type: Number, min: 0, default: 0 },
+    propertyRevenueProjections: {
+      type: [{ _id: false, property: { type: String, required: true }, amount: { type: Number, min: 0, required: true } }],
+      default: []
+    },
     salesFeePercent: { type: Number, default: 0 },
     splitOwnerPercent: { type: Number, default: 0 },
     cleaningFee: { type: Number, default: 0 },
+    propertyOwnerStayCleaningFees: {
+      type: [{ _id: false, property: { type: String, required: true }, amount: { type: Number, min: 0, required: true } }],
+      default: []
+    },
     cleaningCaps: { type: [cleaningCapSchema], default: [] },
     taxFlags: { type: taxFlagsSchema, default: () => ({}) },
     guestyReportUrl: { type: String, default: "" },
@@ -301,6 +325,27 @@ const statementAuditSchema = new Schema(
 
 export const User: any = models.User || mongoose.model("User", userSchema);
 export const Owner: any = models.Owner || mongoose.model("Owner", ownerSchema);
+if (process.env.NODE_ENV === "development" && !Owner.schema.path("cleaningPaymentConfirmations")) {
+  Owner.schema.add({ cleaningPaymentConfirmations: ownerSchema.obj.cleaningPaymentConfirmations });
+}
+if (process.env.NODE_ENV === "development" && !Owner.schema.path("mailingAddress")) {
+  Owner.schema.add({ mailingAddress: ownerMailingAddressField });
+}
+if (process.env.NODE_ENV === "development" && !Owner.schema.path("portalGreetingName")) {
+  Owner.schema.add({ portalGreetingName: portalGreetingNameField });
+}
+if (process.env.NODE_ENV === "development" && !Owner.schema.path("w9LegalName")) {
+  Owner.schema.add(ownerW9SchemaFields);
+}
+if (process.env.NODE_ENV === "development" && !Owner.schema.path("projectedRevenue")) {
+  Owner.schema.add({ projectedRevenue: { type: Number, min: 0, default: 0 } });
+}
+if (process.env.NODE_ENV === "development" && !Owner.schema.path("propertyRevenueProjections")) {
+  Owner.schema.add({ propertyRevenueProjections: ownerSchema.obj.propertyRevenueProjections });
+}
+if (process.env.NODE_ENV === "development" && !Owner.schema.path("propertyOwnerStayCleaningFees")) {
+  Owner.schema.add({ propertyOwnerStayCleaningFees: ownerSchema.obj.propertyOwnerStayCleaningFees });
+}
 export const Vendor: any = models.Vendor || mongoose.model("Vendor", vendorSchema);
 export const ExpenseType: any = models.ExpenseType || mongoose.model("ExpenseType", expenseTypeSchema);
 export const Expense: any = models.Expense || mongoose.model("Expense", expenseSchema);

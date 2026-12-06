@@ -192,8 +192,10 @@ export async function overlayTaxForm(
   return { pdf: await pdf.save(), draftReason };
 }
 
-export async function generateTestForms(report: PropertyTaxReport, year: number, month: number, monthsLate: number, signal: AbortSignal) {
-  return Promise.all(forms.map(async ({ id, name, flag }) => {
+export async function generateTestForm(kind: string, report: PropertyTaxReport, year: number, month: number, monthsLate: number, signal: AbortSignal) {
+  const form = forms.find(({ id }) => id === kind);
+  if (!form) return null;
+  const { id, name, flag } = form;
     try {
       const rows = report.groups.flatMap((group) => {
         if (!group.destination.split(",").some((part) => part.trim() === flag)) return [];
@@ -214,5 +216,4 @@ export async function generateTestForms(report: PropertyTaxReport, year: number,
     } catch (error) {
       return { id, name, error: error instanceof Error ? error.message : "Unable to generate this PDF." };
     }
-  }));
 }

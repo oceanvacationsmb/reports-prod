@@ -59,7 +59,7 @@ describe("report property list and year", () => {
   it("defaults the report year to the current year and keeps next year available", () => {
     const choices = reportYearChoices(new Date("2026-11-11T12:00:00"));
     assert.equal(choices.defaultYear, "2026");
-    assert.deepEqual(choices.years, [2025, 2026, 2027]);
+    assert.deepEqual(choices.years, [2026, 2027]);
   });
 });
 

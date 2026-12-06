@@ -27,10 +27,15 @@ export function griAssignedProperties(owner?: { name: string; properties?: strin
   return [...assigned, "NMB - 1501", "NMB - 1704", "NMB - 1705"];
 }
 
+export function ownerPortalProperties(owner: { name: string; properties?: string[] }) {
+  const assigned = griAssignedProperties(owner);
+  return reportPropertyChoices(assigned, owner.name.trim().toUpperCase() === "BREAKERS 1670 LLC" ? ["MB - BRK-1670"] : []);
+}
+
 export function reportYearChoices(today = new Date()) {
-  const year = today.getFullYear();
+  const year = Math.max(2026, today.getFullYear());
   return {
     defaultYear: String(year),
-    years: [year - 1, year, year + 1]
+    years: Array.from({ length: year - 2026 + 2 }, (_, index) => 2026 + index)
   };
 }

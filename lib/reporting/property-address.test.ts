@@ -1,10 +1,38 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { buildOwnerReport } from "@/lib/reporting/reports";
+import { buildOwnerReport, layoutSavedStatement } from "@/lib/reporting/reports";
 import { localityLine, postalAddressFromProperty, singleLineAddress } from "@/lib/reporting/property-address";
 import type { AppSettings, NormalizedReservation, OwnerLike } from "@/lib/types";
 
 describe("stored property address", () => {
+  it("separates the owner mailing address from the rental address", () => {
+    const owner: OwnerLike = {
+      _id: "owner", name: "Cottage Owner", type: "payout", percent: 0.1, properties: ["Cottage"],
+      w9LegalName: "Sample Owner", w9BusinessName: "Sample LLC",
+      mailingAddress: "PO Box 321\nOwner City, SC 29501"
+    };
+    const settings: AppSettings = { guestyCacheTtlMinutes: 30, defaultCleaningCaps: [] };
+    const properties = [{ name: "Cottage", reportAddress: "10 Sample Street, Sample City, SC 29500" }];
+    const request = { reportKey: "statement" as const, month: 6, year: 2026,
+      annualOwnerTaxId: { type: "EIN" as const, value: "00-0000000" } };
+    const report = buildOwnerReport(owner, [], [], settings, request, properties);
+    const header = report.html.split("</header>")[0];
+    assert.match(header, /Sample Owner[\s\S]*DBA Sample LLC[\s\S]*PO Box 321<br>Owner City, SC 29501/);
+    assert.doesNotMatch(header, /10 Sample Street/);
+    assert.match(report.html, /<h2>Cottage<\/h2>[\s\S]*?<p class="property-address">10 Sample Street/);
+    const snapshot = '<article class="report-document"><header class="report-hero"><h1>Statement</h1><div>Old property address</div></header><p>Saved payout $99.00</p></article>';
+    const portal = layoutSavedStatement(snapshot, 6, undefined, "", report.html);
+    assert.match(portal, /PO Box 321[\s\S]*Saved payout \$99\.00/);
+    assert.doesNotMatch(portal, /Old property address/);
+    const annual = buildOwnerReport(owner, [], [], settings, { reportKey: "1099", year: 2026, current1099: true }, properties);
+    assert.match(annual.html.split("</header>")[0], /PO Box 321/);
+    assert.doesNotMatch(annual.html.split("</header>")[0], /10 Sample Street/);
+    assert.match(annual.html, /annual-property-address">10 Sample Street/);
+    assert.doesNotMatch(header, /\b(?:EIN|SSN)\b|00-0000000/);
+    const withoutDba = buildOwnerReport({ ...owner, w9BusinessName: "" }, [], [], settings, request, properties);
+    assert.doesNotMatch(withoutDba.html.split("</header>")[0], /\bDBA\b/);
+  });
+
   it("reads street, city, state, and ZIP from separate fields", () => {
     const address = postalAddressFromProperty({
       street: "10 Sample Street",

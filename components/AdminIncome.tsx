@@ -1,10 +1,10 @@
 "use client";
+import { reportYearChoices } from "@/lib/reporting/report-options";
 
-import { useEffect, useMemo, useState } from "react";
-import { Building2, CalendarRange, CircleDollarSign, Landmark, Users } from "lucide-react";
+import { useEffect, useState } from "react";
+import { Building2 } from "lucide-react";
 import type {
   AdminIncomeData,
-  AdminIncomeOwnerRow,
   AdminIncomePropertyRow,
   AdminIncomeTotals
 } from "@/lib/reporting/reports";
@@ -12,6 +12,7 @@ import type {
 type IncomeResponse = {
   income: AdminIncomeData;
   warnings: string[];
+  ownerOptions: { id: string; name: string; formerOwner?: boolean; archived?: boolean }[];
 };
 
 const monthLabels = [
@@ -35,119 +36,59 @@ function formatMoney(value: number) {
   return money.format(value || 0);
 }
 
-function SummaryMetric({ label, value, count = false }: { label: string; value: number; count?: boolean }) {
-  return (
-    <div className="income-metric">
-      <span>{label}</span>
-      <strong>{count ? value.toLocaleString("en-US") : formatMoney(value)}</strong>
-    </div>
-  );
-}
+const incomeFields = [
+  ["Gross revenue", (row: AdminIncomeTotals) => row.grossPayout],
+  ["Cleaning", (row: AdminIncomeTotals) => row.cleaning],
+  ["Net accommodation", (row: AdminIncomeTotals) => row.netAccommodation],
+  ["PMC", (row: AdminIncomeTotals) => row.pmc]
+] as const;
 
-function FinancialCells({ row }: { row: AdminIncomeTotals }) {
-  return (
-    <>
-      <td>{formatMoney(row.grossPayout)}</td>
-      <td>{formatMoney(row.cleaning)}</td>
-      <td>{formatMoney(row.netAccommodation)}</td>
-      <td>{formatMoney(row.pmc)}</td>
-      <td>{formatMoney(row.websiteVrboFee)}</td>
-      <td>{formatMoney(row.expenses)}</td>
-      <td>{formatMoney(row.recurringCharges)}</td>
-      <td>{formatMoney(row.ownerPayout)}</td>
-      <td>{row.bookedNights.toLocaleString("en-US")}</td>
-      <td>{row.stays.toLocaleString("en-US")}</td>
-    </>
-  );
-}
-
-function FinancialHeaders() {
-  return (
-    <>
-      <th>Gross payout</th>
-      <th>Cleaning</th>
-      <th>Net accommodation</th>
-      <th>PMC</th>
-      <th>Website fees</th>
-      <th>Expenses</th>
-      <th>Recurring</th>
-      <th>Owner payout</th>
-      <th>Nights</th>
-      <th>Stays</th>
-    </>
-  );
-}
+const propertyFields = [
+  incomeFields[0], incomeFields[1], incomeFields[3], incomeFields[2],
+  ["Owner net", (row: AdminIncomeTotals) => row.ownerPayout]
+] as const;
 
 function PropertyRows({ rows }: { rows: AdminIncomePropertyRow[] }) {
-  const grouped = useMemo(() => {
-    const result = new Map<string, AdminIncomePropertyRow[]>();
-    for (const row of rows) result.set(row.area, [...(result.get(row.area) || []), row]);
-    return Array.from(result.entries());
-  }, [rows]);
-
+  const rankedRows = rows.filter((row) => row.pmc > 0).sort((a, b) => b.pmc - a.pmc).slice(0, 5);
+  const remainingRows = rows.filter((row) => !rankedRows.includes(row))
+    .sort((a, b) => a.property.localeCompare(b.property, undefined, { numeric: true }));
+  const sortedRows = [...rankedRows, ...remainingRows];
+  const placeLabels = ["1st", "2nd", "3rd", "4th", "5th"];
   return (
     <table className="income-table">
       <thead>
         <tr>
-          <th>Property</th>
-          <th>Owner</th>
-          <FinancialHeaders />
+          <th scope="col">Property</th>
+          {propertyFields.map(([label]) => <th scope="col" key={label}>{label}</th>)}
         </tr>
       </thead>
-      {grouped.map(([area, areaRows]) => (
-        <tbody key={area}>
-          <tr className="income-group-row">
-            <th colSpan={12}>{area}</th>
-          </tr>
-          {areaRows.map((row) => (
-            <tr key={`${row.ownerId}:${row.property}`}>
-              <td className="income-name-cell">
-                <strong>{row.property}</strong>
-                {row.address && <span>{row.address}</span>}
-              </td>
-              <td>{row.owner}</td>
-              <FinancialCells row={row} />
-            </tr>
-          ))}
+        <tbody>
+          {sortedRows.map((row, index) => {
+            const place = index < rankedRows.length ? placeLabels[index] : undefined;
+            return (
+              <tr key={`${row.ownerId}:${row.property}`} data-pmc-place={place}>
+                <td className="income-name-cell">
+                  <div className="income-property-label">
+                    {place && <span className="income-rank" title="Rank by PMC">{place}</span>}
+                    <div><strong>{row.property}</strong>{row.ownerLabel && <small className="income-owner-label">{row.ownerLabel}</small>}</div>
+                  </div>
+                </td>
+                {propertyFields.map(([label, amount]) => <td key={label}>{formatMoney(amount(row))}</td>)}
+              </tr>
+            );
+          })}
         </tbody>
-      ))}
-    </table>
-  );
-}
-
-function OwnerRows({ rows }: { rows: AdminIncomeOwnerRow[] }) {
-  return (
-    <table className="income-table">
-      <thead>
-        <tr>
-          <th>Owner</th>
-          <th>Type</th>
-          <th>Properties</th>
-          <FinancialHeaders />
-        </tr>
-      </thead>
-      <tbody>
-        {rows.map((row) => (
-          <tr key={row.ownerId}>
-            <td className="income-name-cell">
-              <strong>{row.owner}</strong>
-            </td>
-            <td className="income-owner-type">{row.ownerType}</td>
-            <td>{row.properties}</td>
-            <FinancialCells row={row} />
-          </tr>
-        ))}
-      </tbody>
     </table>
   );
 }
 
 export function AdminIncome() {
-  const currentYear = new Date().getFullYear();
-  const years = [currentYear - 1, currentYear, currentYear + 1];
+  const { years, defaultYear } = reportYearChoices();
   const [period, setPeriod] = useState("full-year");
-  const [year, setYear] = useState(String(currentYear));
-  const [breakdown, setBreakdown] = useState<"property" | "owner">("property");
+  const [year, setYear] = useState(defaultYear);
+  const [includeArchived, setIncludeArchived] = useState(false);
+  const [ownerId, setOwnerId] = useState("");
+  const [ownerOptions, setOwnerOptions] = useState<IncomeResponse["ownerOptions"]>([]);
   const [data, setData] = useState<AdminIncomeData | null>(null);
   const [warnings, setWarnings] = useState<string[]>([]);
   const [loading, setLoading] = useState(true);
@@ -156,7 +97,11 @@ export function AdminIncome() {
   useEffect(() => {
     const controller = new AbortController();
     const search = new URLSearchParams({ year });
+    if (includeArchived) search.set("includeArchived", "true");
     if (period !== "full-year") search.set("month", period);
+    if (ownerId) search.set("ownerId", ownerId);
+    setData(null);
+    setWarnings([]);
     setLoading(true);
     setError("");
 
@@ -167,6 +112,8 @@ export function AdminIncome() {
         return payload as IncomeResponse;
       })
       .then((payload) => {
+        if (controller.signal.aborted) return;
+        setOwnerOptions(payload.ownerOptions);
         setData(payload.income);
         setWarnings(payload.warnings || []);
       })
@@ -179,19 +126,22 @@ export function AdminIncome() {
       });
 
     return () => controller.abort();
-  }, [period, year]);
+  }, [ownerId, period, year, includeArchived]);
 
   return (
     <section className="income-page">
       <section className="income-controls">
-        <div className="income-section-heading">
-          <CalendarRange size={20} />
-          <div>
-            <span>Portfolio period</span>
-            <h2>{data?.periodLabel || (period === "full-year" ? year : `${monthLabels[Number(period) - 1]} ${year}`)}</h2>
-          </div>
-        </div>
         <div className="income-filter-grid">
+          <label>
+            Owner
+            <select value={ownerId} onChange={(event) => setOwnerId(event.target.value)}>
+              <option value="">All owners</option>
+              <optgroup label="Active owners">{ownerOptions.filter((owner) => !owner.archived).map((owner) =>
+                <option key={owner.id} value={owner.id} className="annual-owner-active">{owner.name}</option>)}</optgroup>
+              {includeArchived && <optgroup label="Archived properties">{ownerOptions.filter((owner) => owner.archived).map((owner) =>
+                <option key={owner.id} value={owner.id} className="annual-owner-archived">{owner.name} — {owner.formerOwner ? "Former owner" : "Archived"}</option>)}</optgroup>}
+            </select>
+          </label>
           <label>
             Period
             <select value={period} onChange={(event) => setPeriod(event.target.value)}>
@@ -206,6 +156,11 @@ export function AdminIncome() {
             </select>
           </label>
         </div>
+        <label className="annual-archive-toggle"><input type="checkbox" checked={includeArchived} onChange={(event) => {
+          const show = event.target.checked;
+          setIncludeArchived(show);
+          if (!show && ownerOptions.some((owner) => owner.id === ownerId && owner.archived)) setOwnerId("");
+        }} /> Show archived properties</label>
       </section>
 
       {error && <div className="message error">{error}</div>}
@@ -220,67 +175,25 @@ export function AdminIncome() {
 
       {data && (
         <>
-          <section className={`income-summary${loading ? " is-updating" : ""}`}>
-            <div className="income-primary-total">
-              <div className="income-primary-icon"><Landmark size={22} /></div>
-              <span>Company income</span>
-              <strong>{formatMoney(data.summary.companyIncome)}</strong>
-              <small>PMC + cleaning + website fees</small>
-            </div>
-            <div className="income-summary-grid">
-              <SummaryMetric label="Gross payout" value={data.summary.grossPayout} />
-              <SummaryMetric label="Cleaning" value={data.summary.cleaning} />
-              <SummaryMetric label="Net accommodation" value={data.summary.netAccommodation} />
-              <SummaryMetric label="My PMC" value={data.summary.pmc} />
-              <SummaryMetric label="Website fees" value={data.summary.websiteVrboFee} />
-              <SummaryMetric label="Expenses" value={data.summary.expenses} />
-              <SummaryMetric label="Recurring charges" value={data.summary.recurringCharges} />
-              <SummaryMetric label="Owner payout" value={data.summary.ownerPayout} />
-              <SummaryMetric label="Booked nights" value={data.summary.bookedNights} count />
-              <SummaryMetric label="Stays" value={data.summary.stays} count />
-            </div>
+          <section className="income-ledger-section" aria-label="Income totals" aria-busy={loading}>
+            <dl className="income-totals">
+              {incomeFields.map(([label, amount]) => (
+                <div key={label}>
+                  <dt>{label}</dt>
+                  <dd>{formatMoney(amount(data.summary))}</dd>
+                </div>
+              ))}
+            </dl>
           </section>
-
-          <section className="income-ledger-section">
+          {(!ownerId || data.properties.length > 1) && <section className="income-ledger-section">
             <div className="income-section-heading">
-              <CircleDollarSign size={20} />
-              <div><span>Income ledger</span><h2>Monthly totals</h2></div>
+              <Building2 size={20} />
+              <h2>Totals by property</h2>
             </div>
             <div className="income-table-wrap">
-              <table className="income-table monthly">
-                <thead><tr><th>Month</th><th>Company income</th><FinancialHeaders /></tr></thead>
-                <tbody>
-                  {data.monthly.map((row) => (
-                    <tr key={row.month}>
-                      <td className="income-name-cell"><strong>{row.label}</strong></td>
-                      <td className="income-company-value">{formatMoney(row.companyIncome)}</td>
-                      <FinancialCells row={row} />
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+              <PropertyRows rows={data.properties} />
             </div>
-          </section>
-
-          <section className="income-ledger-section">
-            <div className="income-breakdown-heading">
-              <div className="income-section-heading">
-                {breakdown === "property" ? <Building2 size={20} /> : <Users size={20} />}
-                <div><span>Portfolio detail</span><h2>Totals by {breakdown}</h2></div>
-              </div>
-              <div className="income-segments" role="group" aria-label="Income breakdown">
-                <button type="button" className={breakdown === "property" ? "active" : ""} onClick={() => setBreakdown("property")}>
-                  <Building2 size={16} /> Properties
-                </button>
-                <button type="button" className={breakdown === "owner" ? "active" : ""} onClick={() => setBreakdown("owner")}>
-                  <Users size={16} /> Owners
-                </button>
-              </div>
-            </div>
-            <div className="income-table-wrap">
-              {breakdown === "property" ? <PropertyRows rows={data.properties} /> : <OwnerRows rows={data.owners} />}
-            </div>
-          </section>
+          </section>}
         </>
       )}
     </section>

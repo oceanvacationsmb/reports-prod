@@ -4,6 +4,8 @@ import { getGuestyReservations } from "@/lib/guesty";
 import { asPlain } from "@/lib/http";
 import { Owner, Property, Setting } from "@/lib/models";
 import { ownerPortalPeriod } from "@/lib/owner-portal";
+import { ownerPortalProperties } from "@/lib/reporting/report-options";
+import { samePerformanceProperty } from "@/lib/reporting/reports";
 import { reservationQueryForPeriod } from "@/lib/reporting/reservation-query";
 import type { NormalizedReservation, OwnerLike } from "@/lib/types";
 
@@ -535,14 +537,16 @@ export async function loadOwnerCalendarRates(ownerId: string, property: string, 
   await connectDb();
   const owner = asPlain(await Owner.findById(ownerId).lean()) as OwnerLike | null;
   if (!owner) throw Object.assign(new Error("Owner not found."), { status: 404 });
+  if (!ownerPortalProperties(owner).some((listing) => samePerformanceProperty(listing, property))) {
+    throw Object.assign(new Error("This property is unavailable for your account."), { status: 404 });
+  }
 
   const fullYear = ownerPortalPeriod(year);
   const rows = owner.guestyReportUrl || owner.guestyAllPropertiesUrl
     ? await getGuestyReservations(owner, reservationQueryForPeriod(fullYear.startDate, fullYear.endDate))
     : [];
-  const normalizedProperty = property.trim().toLowerCase();
   let listingId = rows
-    .filter((row) => row.property.trim().toLowerCase() === normalizedProperty)
+    .filter((row) => samePerformanceProperty(row.property, property))
     .map(listingIdFromReservation)
     .find(Boolean) || "";
 
@@ -561,6 +565,15 @@ export async function loadOwnerCalendarRates(ownerId: string, property: string, 
     };
   }
 
+  if (!clientId || !clientSecret) {
+    const saved = await readCalendarCache(calendarSettingsKey(listingId, year, month));
+    const usable = saved && dateValue(saved.staleUntil) > Date.now();
+    return {
+      configured: false,
+      connected: Boolean(usable),
+      ...(usable ? calendarResult(saved, dateValue(saved.freshUntil) <= Date.now()) : { rates: [] })
+    };
+  }
   const calendar = await cachedCalendarRates(listingId, year, month);
   return {
     configured: true,

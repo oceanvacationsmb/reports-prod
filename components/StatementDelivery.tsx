@@ -1,0 +1,164 @@
+"use client";
+
+import { useEffect, useState } from "react";
+
+type Template = { subject: string; message: string };
+type Recipient = {
+  ownerId: string; name: string; email: string; version: number; status: string; sentAt?: string; previouslyPrepared: boolean;
+  attempts: { status: string; at: string; to: string; error?: string }[];
+};
+type Preview = { configured: boolean; live: boolean; template: Template; recipients: Recipient[] };
+
+async function deliveryRequest<T>(url: string, body?: object): Promise<T> {
+  const response = await fetch(url, body ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) } : undefined);
+  const payload = await response.json();
+  if (!response.ok) throw new Error(payload.error || "Statement delivery request failed.");
+  return payload as T;
+}
+
+export function StatementDelivery({ year, month, ownerId, onClose }: {
+  year: number; month: number; ownerId?: string; onClose: () => void;
+}) {
+  const [preview, setPreview] = useState<Preview>();
+  const [template, setTemplate] = useState<Template>({ subject: "", message: "" });
+  const [selected, setSelected] = useState<string[]>(ownerId ? [ownerId] : []);
+  const [confirmation, setConfirmation] = useState<{ recipients: Recipient[]; resend: boolean }>();
+  const [busy, setBusy] = useState(false);
+  const [history, setHistory] = useState(false);
+  const [message, setMessage] = useState("");
+  const url = `/api/statement-delivery?year=${year}&month=${month}`;
+  const period = new Date(year, month - 1).toLocaleDateString("en-US", { month: "long", year: "numeric" });
+  const transferDate = new Date(year, month, 5).toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" });
+
+  useEffect(() => {
+    let active = true;
+    deliveryRequest<Preview>(url).then((data) => {
+      if (!active) return;
+      setPreview(data);
+      setTemplate(data.template);
+    }).catch((error: Error) => { if (active) setMessage(error.message); });
+    return () => { active = false; };
+  }, [url]);
+
+  const recipients = preview?.recipients || [];
+  const visible = ownerId ? recipients.filter((recipient) => recipient.ownerId === ownerId) : recipients;
+  const eligible = visible.filter((recipient) => recipient.status === "Not Sent" || (recipient.status === "Failed" && !recipient.sentAt));
+  const selectedEligible = eligible.filter((recipient) => selected.includes(recipient.ownerId));
+  const failed = eligible.filter((recipient) => recipient.status === "Failed");
+  const excluded = visible.filter((recipient) => recipient.status === "Sent" || recipient.previouslyPrepared || recipient.sentAt);
+  const missing = visible.filter((recipient) => recipient.status === "Missing Email Address");
+  const sample = visible.find((recipient) => selected.includes(recipient.ownerId)) || visible[0];
+  const fill = (value: string) => value.replace(/\{(owner|period|transferDate)\}/g, (_, key) =>
+    key === "owner" ? sample?.name || "Sample Owner" : key === "period" ? period : transferDate);
+  const templateReady = Boolean(template.subject.trim() && template.message.trim());
+  const sendingEnabled = templateReady && preview?.configured && preview.live && !busy;
+
+  async function sendConfirmed() {
+    if (!confirmation || !sendingEnabled) return;
+    const { recipients: batch, resend } = confirmation;
+    setConfirmation(undefined);
+    setBusy(true);
+    let sent = 0;
+    const failures: string[] = [];
+    for (const recipient of batch) {
+      setMessage(`Sending ${sent + failures.length + 1} of ${batch.length}…`);
+      setPreview((current) => current && ({ ...current, recipients: current.recipients.map((row) =>
+        row.ownerId === recipient.ownerId ? { ...row, status: "Sending" } : row) }));
+      try {
+        const result = await deliveryRequest<{ status: string; error?: string }>(url, {
+          action: "send", ownerId: recipient.ownerId, version: recipient.version, resend, year, month, template
+        });
+        if (result.status === "Sent") sent += 1;
+        else failures.push(`${recipient.name} — ${result.error || result.status}`);
+      } catch (error) {
+        failures.push(`${recipient.name} — ${(error as Error).message}`);
+      }
+    }
+    try {
+      setPreview(await deliveryRequest<Preview>(url));
+      if (sent === batch.length) {
+        onClose();
+        return;
+      }
+      setMessage([`${sent} of ${batch.length} emails sent.`, ...failures].join("\n"));
+    } catch {
+      setMessage(`${sent} of ${batch.length} emails confirmed. Reopen Email History to refresh the remaining statuses.`);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function saveTemplate() {
+    setBusy(true);
+    try {
+      await deliveryRequest(url, { action: "template", template });
+      setMessage("Email template saved.");
+    } catch (error) {
+      setMessage((error as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return <div className="modal-backdrop" role="dialog" aria-modal="true" aria-label="Statement email delivery">
+    <section className="editor-panel statement-delivery">
+      <div className="inline-actions">
+        <h2>Email statements · {period}</h2>
+        <button type="button" className="secondary-action" disabled={busy} onClick={onClose}>Close</button>
+      </div>
+      {message && <p role="status" className="statement-delivery-message">{message}</p>}
+      {!preview && !message && <p>Loading recipients…</p>}
+      {preview && <>
+        {!preview.configured && <p>Gmail OAuth is not configured. Preview and template editing are available.</p>}
+        {preview.configured && !preview.live && <p>Gmail connected. Owner sending is disabled in this preview.</p>}
+        <fieldset disabled={busy || Boolean(confirmation)}>
+          <legend>Email template</legend>
+          <label>Subject<input value={template.subject} maxLength={160} onChange={(event) => setTemplate({ ...template, subject: event.target.value })} /></label>
+          <label>Message<textarea value={template.message} maxLength={5000} rows={6} onChange={(event) => setTemplate({ ...template, message: event.target.value })} /></label>
+          <p>Fields: {"{owner}"}, {"{period}"}, {"{transferDate}"}</p>
+          <div className="inline-actions">
+            <button type="button" className="secondary-action" disabled={!templateReady} onClick={() => void saveTemplate()}>Save template</button>
+            <button type="button" className="secondary-action" onClick={() => setHistory(!history)}>Email History</button>
+          </div>
+        </fieldset>
+        {confirmation && <div>
+          <strong>{fill(template.subject)}</strong>
+          <p className="statement-delivery-message">{fill(template.message)}</p>
+        </div>}
+        {confirmation ? <section aria-label="Confirm statement emails">
+          <h3>{confirmation.resend ? "Confirm resend" : "Confirm statement delivery"} · {period}</h3>
+          <p>{confirmation.recipients.length} recipient(s): {confirmation.recipients.map((recipient) => recipient.name).join(", ")}</p>
+          <p>Missing email: {missing.map((recipient) => recipient.name).join(", ") || "None"}</p>
+          <p>Already sent or previously prepared: {excluded.map((recipient) => recipient.name).join(", ") || "None"}</p>
+          <div className="inline-actions">
+            <button type="button" className="secondary-action" onClick={() => setConfirmation(undefined)}>Cancel</button>
+            <button type="button" className="primary-action" disabled={!sendingEnabled} onClick={() => void sendConfirmed()}>Confirm and send</button>
+          </div>
+        </section> : <>
+          <div className="inline-actions">
+            <button type="button" className="primary-action" disabled={!sendingEnabled || !eligible.length} onClick={() => setConfirmation({ recipients: eligible, resend: false })}>{ownerId ? "Email Individual Statement" : "Email All Statements"}</button>
+            {!ownerId && <button type="button" className="secondary-action" disabled={!sendingEnabled || !selectedEligible.length} onClick={() => setConfirmation({ recipients: selectedEligible, resend: false })}>Email Selected Statements</button>}
+            <button type="button" className="secondary-action" disabled={!sendingEnabled || !failed.length} onClick={() => setConfirmation({ recipients: failed, resend: false })}>Retry Failed Emails</button>
+          </div>
+          <div className="table-wrap"><table>
+            <thead><tr>{!ownerId && <th scope="col">Select</th>}<th scope="col">Owner</th><th scope="col">Email</th><th scope="col">Status</th><th scope="col">Actions</th></tr></thead>
+            <tbody>{visible.map((recipient) => <tr key={recipient.ownerId}>
+              {!ownerId && <td><input type="checkbox" aria-label={`Select ${recipient.name}`} disabled={busy || !eligible.includes(recipient)}
+                checked={selected.includes(recipient.ownerId)} onChange={(event) => setSelected(event.target.checked ? [...selected, recipient.ownerId] : selected.filter((id) => id !== recipient.ownerId))} /></td>}
+              <td>{recipient.name}</td><td>{recipient.email}</td><td>{recipient.status}
+                {recipient.sentAt && <div>{new Date(recipient.sentAt).toLocaleString()}</div>}
+                {history && recipient.attempts.map((attempt, index) => <div key={index}>
+                  {new Date(attempt.at).toLocaleString()} · {attempt.status} · {attempt.to} {attempt.error || ""}
+                </div>)}</td>
+              <td>{(eligible.includes(recipient) || (excluded.includes(recipient) && !["Missing Email Address", "Needs verification", "Sending"].includes(recipient.status))) &&
+                <button type="button" className="secondary-action" disabled={!sendingEnabled}
+                  onClick={() => setConfirmation({ recipients: [recipient], resend: !eligible.includes(recipient) })}>
+                  {eligible.includes(recipient) ? "Email" : "Resend"}
+                </button>}</td>
+            </tr>)}</tbody>
+          </table></div>
+        </>}
+      </>}
+    </section>
+  </div>;
+}

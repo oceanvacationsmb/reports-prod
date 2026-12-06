@@ -3,9 +3,10 @@ import { getGuestyReservations } from "@/lib/guesty";
 import { reservationQueryForPeriod } from "@/lib/reporting/reservation-query";
 import { asPlain } from "@/lib/http";
 import { Expense, Owner, Property, ReservationSeen } from "@/lib/models";
-import { findFinalStatement } from "@/lib/locked-statement-store";
-import { calculateReservation } from "@/lib/reporting/formulas";
-import { buildOwnerReport } from "@/lib/reporting/reports";
+import { findFinalStatement, listFinalMonths } from "@/lib/locked-statement-store";
+import { calculateReservation, ownerStayCleaningFee } from "@/lib/reporting/formulas";
+import { buildOwnerReport, layoutSavedStatement, samePerformanceProperty } from "@/lib/reporting/reports";
+import { ownerPortalProperties } from "@/lib/reporting/report-options";
 import { getSettings } from "@/lib/settings";
 import type { CalculatedReservation, ExpenseLike, NormalizedReservation, OwnerLike, PropertyLike } from "@/lib/types";
 
@@ -129,18 +130,22 @@ export async function loadOwnerPortal(ownerId: string, year: number, month?: num
   if (!owner) throw Object.assign(new Error("Owner not found."), { status: 404 });
 
   const fullYear = ownerPortalPeriod(year);
-  const [settings, properties, expenses, fetchedRows] = await Promise.all([
+  const [settings, properties, expenses, fetchedRows, lockedMonths] = await Promise.all([
     getSettings(),
     Property.find().lean(),
     Expense.find({ ownerId }).lean(),
     owner.guestyReportUrl || owner.guestyAllPropertiesUrl
       ? getGuestyReservations(owner, reservationQueryForPeriod(fullYear.startDate, fullYear.endDate))
-      : []
+      : [],
+    listFinalMonths(ownerId, year)
   ]);
 
   const propertyList = asPlain(properties) as PropertyLike[];
-  const expenseList = asPlain(expenses) as ExpenseLike[];
-  const rows = await addFirstSeenStatus(ownerId, year, fetchedRows);
+  const assigned = ownerPortalProperties(owner);
+  const assignedName = (property: string) => assigned.find((name) => samePerformanceProperty(name, property));
+  const expenseList = (asPlain(expenses) as ExpenseLike[]).filter((expense) =>
+    /^(?:owner|recurring)?$/i.test(expense.property?.trim() || "") || Boolean(assignedName(expense.property)));
+  const rows = await addFirstSeenStatus(ownerId, year, fetchedRows.filter((row) => Boolean(assignedName(row.property))));
   const report = buildOwnerReport(
     owner,
     rows,
@@ -152,7 +157,9 @@ export async function loadOwnerPortal(ownerId: string, year: number, month?: num
       month: month || undefined,
       calculationSource: "reports",
       readOnly: true,
-      hideZeroReservations: true
+      hideZeroReservations: true,
+      showAccommodationProgress: true,
+      lockedMonths
     },
     propertyList
   );
@@ -160,7 +167,7 @@ export async function loadOwnerPortal(ownerId: string, year: number, month?: num
   if (month) {
     const finalStatement = await findFinalStatement(ownerId, year, month);
     if (finalStatement?.htmlSnapshot) {
-      report.html = finalStatement.htmlSnapshot;
+      report.html = layoutSavedStatement(finalStatement.htmlSnapshot, month, report.performanceHtml, report.yearToDateHtml, report.html);
       if (finalStatement.periodLabel) report.periodLabel = finalStatement.periodLabel;
     }
   }
@@ -171,7 +178,7 @@ export async function loadOwnerPortal(ownerId: string, year: number, month?: num
     .sort((a, b) => a.checkIn.localeCompare(b.checkIn) || a.id.localeCompare(b.id))
     .map<OwnerCalendarRow>((row) => ({
       id: row.id,
-      property: row.property || "Unassigned",
+      property: assignedName(row.property) || row.property,
       propertyAddress: propertyAddress(row.property || "Unassigned", propertyList),
       guestName: row.guestName,
       checkIn: row.checkIn,
@@ -181,18 +188,16 @@ export async function loadOwnerPortal(ownerId: string, year: number, month?: num
       isNew: Boolean(row.isNew)
     }));
 
-  const calendarProperties = [...new Set([
-    ...(owner.properties || []).filter(Boolean),
-    ...calendarRows.map((row) => row.property)
-  ])]
-    .sort((a, b) => a.localeCompare(b))
-    .map((name) => ({ name, address: propertyAddress(name, propertyList) }));
+  const calendarProperties = assigned
+    .map((name) => ({ name, address: propertyAddress(name, propertyList), cleaningFee: ownerStayCleaningFee(owner, name) }));
 
   return {
     owner: {
       id: String(owner._id || owner.id || ""),
       name: owner.name,
-      email: owner.email || ""
+      greetingName: owner.portalGreetingName?.trim() || "",
+      email: owner.email || "",
+      cleaningFee: Math.max(0, Number(owner.cleaningFee) || 0)
     },
     report,
     calendarRows,

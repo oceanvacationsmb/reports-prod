@@ -4,7 +4,7 @@ import { Expense, LockedStatement, Owner, Property, SavedReport, StatementAudit,
 import { getGuestyReservations } from "@/lib/guesty";
 import { getSettings } from "@/lib/settings";
 import { ownerReportReservationQuery } from "@/lib/reporting/reservation-query";
-import { buildOwnerReport, makeShareId, recurringExpenses } from "@/lib/reporting/reports";
+import { buildOwnerReport, layoutSavedStatement, makeShareId, recurringExpenses } from "@/lib/reporting/reports";
 import {
   cents,
   lockOnEmail,
@@ -108,7 +108,7 @@ export function reportFromFinal(statement: FinalStatement, ownerName: string) {
   return {
     title: `${ownerName || "Owner"} Statement`,
     periodLabel: statement.periodLabel,
-    html: statement.htmlSnapshot,
+    html: layoutSavedStatement(statement.htmlSnapshot, statement.month),
     summary: statement.totals
   };
 }
@@ -199,17 +199,18 @@ async function ensureShare(statement: FinalStatement, ownerName: string) {
   });
 }
 
-async function computeStatement(ownerId: string, year: number, month: number, recurringOverride?: StatementLine[]) {
+async function computeStatement(ownerId: string, year: number, month: number, recurringOverride?: StatementLine[], hideZeroReservations = true) {
   const owner = asPlain(await Owner.findById(ownerId).lean()) as OwnerLike | null;
   if (!owner) throw httpError("Owner not found.", 404);
   const period = monthPeriod(year, month);
-  const [settings, properties, expenses, rows] = await Promise.all([
+  const [settings, properties, expenses, rows, lockedMonths] = await Promise.all([
     getSettings(),
     Property.find().lean(),
     Expense.find({ ownerId }).lean(),
     owner.guestyReportUrl || owner.guestyAllPropertiesUrl
       ? getGuestyReservations(owner, ownerReportReservationQuery(year))
-      : Promise.resolve([])
+      : Promise.resolve([]),
+    listFinalMonths(ownerId, year)
   ]);
   const expenseList = asPlain(expenses) as ExpenseLike[];
   const report = buildOwnerReport(
@@ -224,7 +225,8 @@ async function computeStatement(ownerId: string, year: number, month: number, re
       month,
       calculationSource: "reports",
       readOnly: true,
-      hideZeroReservations: true,
+      hideZeroReservations,
+      lockedMonths: lockedMonths.filter((lock) => lock.month < month),
       ...(recurringOverride ? { recurringOverride } : {})
     },
     asPlain(properties) as PropertyLike[]
@@ -243,6 +245,13 @@ async function computeStatement(ownerId: string, year: number, month: number, re
     expenses: monthExpenseLines(expenseList, year, month),
     totals: totalsFromSummary(report.summary)
   };
+}
+
+export async function statementForDelivery(ownerId: string, year: number, month: number) {
+  const availability = await statementAvailability(ownerId, year, month);
+  if (!availability.locked) return { ...(await computeStatement(ownerId, year, month, undefined, false)).report, shareId: "" };
+  const owner = await Owner.findById(ownerId).select("name").lean() as { name: string } | null;
+  return { ...reportFromFinal(availability.statement, owner?.name || "Owner"), shareId: availability.statement.shareId };
 }
 
 export async function findFinalStatement(ownerId: string, year: number, month: number) {

@@ -1,0 +1,173 @@
+import { NextRequest } from "next/server";
+import { z } from "zod";
+import { assertAdmin } from "@/lib/auth";
+import { connectDb } from "@/lib/db";
+import { fail, ok } from "@/lib/http";
+import { batchRecipientPreview } from "@/lib/owner-batch-server";
+import { LockedStatement, SavedReport } from "@/lib/models";
+import { statementForDelivery } from "@/lib/locked-statement-store";
+import { nextTransferDate } from "@/lib/owner-batch";
+import { renderPdf } from "@/lib/reporting/render-pdf";
+import { stripReportEditControls } from "@/lib/reporting/sanitize";
+import { makeShareId } from "@/lib/reporting/reports";
+import { gmailAccessToken, gmailConfigured, sendStatementMime, statementMime, statementSender, validStatementEmail } from "@/lib/gmail-statement-delivery";
+
+export const runtime = "nodejs";
+
+const period = z.object({ year: z.coerce.number().int().min(2000).max(2100), month: z.coerce.number().int().min(1).max(12) });
+const templateSchema = z.object({ subject: z.string().trim().min(1).max(160), message: z.string().trim().min(1).max(5000) });
+const requestSchema = z.discriminatedUnion("action", [
+  period.extend({ action: z.literal("send"), ownerId: z.string().regex(/^[a-f\d]{24}$/i), version: z.number().int().nonnegative(), resend: z.boolean(), template: templateSchema }),
+  period.extend({ action: z.literal("test"), template: templateSchema }),
+  z.object({ action: z.literal("template"), template: templateSchema })
+]);
+const defaultTemplate = {
+  subject: "Your Ocean Vacations Statement is Ready",
+  message: "Hi,\n\nHere is your statement for {period}.\nThe transfer will be processed on {transferDate}.\n\nThank you,\nOcean Vacations."
+};
+type Status = "Sending" | "Sent" | "Failed" | "Needs verification";
+type Attempt = { status: Status; at: Date; by: string; to: string; messageId?: string; error?: string };
+type Delivery = { _id: string; year: number; month: number; ownerId: string; version: number; status: Status; sentAt?: Date; attempts: Attempt[] };
+type Template = z.infer<typeof templateSchema>;
+
+async function collections() {
+  const mongo = await connectDb();
+  const db = mongo.connection.db!;
+  return {
+    deliveries: db.collection<Delivery>("statementEmailDeliveries"),
+    templates: db.collection<Template & { _id: string }>("statementEmailTemplates")
+  };
+}
+
+function label(year: number, month: number) {
+  return new Intl.DateTimeFormat("en-US", { month: "long", year: "numeric", timeZone: "UTC" }).format(new Date(Date.UTC(year, month - 1, 1)));
+}
+
+function fill(template: Template, owner: string, year: number, month: number) {
+  const values: Record<string, string> = { owner, period: label(year, month), transferDate: nextTransferDate(year, month) };
+  const replace = (value: string) => value.replace(/\{(owner|period|transferDate)\}/g, (_, key) => values[key]);
+  return { subject: replace(template.subject), message: replace(template.message) };
+}
+
+function deliveryOrigin() {
+  const url = URL.canParse(process.env.APP_URL || "") ? new URL(process.env.APP_URL!) : null;
+  if (!url || url.protocol !== "https:" || url.username || url.password || /^(?:localhost|127\.|\[)/i.test(url.hostname)) {
+    throw Object.assign(new Error("Set APP_URL to the public HTTPS portal before sending statement links."), { status: 503 });
+  }
+  return url.origin;
+}
+
+async function saveDeliveryLink(ownerId: string, report: Awaited<ReturnType<typeof statementForDelivery>>, html: string, origin: string) {
+  if (report.shareId) {
+    const saved = await SavedReport.findOne({ shareId: report.shareId, ownerId, reportKey: "statement" }).lean();
+    if (saved && stripReportEditControls(saved.htmlSnapshot) === html) return `${origin}/share/${report.shareId}`;
+  }
+  const shareId = makeShareId();
+  await SavedReport.create({ ownerId, reportKey: "statement", reportTitle: report.title, periodLabel: report.periodLabel, htmlSnapshot: html, shareId });
+  return `${origin}/share/${shareId}`;
+}
+
+export async function GET(req: NextRequest) {
+  try {
+    assertAdmin(req);
+    const { year, month } = period.parse(Object.fromEntries(req.nextUrl.searchParams));
+    const { deliveries, templates } = await collections();
+    const [recipients, records, prior, savedTemplate] = await Promise.all([
+      batchRecipientPreview(), deliveries.find({ year, month }).toArray(),
+      LockedStatement.find({ year, month }).select("ownerId lockedAt").lean() as Promise<Array<{ ownerId: unknown; lockedAt?: Date }>>,
+      templates.findOne({ _id: "monthly" })
+    ]);
+    const byOwner = new Map(records.map((record) => [record.ownerId, record]));
+    const legacy = new Map(prior.map((record) => [String(record.ownerId), record.lockedAt]));
+    return ok({
+      configured: gmailConfigured(), live: process.env.GMAIL_STATEMENT_MODE === "live",
+      template: savedTemplate ? { subject: savedTemplate.subject, message: savedTemplate.message } : defaultTemplate,
+      recipients: recipients.map((recipient) => {
+        const record = byOwner.get(recipient.ownerId);
+        const previouslyPrepared = legacy.has(recipient.ownerId);
+        return {
+          ...recipient, version: record?.version || 0, previouslyPrepared,
+          status: !validStatementEmail(recipient.email) ? "Missing Email Address" : record?.status || (previouslyPrepared ? "Previously prepared" : "Not Sent"),
+          sentAt: record?.sentAt, attempts: record?.attempts || []
+        };
+      })
+    }, { headers: { "Cache-Control": "no-store" } });
+  } catch (error) {
+    return fail(error);
+  }
+}
+
+export async function POST(req: NextRequest) {
+  try {
+    const user = assertAdmin(req);
+    const body = requestSchema.parse(await req.json());
+    const { deliveries, templates } = await collections();
+    if (body.action === "template") {
+      await templates.updateOne({ _id: "monthly" }, { $set: body.template }, { upsert: true });
+      return ok({ saved: true });
+    }
+    if (body.action === "test") {
+      const token = await gmailAccessToken();
+      const pdf = await renderPdf("<article class='report-document'><h1>Sample owner statement</h1><p>Synthetic test data. No owner information is included.</p></article>", "Sample owner statement");
+      const draft = fill(body.template, "Sample Owner", body.year, body.month);
+      const result = await sendStatementMime(token, statementMime({ ...draft, subject: `[TEST] ${draft.subject}`, pdf, to: statementSender, filename: "sample-statement.pdf" }));
+      if (result.error) throw new Error(result.error);
+      return ok({ sent: true });
+    }
+    if (process.env.GMAIL_STATEMENT_MODE !== "live") return fail(Object.assign(new Error("Owner sending is disabled in this environment."), { status: 403 }));
+    const origin = deliveryOrigin();
+
+    const recipient = (await batchRecipientPreview()).find((entry) => entry.ownerId === body.ownerId);
+    if (!recipient || !validStatementEmail(recipient.email)) return fail(Object.assign(new Error("Owner email address is missing or invalid."), { status: 400 }));
+    const { ownerId, year, month } = body;
+    const past = await LockedStatement.exists({ ownerId, year, month });
+    const _id = `${year}-${month}-${ownerId}`;
+    const record = await deliveries.findOne({ _id });
+    if (record?.status === "Sending" || record?.status === "Needs verification" ||
+      (((record?.status === "Sent" || record?.sentAt || (past && !record)) && !body.resend)) ||
+      (record?.version || 0) !== body.version) {
+      return fail(Object.assign(new Error("Delivery changed or may already have been sent. Refresh the email history."), { status: 409 }));
+    }
+
+    const token = await gmailAccessToken();
+    const version = body.version + 1;
+    try {
+      const claimed = await deliveries.updateOne(
+        { _id, version: body.version },
+        { $set: { ownerId, year, month, version, status: "Sending" }, $setOnInsert: { attempts: [] } },
+        { upsert: body.version === 0 }
+      );
+      if (!claimed.matchedCount && !claimed.upsertedCount) return fail(Object.assign(new Error("This delivery was already claimed."), { status: 409 }));
+    } catch (error) {
+      if ((error as { code?: number }).code === 11000) return fail(Object.assign(new Error("This delivery was already claimed."), { status: 409 }));
+      throw error;
+    }
+    let status: Status = "Failed";
+    let error: string | undefined;
+    let messageId: string | undefined;
+    try {
+      const report = await statementForDelivery(ownerId, year, month);
+      const html = stripReportEditControls(report.html);
+      const pdf = await renderPdf(html, report.title);
+      const shareUrl = await saveDeliveryLink(ownerId, report, html, origin);
+      const draft = fill(body.template, recipient.name, year, month);
+      const mime = statementMime({ ...draft, message: `${draft.message}\n\nView statement online: ${shareUrl}`,
+        to: recipient.email, pdf, filename: `statement-${year}-${month}.pdf` });
+      status = "Needs verification";
+      const result = await sendStatementMime(token, mime);
+      status = result.error ? "Failed" : "Sent";
+      error = result.error;
+      messageId = result.messageId;
+    } catch {
+      error = status === "Needs verification" ? "Check Gmail Sent before attempting another delivery." : "The statement PDF could not be prepared.";
+    }
+    const at = new Date();
+    await deliveries.updateOne({ _id, version }, {
+      $set: { status, ...(status === "Sent" ? { sentAt: at } : {}) },
+      $push: { attempts: { status, at, by: user.email, to: recipient.email, messageId, error } }
+    });
+    return ok({ status, error });
+  } catch (error) {
+    return fail(error);
+  }
+}

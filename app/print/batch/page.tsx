@@ -5,7 +5,7 @@ import { buildOwnerBatchPrint } from "@/lib/owner-batch-server";
 export default async function PrintBatchPage({
   searchParams
 }: {
-  searchParams: Promise<{ month?: string; year?: string; print?: string }>;
+  searchParams: Promise<{ month?: string; year?: string; print?: string; section?: string }>;
 }) {
   const user = await userFromCookies();
   if (!user || !isPrimaryAdmin(user)) redirect("/login");
@@ -13,7 +13,7 @@ export default async function PrintBatchPage({
   const month = Number(params.month);
   const year = Number(params.year);
   if (!Number.isInteger(month) || month < 1 || month > 12 || !Number.isInteger(year)) redirect("/dashboard");
-  const html = await buildOwnerBatchPrint(month, year);
+  const html = await buildOwnerBatchPrint(month, year, false, params.section !== "statements");
 
   return (
     <main className="print-report-screen">

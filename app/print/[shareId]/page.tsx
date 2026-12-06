@@ -2,6 +2,7 @@ import { notFound } from "next/navigation";
 import { asPlain } from "@/lib/http";
 import { connectDb } from "@/lib/db";
 import { SavedReport } from "@/lib/models";
+import { layoutSavedMonthlyReport } from "@/lib/reporting/reports";
 import { prepareSharedReportHtml } from "@/lib/reporting/sanitize";
 
 export default async function PrintReportPage({
@@ -16,6 +17,8 @@ export default async function PrintReportPage({
   await connectDb();
   const savedReport = asPlain(await SavedReport.findOne({ shareId }).lean());
   if (!savedReport) notFound();
+  const html = savedReport.reportKey === "statement"
+    ? layoutSavedMonthlyReport(savedReport.htmlSnapshot, savedReport.periodLabel) : savedReport.htmlSnapshot;
 
   return (
     <main className="print-report-screen">
@@ -26,7 +29,7 @@ export default async function PrintReportPage({
       </div>
       <section
         className="print-report-document"
-        dangerouslySetInnerHTML={{ __html: prepareSharedReportHtml(savedReport.htmlSnapshot, shareId) }}
+        dangerouslySetInnerHTML={{ __html: prepareSharedReportHtml(html, shareId) }}
       />
       <script
         dangerouslySetInnerHTML={{

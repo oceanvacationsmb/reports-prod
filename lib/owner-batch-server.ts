@@ -2,7 +2,7 @@ import { connectDb } from "@/lib/db";
 import { asPlain } from "@/lib/http";
 import { Expense, Owner, Property } from "@/lib/models";
 import { getGuestyReservations } from "@/lib/guesty";
-import { findFinalStatement, reportFromFinal } from "@/lib/locked-statement-store";
+import { findFinalStatement, listFinalMonths, reportFromFinal } from "@/lib/locked-statement-store";
 import { getSettings } from "@/lib/settings";
 import { ownerReportReservationQuery } from "@/lib/reporting/reservation-query";
 import { buildOwnerReport, buildSummaryReport } from "@/lib/reporting/reports";
@@ -25,16 +25,16 @@ async function mapWithConcurrency<T, R>(items: T[], concurrency: number, mapper:
 
 export async function loadBatchOwners() {
   await connectDb();
-  const owners = (asPlain(await Owner.find().sort({ name: 1 }).lean()) as OwnerLike[]).filter((owner) => isBatchOwner(owner.name));
+  const owners = (asPlain(await Owner.find({ archived: { $ne: true } }).sort({ name: 1 }).lean()) as OwnerLike[]).filter((owner) => isBatchOwner(owner.name));
   return owners;
 }
 
-export async function buildOwnerBatchPrint(month: number, year: number) {
+export async function buildOwnerBatchPrint(month: number, year: number, closeout = false, includeSummary = true) {
   await connectDb();
   const owners = await loadBatchOwners();
   const settings = await getSettings();
   const properties = asPlain(await Property.find().lean()) as PropertyLike[];
-  const expenses = asPlain(await Expense.find({ year, month }).lean()) as ExpenseLike[];
+  const expenses = asPlain(await Expense.find({ year }).lean()) as ExpenseLike[];
   const reservationsByOwner = new Map<string, NormalizedReservation[]>();
   const expensesByOwner = new Map<string, ExpenseLike[]>();
 
@@ -47,10 +47,16 @@ export async function buildOwnerBatchPrint(month: number, year: number) {
     reservationsByOwner.set(ownerId, rows);
   });
 
+  const statementAmounts = new Map<string, number>();
+  const statementSnapshots = new Map<string, string>();
   const sections: Array<{ title: string; html: string }> = [];
   for (const owner of owners) {
     const ownerId = String(owner._id || owner.id || "");
     const finalStatement = await findFinalStatement(ownerId, year, month);
+    if (finalStatement) {
+      statementAmounts.set(ownerId, finalStatement.totals.ownerPayout);
+      statementSnapshots.set(ownerId, finalStatement.htmlSnapshot);
+    }
     const report = finalStatement
       ? reportFromFinal(finalStatement, owner.name)
       : buildOwnerReport(
@@ -58,14 +64,16 @@ export async function buildOwnerBatchPrint(month: number, year: number) {
           reservationsByOwner.get(ownerId) || [],
           expensesByOwner.get(ownerId) || [],
           settings,
-          { reportKey: "statement", ownerId, month, year, readOnly: true, hideZeroReservations: true },
+          { reportKey: "statement", ownerId, month, year, readOnly: true, hideZeroReservations: true, lockedMonths: await listFinalMonths(ownerId, year) },
           properties
         );
     sections.push({ title: owner.name, html: report.html });
   }
 
-  const summary = buildSummaryReport(owners, reservationsByOwner, expensesByOwner, settings, { reportKey: "summary", month, year }, properties);
-  sections.push({ title: "Owner summary", html: summary.html });
+  if (includeSummary) {
+    const summary = buildSummaryReport(owners, reservationsByOwner, expensesByOwner, settings, { reportKey: "summary", month, year, ...(closeout ? { summaryView: "ach", statementAmounts, statementSnapshots } : {}) }, properties);
+    sections.push({ title: closeout ? "ACH instructions" : "Owner summary", html: summary.html });
+  }
   return ownerBatchPrintDocument(sections);
 }
 

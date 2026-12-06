@@ -1,7 +1,11 @@
 "use client";
 
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
+  ArrowLeft,
+  Check,
+  Link2,
+  ArrowRight,
   BarChart3,
   Building2,
   CircleDollarSign,
@@ -11,7 +15,6 @@ import {
   Lock,
   Unlock,
   LogOut,
-  MapPinned,
   Plus,
   Save,
   Settings,
@@ -26,15 +29,24 @@ import {
   Printer,
   Send
 } from "lucide-react";
+import { Closeouts } from "@/components/Closeouts";
+import { LegacyReportArchive } from "@/components/LegacyReportArchive";
+import { AnnualDocuments } from "@/components/AnnualDocuments";
+import { EranCleaningPaymentControl, EranCleaningReminder } from "@/components/EranCleaningPayment";
+import type { CleaningPaymentSplit } from "@/lib/eran-cleaning";
+import { OwnerPasswordCopy } from "@/components/OwnerPasswordCopy";
+import { OwnerMessenger } from "@/components/OwnerMessenger";
 import { AdminIncome } from "@/components/AdminIncome";
 import { OwnerPortal } from "@/components/OwnerPortal";
 import { SimpleReportsPage } from "@/components/SimpleReportsPage";
 import { TaxHistory } from "@/components/TaxHistory";
-import { TaxesPage } from "@/components/TaxesPage";
+import { TaxesPage, TaxProgressBar } from "@/components/TaxesPage";
 import { ToolBox, ToolBoxNav } from "@/components/ToolBox";
-import { JurisdictionSelect, JurisdictionSettings } from "@/components/JurisdictionSettings";
-import { batchConfirmCopy, batchResultTitle, type BatchRecipient } from "@/lib/owner-batch";
-import { reportPropertyChoices, reportYearChoices, sameProperty } from "@/lib/reporting/report-options";
+import { StatementDelivery } from "@/components/StatementDelivery";
+import { AnnualSourceUploads, annualPreviewStorage, loadAnnualSourceFile, type AnnualPaymentSource } from "@/components/AnnualSourceUploads";
+import { annualPaymentReceiptHtml } from "@/lib/reporting/annual-payment-receipt";
+import { annualAchEntries, annualOwnerDisplayName, annualOwnerPickerLabel, archivedManagementMonths, eligibleForAnnual1099, inspectAnnualCsv } from "@/lib/reporting/annual-source-import";
+import { griAssignedProperties, reportPropertyChoices, reportYearChoices, sameProperty } from "@/lib/reporting/report-options";
 import { ownerReportReservationQuery } from "@/lib/reporting/reservation-query";
 import { pmcFractionFromInput, percentPointsFromInput, storedPmcFraction } from "@/lib/reporting/rates";
 import type { ReportKey, SessionUser } from "@/lib/types";
@@ -42,6 +54,14 @@ import type { ReportKey, SessionUser } from "@/lib/types";
 type Owner = {
   _id: string;
   name: string;
+  portalGreetingName?: string;
+  mailingAddress?: string;
+  w9LegalName?: string;
+  projectedRevenue?: number;
+  propertyRevenueProjections?: { property: string; amount: number }[];
+  w9BusinessName?: string;
+  w9TinType?: "EIN" | "SSN";
+  w9TinLast4?: string;
   archived?: boolean;
   email?: string;
   type: "draft" | "payout" | "split";
@@ -49,6 +69,7 @@ type Owner = {
   splitOwnerPercent?: number;
   salesFeePercent?: number;
   cleaningFee?: number;
+  propertyOwnerStayCleaningFees?: { property: string; amount: number }[];
   cleaningCaps?: unknown[];
   taxFlags?: Record<string, boolean>;
   guestyReportUrl?: string;
@@ -126,6 +147,7 @@ type StatementEdit = {
 };
 
 type ReportResponse = {
+  cleaningSplit?: CleaningPaymentSplit;
   title: string;
   periodLabel: string;
   html: string;
@@ -137,6 +159,7 @@ type SavedReportResponse = {
 };
 
 type EmailDraft = {
+  annualOwnerId?: string;
   to: string;
   subject: string;
   message: string;
@@ -165,13 +188,18 @@ type LockResponse = {
   report: ReportResponse;
 };
 
-type TabKey = "reports" | "taxes" | "taxTest" | "taxHistory" | "simpleReports" | "income" | "owners" | "expenses" | "saved" | "settings" | "archive" | "taxSettings" | "toolSettings" | "vendorSettings" | "expenseTypeSettings";
+type ArchivedStatement = {
+  year: number;
+  month: number;
+  locked: boolean;
+  periodLabel: string;
+  shareId: string;
+  shareAvailable: boolean;
+};
 
-const reportOptions: { key: ReportKey; label: string; adminOnly?: boolean }[] = [
-  { key: "statement", label: "Statement" },
-  { key: "summary", label: "Owner Summary", adminOnly: true },
-  { key: "1099", label: "1099" }
-];
+type TabKey = "messenger" | "announcements" | "ownerEmail" | "closeouts" | "monthlyTaxArchive" | "legacyStatements" | "legacySummary" | "statementArchive" | "reports" | "taxes" | "taxTest" | "taxHistory" | "simpleReports" | "income" | "owners" | "expenses" | "saved" | "settings" | "archive" | "taxSettings" | "toolSettings" | "vendorSettings" | "expenseTypeSettings";
+
+
 
 const months = [
   "January",
@@ -228,12 +256,21 @@ function parseFormArray<T>(value: string): T[] {
 
 const emptyOwnerForm = {
   name: "",
+  portalGreetingName: "",
+  mailingAddress: "",
+  w9LegalName: "",
+  w9BusinessName: "",
+  w9TinType: "",
+  w9Tin: "",
   email: "",
   type: "draft",
   percent: "0",
+  projectedRevenue: "",
+  propertyRevenueProjections: {} as Record<string, string>,
   splitOwnerPercent: "0",
   salesFeePercent: "0",
   cleaningFee: "0",
+  propertyOwnerStayCleaningFees: {} as Record<string, string>,
   guestyReportUrl: "",
   guestyAllPropertiesUrl: "",
   properties: "[]",
@@ -298,10 +335,64 @@ const emptyExpenseForm = {
 
 export function DashboardApp({ user }: { user: SessionUser }) {
   const isAdmin = user.role === "admin";
+  const [unreadPortalRequests, setUnreadPortalRequests] = useState(0);
+  useEffect(() => {
+    if (!isAdmin) return;
+    const controller = new AbortController();
+    let requestNumber = 0;
+    const refresh = async () => {
+      const currentRequest = ++requestNumber;
+      try {
+        const response = await fetch("/api/owner-messenger?unread=1", { signal: controller.signal, cache: "no-store" });
+        if (!response.ok) return;
+        const { unread } = await response.json();
+        if (!controller.signal.aborted && currentRequest === requestNumber) setUnreadPortalRequests(Number(unread) || 0);
+      } catch {
+        // Keep the last known state until the next refresh.
+      }
+    };
+    void refresh();
+    const interval = window.setInterval(() => void refresh(), 30_000);
+    window.addEventListener("focus", refresh);
+    return () => {
+      controller.abort();
+      window.clearInterval(interval);
+      window.removeEventListener("focus", refresh);
+    };
+  }, [isAdmin]);
   if (!isAdmin) return <OwnerPortal user={user} />;
 
-  const [tab, setTab] = useState<TabKey | null>(null);
-  const [openNav, setOpenNav] = useState<TabKey[]>(["reports", "simpleReports"]);
+  const [tab, setTab] = useState<TabKey | null>("reports");
+  const [archiveOwnerId, setArchiveOwnerId] = useState("");
+  const [statementArchive, setStatementArchive] = useState<{
+    ownerId: string;
+    entries?: ArchivedStatement[];
+    error?: string;
+  } | null>(null);
+
+  useEffect(() => {
+    if (tab !== "statementArchive" || !archiveOwnerId) return;
+    const controller = new AbortController();
+    void api<{ entries: ArchivedStatement[] }>(
+      `/api/admin/statement-archive?ownerId=${encodeURIComponent(archiveOwnerId)}`,
+      { signal: controller.signal }
+    ).then(
+      ({ entries }) => {
+        if (!controller.signal.aborted) setStatementArchive({ ownerId: archiveOwnerId, entries });
+      },
+      (error: unknown) => {
+        if (!controller.signal.aborted) {
+          setStatementArchive({
+            ownerId: archiveOwnerId,
+            error: error instanceof Error ? error.message : "Unable to load the statement archive."
+          });
+        }
+      }
+    );
+    return () => controller.abort();
+  }, [tab, archiveOwnerId]);
+
+  const [openNav, setOpenNav] = useState<TabKey[]>(isAdmin ? ["reports", "simpleReports", "messenger"] : ["reports", "simpleReports", "statementArchive"]);
   const [expenseSettingsOpen, setExpenseSettingsOpen] = useState(false);
   const [owners, setOwners] = useState<Owner[]>([]);
   const [expenses, setExpenses] = useState<Expense[]>([]);
@@ -314,11 +405,18 @@ export function DashboardApp({ user }: { user: SessionUser }) {
   const [ownerSaveStatus, setOwnerSaveStatus] = useState<{ id: string; error: boolean; text: string } | null>(null);
   const [creatingOwner, setCreatingOwner] = useState(false);
   const [expenseEditingId, setExpenseEditingId] = useState("");
-  const [taxOwnerId, setTaxOwnerId] = useState("");
   const [propertyEditingId, setPropertyEditingId] = useState("");
   const [vendorEditingId, setVendorEditingId] = useState("");
   const [expenseTypeEditingId, setExpenseTypeEditingId] = useState("");
   const [ownerForm, setOwnerForm] = useState(freshOwnerForm);
+  const [showNewPortalPassword, setShowNewPortalPassword] = useState(false);
+  useEffect(() => {
+    if (!ownerForm.portalPassword) setShowNewPortalPassword(false);
+  }, [ownerForm.portalPassword]);
+  const projectionProperties = reportPropertyChoices(griAssignedProperties({
+    name: ownerForm.name,
+    properties: parseFormArray<string>(ownerForm.properties).filter((property) => typeof property === "string")
+  }));
   const [expenseFile, setExpenseFile] = useState<File | null>(null);
   const [expenseForm, setExpenseForm] = useState(emptyExpenseForm);
   const [expenseDialogOpen, setExpenseDialogOpen] = useState(false);
@@ -342,17 +440,174 @@ export function DashboardApp({ user }: { user: SessionUser }) {
     defaultCleaningCaps: "[]",
     tenNinetyNineBasis: "ownerPayout"
   });
+  const [closeoutPeriod, setCloseoutPeriod] = useState({ month: reportForm.month, year: reportForm.year });
+  const [closeoutMonthChoice, setCloseoutMonthChoice] = useState("");
   const [unlockOpen, setUnlockOpen] = useState(false);
   const [propertyForm, setPropertyForm] = useState(emptyPropertyForm);
   const [vendorForm, setVendorForm] = useState(emptyVendorForm);
   const [expenseTypeForm, setExpenseTypeForm] = useState(emptyExpenseTypeForm);
   const [manageExpenseLists, setManageExpenseLists] = useState(false);
   const [reservationProperties, setReservationProperties] = useState<string[]>([]);
-  const [currentReport, setCurrentReport] = useState<ReportResponse | null>(null);
+  const [loadedReport, setCurrentReport] = useState<ReportResponse | null>(null);
+  const [annualBatch, setAnnualBatch] = useState<{
+    year: string; completed: number; total: number; reports?: Record<string, ReportResponse>;
+  }>();
+  const annualBatchRequestId = useRef(0);
+  const adminAnnual = isAdmin && tab === "reports" && reportForm.reportKey === "1099";
+  const [showArchivedAnnual, setShowArchivedAnnual] = useState(false);
+  const [showArchivedSettings, setShowArchivedSettings] = useState(false);
+  const annualOwners = useMemo(() => owners.filter((owner) => eligibleForAnnual1099(owner.name)), [owners]);
+  const activeAnnualOwners = useMemo(() => annualOwners.filter((owner) => !owner.archived), [annualOwners]);
+  const archivedAnnualOwners = useMemo(() => annualOwners.filter((owner) => owner.archived), [annualOwners]);
+  const annualRecipients = useMemo(() => showArchivedAnnual
+    ? [...activeAnnualOwners, ...archivedAnnualOwners]
+    : activeAnnualOwners, [activeAnnualOwners, archivedAnnualOwners, showArchivedAnnual]);
+  const annualAchOwners = useMemo(() => annualOwners.map((owner) => ({ ...owner, properties: owner.name.toUpperCase() === "BREAKERS 1670 LLC"
+    ? [...(owner.properties || []), "MB - BRK-1670"] : griAssignedProperties(owner) })), [annualOwners]);
+  const [annualUploadTarget, setAnnualUploadTarget] = useState<HTMLDivElement | null>(null);
+  const [annualPaymentTarget, setAnnualPaymentTarget] = useState<HTMLDivElement | null>(null);
+  const [annualPaymentSource, setAnnualPaymentSource] = useState<AnnualPaymentSource>();
+  const [annualTotalsTarget, setAnnualTotalsTarget] = useState<HTMLDivElement | null>(null);
+  const activeAnnualBatch = annualBatch?.year === reportForm.year ? annualBatch : undefined;
+  useEffect(() => {
+    if (!adminAnnual) return;
+    let active = true;
+    const year = reportForm.year;
+    void annualPreviewStorage<Record<string, ReportResponse>>(JSON.stringify([user.id, year, "preview-v3"]))
+      .then((reports) => {
+        if (!active || !reports) return;
+        const total = Math.max(0, Object.keys(reports).length - 1);
+        setAnnualBatch((current) => current?.year === year ? current : { year, completed: total, total, reports });
+      }).catch(() => {});
+    return () => { active = false; };
+  }, [adminAnnual, reportForm.year, user.id]);
+  const annualReports = activeAnnualBatch?.reports;
+  useEffect(() => {
+    if (!adminAnnual || !annualReports || !selectedOwnerId) return;
+    const owner = annualRecipients.find((item) => item._id === selectedOwnerId && item.archived);
+    if (!owner) return;
+    const managed = archivedManagementMonths(owner.name, Number(reportForm.year)) ??
+      archivedManagementMonths(owner.w9LegalName || "", Number(reportForm.year));
+    const preview = annualReports[selectedOwnerId];
+    if (preview && (!managed || preview.summary.lastStatementMonth === managed.lastMonth)) return;
+    let active = true;
+    const year = reportForm.year;
+    setError("");
+    void api<{ report: ReportResponse }>("/api/reports", {
+      method: "POST",
+      body: JSON.stringify({ reportKey: "1099", current1099: true, year: Number(year), ownerId: selectedOwnerId })
+    }).then(({ report }) => {
+      if (!active) return;
+      const reports = { ...annualReports, [selectedOwnerId]: report };
+      setAnnualBatch((current) => current?.reports === annualReports ? { ...current, reports } : current);
+      void annualPreviewStorage(JSON.stringify([user.id, year, "preview-v3"]), reports).catch(() =>
+        setError("This browser could not save the archived preview."));
+    }).catch(() => { if (active) setError("The archived owner’s annual report could not load."); });
+    return () => { active = false; };
+  }, [adminAnnual, annualReports, annualRecipients, reportForm.year, selectedOwnerId, user.id]);
+  const currentReport = useMemo(() => {
+    if (!adminAnnual) return loadedReport;
+    if (selectedOwnerId) return annualReports?.[selectedOwnerId] || null;
+    const all = annualReports?.[""];
+    if (!all) return null;
+    return { ...all, html: annualRecipients.flatMap((owner) => {
+      const report = annualReports[owner._id];
+      return report ? [`<section class="view-band" data-annual-owner="${owner._id}">${report.html}</section>`] : [];
+    }).join("") };
+  }, [adminAnnual, annualRecipients, annualReports, loadedReport, selectedOwnerId]);
+  const [taxIdDisplay, setTaxIdDisplay] = useState<{ ownerId: string; type: "EIN" | "SSN"; value: string } | null>(null);
+  const [taxIdError, setTaxIdError] = useState("");
+  const readTaxId = useCallback(async (ownerId: string) => {
+    const { taxId } = await api<{ taxId: { type: "EIN" | "SSN"; value: string } | null }>(
+      `/api/owners/${ownerId}?w9=full`);
+    return taxId && { ownerId, ...taxId };
+  }, []);
+  useEffect(() => {
+    setTaxIdDisplay(null);
+    setTaxIdError("");
+    if (!adminAnnual || !selectedOwnerId) return;
+    let active = true;
+    void readTaxId(selectedOwnerId).then((value) => {
+      if (active) setTaxIdDisplay(value);
+    }).catch(() => { if (active) setTaxIdError("The owner tax ID could not be loaded."); });
+    return () => { active = false; };
+  }, [adminAnnual, selectedOwnerId, readTaxId]);
   const [generatedSelection, setGeneratedSelection] = useState("");
   const reportSelection = JSON.stringify([isAdmin ? selectedOwnerId : user.ownerId, reportForm]);
-  const selectionChanged = Boolean(generatedSelection && generatedSelection !== reportSelection);
-  const statementHtml = useMemo(() => ({ __html: currentReport?.html || "" }), [currentReport?.html]);
+  const selectionChanged = !adminAnnual && Boolean(generatedSelection && generatedSelection !== reportSelection);
+  const statementHtml = useMemo(() => {
+    const html = currentReport?.html || "";
+    const owner = owners.find((item) => item._id === selectedOwnerId);
+    if (!adminAnnual || !html || typeof DOMParser === "undefined") return { __html: html };
+    const document = new DOMParser().parseFromString(html, "text/html");
+    document.querySelectorAll(".annual-property-breakdown").forEach((section) => section.remove());
+    document.querySelectorAll('.annual-payout-receipt[aria-label="Annual payout receipt"]').forEach((receipt) => {
+      receipt.querySelectorAll("dt").forEach((label) => {
+        if (label.textContent?.trim() === "Total Gross payout") label.parentElement?.classList.add("annual-total-gross-payout");
+      });
+      const ownerId = selectedOwnerId || receipt.closest<HTMLElement>("[data-annual-owner]")?.dataset.annualOwner;
+      const recipient = annualRecipients.find((item) => item._id === ownerId);
+      const summary = ownerId && annualReports?.[ownerId]?.summary;
+      const source = annualPaymentSource;
+      if (!ownerId || !recipient || !summary || source?.year !== reportForm.year || source.account !== user.id) return;
+      const totals = receipt.querySelector("dl:last-of-type");
+      totals?.querySelectorAll("[data-annual-ach-receipt-row]").forEach((row) => row.remove());
+      totals?.insertAdjacentHTML("beforeend", annualPaymentReceiptHtml(Number(source.year), summary,
+        annualAchEntries(recipient.name, source.year, source.entries[ownerId]), source.waivers[ownerId]));
+    });
+    document.querySelectorAll(".property-performance").forEach((section) =>
+      section.classList.add("annual-payout-receipt", "annual-performance-summary"));
+    document.querySelectorAll<HTMLTableElement>(".property-performance-table table").forEach((table) => {
+      if (table.tFoot || table.tHead?.rows[0]?.cells.length !== 4) return;
+      const rows = Array.from(table.tBodies[0]?.rows || []);
+      if (!rows.length) return;
+      const amounts = (column: number) => rows.map((row) => {
+        const amount = row.cells[column]?.textContent?.trim() || "";
+        return /^-?\$[\d,]+\.\d{2}$/.test(amount) ? Math.round(Number(amount.replace(/[$,]/g, "")) * 100) : null;
+      });
+      const targets = amounts(1);
+      const actual = amounts(2);
+      if (actual.some((amount) => amount === null)) return;
+      const sum = (values: (number | null)[]) => values.reduce<number>((total, amount) => total + (amount ?? 0), 0);
+      const gross = sum(actual);
+      const projected = sum(targets);
+      const difference = gross - projected;
+      const footer = table.createTFoot().insertRow();
+      const label = document.createElement("th");
+      label.scope = "row";
+      label.textContent = "Total";
+      footer.append(label);
+      footer.insertCell().textContent = projected > 0 ? money(projected / 100) : "—";
+      footer.insertCell().textContent = money(gross / 100);
+      footer.insertCell().textContent = targets.every((amount) => amount !== null && amount > 0)
+        ? `${difference > 0 ? "+" : ""}${money(difference / 100)}` : "—";
+    });
+    document.querySelectorAll(".annual-report-hero > h1").forEach((heading) => {
+      heading.textContent = "Annual Owner Summary";
+      heading.parentElement?.prepend(heading);
+    });
+    const details = document.querySelector(".annual-owner-details");
+    if (!details || !owner) return { __html: document.body.innerHTML };
+    const name = details.querySelector("strong");
+    if (!name) return { __html: document.body.innerHTML };
+    name.textContent = annualOwnerDisplayName(owner);
+    const dba = owner.w9BusinessName?.trim();
+    details.querySelector(".annual-owner-dba")?.remove();
+    if (dba && name.nextElementSibling?.textContent?.trim() === dba) name.nextElementSibling.remove();
+    details.querySelector(".annual-owner-tax-id")?.remove();
+    const taxId = adminAnnual && taxIdDisplay?.ownerId === selectedOwnerId ? taxIdDisplay : null;
+    if (taxId && /^(?:\d{2}-\d{7}|\d{3}-\d{2}-\d{4})$/.test(taxId.value)) {
+      const line = document.createElement("div");
+      line.textContent = `${taxId.type} ${taxId.value}`;
+      (details.querySelector(".annual-owner-mailing-address") || name).after(line);
+    }
+    if (dba && dba !== annualOwnerDisplayName(owner)) {
+      const line = document.createElement("div");
+      line.textContent = `DBA ${dba}`;
+      name.after(line);
+    }
+    return { __html: document.body.innerHTML };
+  }, [adminAnnual, annualPaymentSource, annualRecipients, annualReports, currentReport?.html, owners, reportForm.year, selectedOwnerId, taxIdDisplay, user.id]);
   const [currentSavedReport, setCurrentSavedReport] = useState<SavedReport | null>(null);
   const [emailDraft, setEmailDraft] = useState<EmailDraft | null>(null);
   const [busy, setBusy] = useState("");
@@ -360,22 +615,12 @@ export function DashboardApp({ user }: { user: SessionUser }) {
   const [error, setError] = useState("");
   const [statementEdit, setStatementEdit] = useState<StatementEdit | null>(null);
   const [statementLock, setStatementLock] = useState<StatementLockState | null>(null);
-  const [modifyOpen, setModifyOpen] = useState(false);
-  const [modifyLines, setModifyLines] = useState<{ label: string; amount: string }[]>([]);
-  const [fieldErrors, setFieldErrors] = useState<Record<number, string>>({});
   const [emailConfirm, setEmailConfirm] = useState(false);
-  const [batchOpen, setBatchOpen] = useState(false);
-  const [batchStep, setBatchStep] = useState<"loading" | "preview" | "confirm" | "result" | "error">("preview");
-  const [batchError, setBatchError] = useState("");
-  const [batchRecipients, setBatchRecipientsState] = useState<BatchRecipient[]>([]);
-  const [batchResult, setBatchResult] = useState<Array<{ name: string; email: string; gmailUrl?: string; error?: string; created?: boolean }>>([]);
-  const [batchSkipped, setBatchSkipped] = useState<BatchRecipient[]>([]);
-  const amountRefs = useRef<Array<HTMLInputElement | null>>([]);
+  const [delivery, setDelivery] = useState<{ year: number; month: number; ownerId?: string } | null>(null);
   const reportPreviewRef = useRef<HTMLDivElement | null>(null);
   const reportRequestId = useRef(0);
   const statementScroll = useRef<{ top: number; left: number } | null>(null);
   const [statementRowStatus, setStatementRowStatus] = useState("");
-  const propertySettingsRef = useRef<HTMLFormElement | null>(null);
 
   const visibleOwners = useMemo(() => owners.filter((owner) => !owner.archived && !isAggregateOwner(owner)), [owners]);
   const archivedOwners = owners.filter((owner) => owner.archived && !isAggregateOwner(owner));
@@ -385,14 +630,16 @@ export function DashboardApp({ user }: { user: SessionUser }) {
   const reportSupportsPropertyFilter = reportForm.reportKey === "income" || reportForm.reportKey === "gri";
   const reportRequiresProperty = reportForm.reportKey === "gri";
   const selectedOwner = useMemo(
-    () => visibleOwners.find((owner) => owner._id === selectedOwnerId) || visibleOwners[0],
-    [visibleOwners, selectedOwnerId]
+    () => (adminAnnual ? annualRecipients : tab === "owners" && showArchivedSettings ? owners : visibleOwners).find((owner) => owner._id === selectedOwnerId),
+    [adminAnnual, annualRecipients, owners, tab, showArchivedSettings, visibleOwners, selectedOwnerId]
   );
   const reportPropertyOptions = useMemo(() => {
+    const assigned = reportPropertyChoices(selectedOwner?.properties || []);
+    if (assigned.length) return assigned;
     const expenseNames = expenses
       .filter((expense) => String(expense.ownerId) === String(selectedOwner?._id || ""))
       .map((expense) => expense.property);
-    return reportPropertyChoices(selectedOwner?.properties || [], reservationProperties, expenseNames);
+    return reportPropertyChoices(reservationProperties, expenseNames);
   }, [selectedOwner, reservationProperties, expenses]);
   const ownerSavedReports = useMemo(
     () => savedReports.filter((report) => String(report.ownerId || "") === String(selectedOwner?._id || "")),
@@ -424,8 +671,13 @@ export function DashboardApp({ user }: { user: SessionUser }) {
         defaultCleaningCaps: stringify(settingsData.settings.defaultCleaningCaps),
         tenNinetyNineBasis: settingsData.settings.tenNinetyNineBasis === "grossRents" ? "grossRents" : "ownerPayout"
       });
-      if (selectedOwnerId && !visibleOwnerData.some((owner) => owner._id === selectedOwnerId)) setSelectedOwnerId("");
-      if (!selectedOwnerId && visibleOwnerData[0]) setSelectedOwnerId(visibleOwnerData[0]._id);
+      const selectableOwners = (adminAnnual && showArchivedAnnual) || (tab === "owners" && showArchivedSettings) ? ownerData.owners : visibleOwnerData;
+      if (isAdmin && tab === "reports" && reportForm.reportKey === "statement" &&
+          !visibleOwnerData.some((owner) => owner._id === selectedOwnerId) && visibleOwnerData[0]) {
+        const ownerId = visibleOwnerData[0]._id;
+        setSelectedOwnerId(ownerId);
+        await runReport({ ownerId });
+      } else if (selectedOwnerId && !selectableOwners.some((owner) => owner._id === selectedOwnerId)) setSelectedOwnerId("");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Unable to load data.");
     } finally {
@@ -534,12 +786,21 @@ export function DashboardApp({ user }: { user: SessionUser }) {
   function ownerToForm(owner: Owner) {
     return {
       name: owner.name || "",
+      portalGreetingName: owner.portalGreetingName || "",
+      mailingAddress: owner.mailingAddress || "",
+      w9LegalName: owner.w9LegalName || "",
+      w9BusinessName: owner.w9BusinessName || "",
+      w9TinType: owner.w9TinType || "",
+      w9Tin: "",
       email: owner.email || "",
       type: owner.type || "draft",
       percent: String(storedPmcFraction(owner.percent)),
+      projectedRevenue: owner.projectedRevenue ? String(owner.projectedRevenue) : "",
+      propertyRevenueProjections: Object.fromEntries((owner.propertyRevenueProjections || []).map(({ property, amount }) => [property, String(amount)])),
       splitOwnerPercent: String(owner.splitOwnerPercent || 0),
       salesFeePercent: String(owner.salesFeePercent || 0),
       cleaningFee: String(owner.cleaningFee || 0),
+      propertyOwnerStayCleaningFees: Object.fromEntries((owner.propertyOwnerStayCleaningFees || []).map(({ property, amount }) => [property, String(amount)])),
       guestyReportUrl: owner.guestyReportUrl || "",
       guestyAllPropertiesUrl: owner.guestyAllPropertiesUrl || "",
       properties: stringify(owner.properties),
@@ -554,6 +815,9 @@ export function DashboardApp({ user }: { user: SessionUser }) {
   }
 
   function editOwner(owner: Owner) {
+    setSelectedOwnerId(owner._id);
+    setPropertyEditingId("");
+    setPropertyForm(emptyPropertyForm);
     setCreatingOwner(false);
     setOwnerEditingId(owner._id);
     setOwnerForm(ownerToForm(owner));
@@ -561,6 +825,8 @@ export function DashboardApp({ user }: { user: SessionUser }) {
   }
 
   function createOwner() {
+    setPropertyEditingId("");
+    setPropertyForm(emptyPropertyForm);
     setCreatingOwner(true);
     setOwnerEditingId("");
     setOwnerForm(freshOwnerForm);
@@ -588,10 +854,23 @@ export function DashboardApp({ user }: { user: SessionUser }) {
         email: ownerForm.email,
         type: ownerForm.type,
         percent: pmcFractionFromInput(ownerForm.percent),
+        projectedRevenue: Number(ownerForm.projectedRevenue),
+        propertyRevenueProjections: Object.entries(ownerForm.propertyRevenueProjections)
+          .filter(([property, amount]) => amount !== "" && projectionProperties.some((name) => sameProperty(property, name)))
+          .map(([property, amount]) => ({ property, amount: Number(amount) })),
         splitOwnerPercent: percentPointsFromInput(ownerForm.splitOwnerPercent, "Split owner percent"),
         salesFeePercent: percentPointsFromInput(ownerForm.salesFeePercent, "Sales fee percent"),
         cleaningFee: Number(ownerForm.cleaningFee || 0),
+        propertyOwnerStayCleaningFees: Object.entries(ownerForm.propertyOwnerStayCleaningFees)
+          .filter(([property, amount]) => amount !== "" && projectionProperties.some((name) => sameProperty(property, name)))
+          .map(([property, amount]) => ({ property, amount: Number(amount) })),
         guestyReportUrl: ownerForm.guestyReportUrl,
+        portalGreetingName: ownerForm.portalGreetingName,
+        mailingAddress: ownerForm.mailingAddress,
+        w9LegalName: ownerForm.w9LegalName,
+        w9BusinessName: ownerForm.w9BusinessName,
+        w9TinType: ownerForm.w9TinType || undefined,
+        w9Tin: ownerForm.w9Tin || undefined,
         guestyAllPropertiesUrl: ownerForm.guestyAllPropertiesUrl,
         properties: parseArray(ownerForm.properties, "Properties"),
         portalPassword: ownerForm.portalPassword,
@@ -608,11 +887,36 @@ export function DashboardApp({ user }: { user: SessionUser }) {
       });
       setCreatingOwner(false);
       setOwnerEditingId(result.owner._id);
+      setOwners((current) => current.some((item) => item._id === result.owner._id)
+        ? current.map((item) => item._id === result.owner._id ? result.owner : item) : [...current, result.owner]);
+      setOwnerForm(ownerToForm(result.owner));
       setSelectedOwnerId(result.owner._id);
-      setOwnerSaveStatus({ id: result.owner._id, error: false, text: "Owner settings saved." });
+      setOwnerSaveStatus({ id: result.owner._id, error: false, text: ownerForm.portalPassword ? "Owner settings and new portal password saved." : "Owner settings saved." });
       await loadData();
     } catch (err) {
       setOwnerSaveStatus({ id: ownerEditingId, error: true, text: err instanceof Error ? err.message : "Unable to save owner." });
+    } finally {
+      setBusy("");
+    }
+  }
+
+  async function saveOwnerW9() {
+    if (!ownerEditingId) return;
+    setBusy("owner-w9");
+    setOwnerSaveStatus(null);
+    try {
+      const { owner } = await api<{ owner: Owner }>(`/api/owners/${ownerEditingId}`, {
+        method: "PATCH",
+        body: JSON.stringify({ w9LegalName: ownerForm.w9LegalName, w9BusinessName: ownerForm.w9BusinessName,
+          w9TinType: ownerForm.w9TinType || undefined, w9Tin: ownerForm.w9Tin || undefined })
+      });
+      setOwners((current) => current.map((item) => item._id === owner._id ? owner : item));
+      setOwnerForm((current) => ({ ...current, w9LegalName: owner.w9LegalName || "", w9BusinessName: owner.w9BusinessName || "",
+        w9TinType: owner.w9TinType || "", w9Tin: "" }));
+      setTaxIdDisplay(null);
+      setOwnerSaveStatus({ id: owner._id, error: false, text: "W-9 information saved." });
+    } catch (error) {
+      setOwnerSaveStatus({ id: ownerEditingId, error: true, text: error instanceof Error ? error.message : "W-9 information could not be saved." });
     } finally {
       setBusy("");
     }
@@ -668,16 +972,16 @@ export function DashboardApp({ user }: { user: SessionUser }) {
     setExpenseFile(null);
   }
 
-  function openExpenseDialog() {
+  function openExpenseDialog(property?: string) {
     setExpenseEditingId("");
     setExpenseFile(null);
     setExpenseDialogError("");
     setManageExpenseLists(false);
     setExpenseForm({
       ...emptyExpenseForm,
-      property: reportPropertyOptions.includes(reportForm.property)
+      property: property || (reportPropertyOptions.includes(reportForm.property)
         ? reportForm.property
-        : reportPropertyOptions.length === 1 ? reportPropertyOptions[0] : "OWNER",
+        : reportPropertyOptions.length === 1 ? reportPropertyOptions[0] : "OWNER"),
       month: reportForm.month === "full-year" ? emptyExpenseForm.month : reportForm.month,
       year: reportForm.year
     });
@@ -690,10 +994,10 @@ export function DashboardApp({ user }: { user: SessionUser }) {
       setError("Select an owner before saving an expense.");
       return;
     }
-    const refreshStatement = expenseDialogOpen && currentReport && !selectionChanged &&
-      reportForm.reportKey === "statement" && !statementLock?.locked &&
-      (reportForm.month === "full-year" || reportForm.month === expenseForm.month) &&
-      reportForm.year === expenseForm.year;
+    const previous = expenses.find((expense) => expense._id === expenseEditingId);
+    const refreshStatement = tab === "reports" && reportForm.reportKey === "statement" && !statementLock?.locked &&
+      (((reportForm.month === "full-year" || reportForm.month === expenseForm.month) && reportForm.year === expenseForm.year) ||
+        (previous && (reportForm.month === "full-year" || Number(reportForm.month) === previous.month) && Number(reportForm.year) === previous.year));
     setBusy("expense");
     setError("");
     setExpenseDialogError("");
@@ -759,9 +1063,14 @@ export function DashboardApp({ user }: { user: SessionUser }) {
 
   async function deleteExpense(id: string) {
     if (!window.confirm("Delete this expense?")) return;
+    const expense = expenses.find((item) => item._id === id);
     try {
       await api(`/api/expenses/${id}`, { method: "DELETE" });
       await loadData();
+      if (tab === "reports" && reportForm.reportKey === "statement" && !statementLock?.locked &&
+        expense?.ownerId === selectedOwnerId && expense.month === Number(reportForm.month) && expense.year === Number(reportForm.year)) {
+        await runReport({ preservePosition: true });
+      }
       flash("Expense deleted.");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Unable to delete expense.");
@@ -770,25 +1079,31 @@ export function DashboardApp({ user }: { user: SessionUser }) {
 
   async function generateReport(event: React.FormEvent) {
     event.preventDefault();
+    if (adminAnnual) return;
     await runReport();
   }
 
-  async function runReport(overrides?: { reportKey?: ReportKey; month?: string; preservePosition?: boolean }) {
+  async function runReport(overrides?: { reportKey?: ReportKey; month?: string; year?: string; ownerId?: string; preservePosition?: boolean }) {
     const requestId = ++reportRequestId.current;
     const reportKey = overrides?.reportKey || reportForm.reportKey;
     const monthField = overrides?.month || reportForm.month;
+    const yearField = overrides?.year || reportForm.year;
+    const ownerId = overrides?.ownerId ?? selectedOwnerId;
+    const property = reportKey === "statement" ? "" : reportForm.property;
+    if (reportKey === "statement") setCloseoutPeriod({ month: monthField, year: yearField });
     if (overrides) {
       setReportForm((current) => ({
         ...current,
         reportKey,
-        month: monthField
+        month: monthField,
+        year: yearField,
+        property
       }));
     }
     setBusy("report");
     setError("");
     setEmailConfirm(false);
     if (!overrides?.preservePosition) {
-      setModifyOpen(false);
       setStatementRowStatus("");
     }
     try {
@@ -797,10 +1112,13 @@ export function DashboardApp({ user }: { user: SessionUser }) {
       const body = {
         ...form,
         reportKey,
+        ...(reportKey === "summary" ? { summaryView: "ach" } : {}),
+        ...(reportKey === "1099" ? { current1099: true } : {}),
+        property,
         ...(reportKey === "splitCleaning" ? { startDate, endDate } : {}),
-        ownerId: isAdmin ? selectedOwnerId : user.ownerId,
+        ownerId,
         month: reportKey === "splitCleaning" ? undefined : month,
-        year: Number(reportForm.year)
+        year: Number(yearField)
       };
       const data = await api<{
         report: ReportResponse;
@@ -818,12 +1136,12 @@ export function DashboardApp({ user }: { user: SessionUser }) {
       if (requestId !== reportRequestId.current) return false;
       statementScroll.current = { top: window.scrollY, left: window.scrollX };
       setCurrentSavedReport(null);
-      setGeneratedSelection(JSON.stringify([isAdmin ? selectedOwnerId : user.ownerId, { ...reportForm, reportKey, month: monthField }]));
+      setGeneratedSelection(JSON.stringify([ownerId, { ...reportForm, reportKey, month: monthField, year: yearField, property }]));
       setCurrentReport(data.report);
       if (reportKey === "statement" && month) {
         setStatementLock({
-          ownerId: isAdmin ? selectedOwnerId : user.ownerId || "",
-          year: Number(reportForm.year),
+          ownerId,
+          year: Number(yearField),
           month,
           locked: Boolean(data.locked),
           previouslySent: Boolean(data.previouslySent),
@@ -846,6 +1164,62 @@ export function DashboardApp({ user }: { user: SessionUser }) {
     } finally {
       if (requestId === reportRequestId.current) setBusy("");
     }
+  }
+
+  function chooseStatementOwner(ownerId: string) {
+    setSelectedOwnerId(ownerId);
+    if (isAdmin && reportForm.reportKey === "1099") return;
+    if (ownerId || reportForm.reportKey === "summary" || (isAdmin && reportForm.reportKey === "1099")) {
+      void runReport({ ownerId });
+      return;
+    }
+    reportRequestId.current++;
+    setBusy("");
+    setCurrentReport(null);
+    setStatementLock(null);
+    setGeneratedSelection("");
+  }
+
+  async function processAnnualOwners() {
+    const requestId = ++annualBatchRequestId.current;
+    const year = reportForm.year;
+    const recipients = annualRecipients;
+    if (!recipients.length) return;
+    setError("");
+    setAnnualBatch({ year, completed: 0, total: recipients.length });
+    const reports: Record<string, ReportResponse> = {};
+    for (const [index, owner] of recipients.entries()) {
+      if (annualBatchRequestId.current !== requestId) return;
+      try {
+        const { report } = await api<{ report: ReportResponse }>("/api/reports", {
+          method: "POST",
+          body: JSON.stringify({ reportKey: "1099", current1099: true, year: Number(year), ownerId: owner._id })
+        });
+        reports[owner._id] = report;
+      } catch {
+        const name = owner.name.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
+        reports[owner._id] = { title: owner.name, periodLabel: year, summary: {}, html: `<p>${name} · Annual data could not be loaded.</p>` };
+      }
+      if (annualBatchRequestId.current !== requestId) return;
+      setAnnualBatch((current) => current?.year === year ? { ...current, completed: index + 1 } : current);
+    }
+    reports[""] = {
+      title: `${year} Annual Owner Summaries`, periodLabel: year, summary: {},
+      html: recipients.map((owner) => `<section class="view-band">${reports[owner._id].html}</section>`).join("")
+    };
+    setAnnualBatch((current) => current?.year === year ? { ...current, reports } : current);
+    void annualPreviewStorage(JSON.stringify([user.id, year, "preview-v3"]), reports).catch(() =>
+      setError("The preview was generated, but this browser could not save it for next time."));
+  }
+
+  function stepStatementPeriod(monthDelta: number, yearDelta = 0) {
+    const date = new Date(Number(reportForm.year) + yearDelta, Number(reportForm.month) - 1 + monthDelta, 1);
+    if (!reportYearOptions.includes(date.getFullYear())) return;
+    const month = String(date.getMonth() + 1);
+    const year = String(date.getFullYear());
+    setCloseoutPeriod({ month, year });
+    if (selectedOwnerId) void runReport({ month, year });
+    else setReportForm((current) => ({ ...current, month, year }));
   }
 
   function moneyToNumber(value: string) {
@@ -1018,15 +1392,6 @@ export function DashboardApp({ user }: { user: SessionUser }) {
     return parts.length > 1 ? parts[parts.length - 1].trim() : text;
   }
 
-  function formatDay(value: string) {
-    const date = new Date(value);
-    if (!value || Number.isNaN(date.getTime())) return "";
-    return date.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
-  }
-
-  function amountError(value: string) {
-    return value.trim() !== "" && Number.isFinite(Number(value)) ? "" : "Enter an amount, like 150";
-  }
 
   async function downloadPdf() {
     try {
@@ -1080,7 +1445,6 @@ export function DashboardApp({ user }: { user: SessionUser }) {
         })
       });
       setUnlockOpen(false);
-      setModifyOpen(false);
       if (await runReport({ preservePosition: true })) {
         flash("Statement unlocked. The sent link is unchanged. Approve it again to lock the new snapshot.");
       }
@@ -1115,87 +1479,63 @@ export function DashboardApp({ user }: { user: SessionUser }) {
     }
   }
 
-  async function showAllOwners1099() {
-    try {
-      setBusy("1099-all");
-      setError("");
-      const data = await api<{ html: string; report: { year: number } }>(`/api/ten-ninety-nine?year=${reportForm.year}`);
-      setGeneratedSelection("");
-      setCurrentReport({
-        title: `${reportForm.year} 1099 Report`,
-        periodLabel: String(reportForm.year),
-        html: data.html,
-        summary: {}
-      });
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Unable to load the 1099.");
-    } finally {
-      setBusy("");
-    }
-  }
-
-  function openModify() {
-    if (!statementLock) return;
-    setError("");
-    setFieldErrors({});
-    setEmailConfirm(false);
-    setModifyLines(
-      statementLock.recurring.length
-        ? statementLock.recurring.map((line) => ({ label: line.label, amount: String(line.amount) }))
-        : [{ label: "", amount: "0" }]
-    );
-    setModifyOpen(true);
-  }
-
-  async function saveModification(event: React.FormEvent) {
-    event.preventDefault();
-    if (!statementLock?.locked) return;
-    const errors: Record<number, string> = {};
-    modifyLines.forEach((line, index) => {
-      if (!line.label.trim()) return;
-      const message = amountError(line.amount);
-      if (message) errors[index] = message;
-    });
-    if (Object.keys(errors).length) {
-      setFieldErrors(errors);
-      const first = Number(Object.keys(errors)[0]);
-      amountRefs.current[first]?.focus();
+  async function export1099Review(ownerId: string, print = false, includeTaxId = true, publish = false) {
+    const viewer = print ? window.open("about:blank", "_blank") : null;
+    if (print && !viewer) {
+      setError("Allow pop-ups to open the annual report for printing.");
       return;
     }
-    setFieldErrors({});
-    const recurring = modifyLines
-      .map((line) => ({ label: line.label.trim(), amount: Number(line.amount) }))
-      .filter((line) => line.label);
+    if (viewer) viewer.opener = null;
+    setBusy("1099-review-pdf");
+    setError("");
     try {
-      setBusy("modify");
-      setError("");
-      const data = await api<LockResponse>("/api/locked-statements/modify", {
+      const year = reportForm.year;
+      const source = await loadAnnualSourceFile(user.id, year, "ach");
+      const savedWaivers = await annualPreviewStorage<Record<string, number>>(JSON.stringify([user.id, year, "ach-waivers"]));
+      const achWaivers = ownerId ? { [ownerId]: savedWaivers?.[ownerId] } : savedWaivers;
+      const entries = source ? inspectAnnualCsv(await source.text(), "ach", year, annualAchOwners, new Date(), true).achEntries : {};
+      const achEntries = source ? Object.fromEntries(annualAchOwners
+        .filter((owner) => !ownerId || owner._id === ownerId)
+        .map((owner) => [owner._id, annualAchEntries(owner.name, year, entries[owner._id])
+          .slice().sort((a, b) => a.timestamp - b.timestamp)
+          .map(({ date, kind, amount, pending }) => ({ date, kind, amount, pending }))])) : {};
+      const response = await fetch(publish ? "/api/reports" : `/api/reports?format=pdf${includeTaxId ? "&taxId=full" : ""}`, {
         method: "POST",
-        body: JSON.stringify({
-          ownerId: statementLock.ownerId,
-          year: statementLock.year,
-          month: statementLock.month,
-          recurring
-        })
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ reportKey: "1099", current1099: true, year: Number(year), ownerId, achEntries, achWaivers, includeArchived: showArchivedAnnual, publishAnnual: publish || undefined })
       });
-      statementScroll.current = { top: window.scrollY, left: window.scrollX };
-      setCurrentReport(data.report);
-      setStatementLock({
-        ...statementLock,
-        locked: true,
-        lockedAt: data.lockedAt || statementLock.lockedAt,
-        shareId: data.shareId,
-        recurring: data.recurring || recurring
-      });
-      setModifyOpen(false);
-      flash("Statement updated and locked again. The same link now shows this version.");
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Unable to modify this statement.");
+      if (!response.ok) throw new Error(publish
+        ? (await response.json()).error || "Unable to publish the annual summary."
+        : "Unable to prepare the annual review PDF.");
+      if (publish) return true;
+      const url = URL.createObjectURL(await response.blob());
+      if (viewer) {
+        viewer.location.replace(url);
+      } else {
+        const link = document.createElement("a");
+        link.href = url;
+        link.download = `annual-review-${reportForm.year}${ownerId ? "" : "-all-owners"}.pdf`;
+        link.click();
+      }
+      window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
+    } catch (error) {
+      viewer?.close();
+      setError(error instanceof Error ? error.message : "Unable to prepare the annual review.");
+      return false;
     } finally {
       setBusy("");
     }
   }
 
+  function open1099Email() {
+    setEmailDraft({
+      annualOwnerId: selectedOwnerId,
+      to: selectedOwner?.email || "",
+      subject: `Ocean Vacations annual report for ${reportForm.year}`,
+      message: "Hi,\n\nPlease see your annual report attached.\n\nThank you,\nOcean Vacations.",
+      reportLink: ""
+    });
+  }
   function emailButtonLabel() {
     if (reportForm.reportKey === "statement" && reportForm.month !== "full-year") {
       return permanentShareId() ? "Resend to owner" : "Email owner";
@@ -1207,7 +1547,6 @@ export function DashboardApp({ user }: { user: SessionUser }) {
     const monthlyDraft = isAdmin && reportForm.reportKey === "statement" && reportForm.month !== "full-year" && !permanentShareId();
     if (monthlyDraft) {
       setEmailConfirm(true);
-      setModifyOpen(false);
       return;
     }
     await sendOwnerEmail();
@@ -1242,7 +1581,6 @@ export function DashboardApp({ user }: { user: SessionUser }) {
           shareId: data.shareId,
           recurring: data.recurring || []
         });
-        setModifyOpen(false);
         flash(data.created ? "Final statement saved. This link is now locked." : "This month is already final. The email uses the same link.");
       }
       const link = shareId
@@ -1267,60 +1605,11 @@ export function DashboardApp({ user }: { user: SessionUser }) {
     }
   }
 
-  const batchMonth = reportForm.month !== "full-year" ? Number(reportForm.month) : 0;
-  const batchMonthLabel = batchMonth ? months[batchMonth - 1] : "";
-
-  async function openBatchEmail() {
-    if (!batchMonth) return;
-    setBusy("batch-email");
-    setBatchError("");
-    setBatchResult([]);
-    setBatchSkipped([]);
-    setBatchStep("loading");
-    setBatchOpen(true);
-    try {
-      const data = await api<{ recipients: BatchRecipient[] }>(`/api/owner-batch?month=${batchMonth}&year=${reportForm.year}`);
-      setBatchRecipientsState(data.recipients);
-      setBatchStep(data.recipients.length ? "preview" : "preview");
-    } catch (err) {
-      setBatchError(err instanceof Error ? err.message : "Unable to load owners.");
-      setBatchStep("error");
-    } finally {
-      setBusy("");
-    }
-  }
-
-  async function confirmBatchEmail() {
-    if (!batchMonth) return;
-    setBusy("batch-email");
-    setError("");
-    try {
-      const data = await api<{
-        locked: Array<{ name: string; email: string; gmailUrl?: string; error?: string; created?: boolean }>;
-        skipped: BatchRecipient[];
-      }>("/api/owner-batch", {
-        method: "POST",
-        body: JSON.stringify({ month: batchMonth, year: Number(reportForm.year), action: "email" })
-      });
-      setBatchResult(data.locked);
-      setBatchSkipped(data.skipped);
-      setBatchStep("result");
-    } catch (err) {
-      setBatchError(err instanceof Error ? err.message : "Unable to lock the statements.");
-      setBatchStep("error");
-    } finally {
-      setBusy("");
-    }
-  }
-
-  function printAllOwners() {
-    if (!batchMonth) return;
-    window.open(`/print/batch?month=${batchMonth}&year=${reportForm.year}`, "_blank", "noopener,noreferrer");
-  }
-
+  const batchMonth = Number(closeoutMonthChoice || closeoutPeriod.month) || 0;
+  const batchYear = Number(closeoutPeriod.year);
   function sendEmailDraft() {
     if (!emailDraft) return;
-    const body = `${emailDraft.message}\n\nReport link:\n${emailDraft.reportLink}`;
+    const body = emailDraft.reportLink ? `${emailDraft.message}\n\nReport link:\n${emailDraft.reportLink}` : emailDraft.message;
     const params = new URLSearchParams({
       view: "cm",
       fs: "1",
@@ -1329,9 +1618,14 @@ export function DashboardApp({ user }: { user: SessionUser }) {
       body
     });
     const gmailUrl = `https://mail.google.com/mail/?${params.toString()}`;
+    if (!emailDraft.reportLink) { window.open(gmailUrl, "_blank", "noopener,noreferrer"); return; }
     window.location.assign(gmailUrl);
     setEmailDraft(null);
   }
+
+  const annualEmailOwner = emailDraft && !emailDraft.reportLink
+    ? annualRecipients.find((owner) => owner._id === emailDraft.annualOwnerId)
+    : undefined;
 
   async function handleStatementTableAction(event: MouseEvent | React.MouseEvent<HTMLDivElement>) {
     const button = (event.target as HTMLElement).closest<HTMLButtonElement>("[data-report-action]");
@@ -1344,6 +1638,11 @@ export function DashboardApp({ user }: { user: SessionUser }) {
     const kind = button.dataset.reportKind || "";
     const id = button.dataset.reportId || "";
     const action = button.dataset.reportAction || "";
+    if (action === "add-expense") {
+      const property = button.dataset.reportProperty;
+      if (isAdmin && property && !statementLock?.locked) openExpenseDialog(property);
+      return;
+    }
     const row = button.closest("tr");
     const table = button.closest("table");
     const headers = Array.from(table?.querySelectorAll("th") || [])
@@ -1499,7 +1798,7 @@ export function DashboardApp({ user }: { user: SessionUser }) {
     event.preventDefault();
     setBusy("property");
     try {
-      const flags = Object.fromEntries(Array.from(propertyForm.taxFlags).map((flag) => [flag, true]));
+      const flags = Object.fromEntries(Array.from(new Set([...propertyForm.taxFlags, "SC"])).map((flag) => [flag, true]));
       await api(propertyEditingId ? `/api/properties/${propertyEditingId}` : "/api/properties", {
         method: propertyEditingId ? "PATCH" : "POST",
         body: JSON.stringify({
@@ -1546,31 +1845,6 @@ export function DashboardApp({ user }: { user: SessionUser }) {
       excludeFromTaxReport: Boolean(property.excludeFromTaxReport),
       taxFlags: new Set(Object.entries(property.taxFlags || {}).filter(([, enabled]) => enabled).map(([flag]) => flag))
     });
-  }
-
-  async function deleteProperty(id: string) {
-    if (!window.confirm("Delete this property?")) return;
-    setBusy("property-delete");
-    setError("");
-    try {
-      await api(`/api/properties/${id}`, { method: "DELETE" });
-      if (propertyEditingId === id) {
-        setPropertyEditingId("");
-        setPropertyForm(emptyPropertyForm);
-      }
-      await loadData();
-      flash("Property deleted.");
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Unable to delete property.");
-    } finally {
-      setBusy("");
-    }
-  }
-
-  function openTaxSettings(propertyName = "") {
-    setTab("taxSettings");
-    if (propertyName) loadPropertySettings(propertyName);
-    window.setTimeout(() => propertySettingsRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }), 80);
   }
 
   async function saveVendor(event: React.FormEvent) {
@@ -1690,7 +1964,7 @@ export function DashboardApp({ user }: { user: SessionUser }) {
   const ownerExpenses = expenses
     .filter(
       (expense) =>
-        (!selectedOwnerId || expense.ownerId === selectedOwnerId) &&
+        (isAdmin ? expense.ownerId === selectedOwnerId : !selectedOwnerId || expense.ownerId === selectedOwnerId) &&
         expense.property === expenseForm.property &&
         expense.month === Number(expenseForm.month) &&
         expense.year === Number(expenseForm.year)
@@ -1755,6 +2029,9 @@ export function DashboardApp({ user }: { user: SessionUser }) {
             Apply expense to
             <select value={expenseForm.property} onChange={(event) => setExpenseForm({ ...expenseForm, property: event.target.value })} required>
               <option value="OWNER">Owner-level expense</option>
+              {expenseForm.property && expenseForm.property !== "OWNER" && !reportPropertyOptions.includes(expenseForm.property) && (
+                <option value={expenseForm.property}>{expenseForm.property}</option>
+              )}
               {reportPropertyOptions.map((property) => (
                 <option value={property} key={property}>
                   {property}
@@ -1916,63 +2193,121 @@ export function DashboardApp({ user }: { user: SessionUser }) {
     );
   }
 
-  const taxOwner = visibleOwners.find((owner) => owner._id === taxOwnerId);
-  const taxProperties = taxOwnerId
-    ? properties.filter((property) => taxOwner?.properties?.some((name) => sameProperty(name, property.name)))
-    : properties;
+  const taxProperties = properties.filter((property) =>
+    selectedOwner?.properties?.some((name) => sameProperty(name, property.name))
+  );
 
-  const reportSectionActive = ["simpleReports", "income", "saved", "taxHistory"].some((key) => key === tab);
-  const settingsSectionActive = ["settings", "owners", "archive", "taxSettings", "toolSettings", "vendorSettings", "expenseTypeSettings"].some((key) => key === tab);
-  const navSections: { key: TabKey; label: string; icon: typeof Home; active: boolean; links: [TabKey | "summary", string][] }[] = [
-    { key: "reports", label: "Accounting", icon: BarChart3, active: tab === "reports" || tab === "expenses" || tab === "taxes" || tab === "taxTest",
-      links: [["reports", "Statement"], ["expenses", "Expenses"], ["summary", "Summary"], ["taxes", "Taxes"], ...(isAdmin ? [["taxTest", "TAX TEST"] as [TabKey, string]] : [])] },
+
+  const statementActive = tab === "reports" && reportForm.reportKey === "statement";
+  const reportOwners = adminAnnual ? annualRecipients : visibleOwners;
+  const statementOwnerIndex = reportOwners.findIndex((owner) => owner._id === selectedOwnerId);
+  const summaryActive = tab === "reports" && reportForm.reportKey === "summary";
+  const annual1099Active = tab === "reports" && reportForm.reportKey === "1099";
+  const statementPickerActive = statementActive || summaryActive || annual1099Active;
+  const adminSectionTitles: Record<TabKey, string> = {
+    reports: summaryActive ? "Summary / ACH" : annual1099Active ? "Annual Owner Summary" : "Statement",
+    expenses: "Expenses",
+    closeouts: "Closeouts",
+    taxes: "Taxes",
+    taxTest: "Taxes",
+    income: "PMC Report",
+    messenger: "Owner Requests",
+    announcements: "Announcements",
+    ownerEmail: "Email",
+    simpleReports: "Property Revenue",
+    statementArchive: "Archive / Statements",
+    monthlyTaxArchive: "Archive / Taxes",
+    archive: "Archive / Properties",
+    legacyStatements: "Old Version Archive / Statements",
+    legacySummary: "Old Version Archive / Summary",
+    taxHistory: "Old Version Archive / Taxes",
+    saved: "Saved reports",
+    owners: "Owner Settings",
+    taxSettings: "Tax Settings",
+    toolSettings: "Edit Toolbox",
+    settings: "App Settings",
+    vendorSettings: "Vendor Settings",
+    expenseTypeSettings: "Expense Types"
+  };
+  const reportSectionActive = isAdmin
+    ? summaryActive || annual1099Active || tab === "simpleReports" || tab === "income" || tab === "taxTest"
+    : tab === "simpleReports" || tab === "saved";
+  const settingsSectionActive = ["settings", "owners", "taxSettings", "toolSettings", "vendorSettings", "expenseTypeSettings"].some((key) => key === tab);
+  const navSections: { key: TabKey; label: string; icon: typeof Home; active: boolean; links: [TabKey | "summary" | "annual1099", string][] }[] = isAdmin ? [
+    { key: "reports", label: "Accounting", icon: BarChart3, active: statementActive || tab === "expenses" || tab === "closeouts",
+      links: [["reports", "Statement"], ["expenses", "Expenses"], ["closeouts", "Closeouts"]] },
     { key: "simpleReports", label: "Reports", icon: FileText, active: reportSectionActive,
-      links: [["simpleReports", "GRI"], ...(isAdmin ? [["income", "Income"] as [TabKey, string]] : []), ["saved", "Saved"], ...(isAdmin ? [["taxHistory", "Tax History"] as [TabKey, string]] : [])] }
+      links: [["taxTest", "Taxes"], ["income", "PMC Report"], ["simpleReports", "Property Revenue"], ["annual1099", "End of Year"]] },
+    { key: "messenger", label: "Messages", icon: Mail, active: ["messenger", "announcements", "ownerEmail"].includes(tab ?? ""),
+      links: [["messenger", "Owner Requests"], ["announcements", "Announcements"], ["ownerEmail", "Email"]] },
+    { key: "settings", label: "Settings", icon: Settings, active: settingsSectionActive,
+      links: [["owners", "Owner Settings"], ["toolSettings", "Edit Toolbox"], ["settings", "App Settings"]] },
+    { key: "statementArchive", label: "Archive", icon: FileArchive, active: tab === "saved" || tab === "statementArchive" || tab === "archive" || tab === "monthlyTaxArchive",
+      links: [["statementArchive", "Statements"], ["monthlyTaxArchive", "Taxes"], ["archive", "Properties"]] },
+    { key: "legacyStatements", label: "Old Version Archive", icon: FileArchive,
+      active: tab === "legacyStatements" || tab === "taxHistory" || tab === "legacySummary",
+      links: [["legacyStatements", "Statements"], ["taxHistory", "Taxes"], ["legacySummary", "Summary"]] }
+  ] : [
+    { key: "reports", label: "Accounting", icon: BarChart3, active: tab === "reports" || tab === "expenses" || tab === "taxes" || tab === "taxTest",
+      links: [["reports", "Statement"], ["expenses", "Expenses"], ["summary", "Summary"], ["taxes", "Taxes"]] },
+    { key: "simpleReports", label: "Reports", icon: FileText, active: reportSectionActive,
+      links: [["simpleReports", "GRI"], ["saved", "Saved"]] }
   ];
-  if (isAdmin) {
-    navSections.push(
-      { key: "settings", label: "Settings", icon: Settings, active: settingsSectionActive,
-        links: [["owners", "Owner Settings"], ["taxSettings", "Tax Settings"], ["archive", "Archive properties"], ["toolSettings", "Tools Settings"], ["settings", "General"]] }
-    );
-  }
-  const includedRecipients = batchRecipients.filter((recipient) => recipient.included);
-  const skippedRecipients = [
-    ...batchRecipients.filter((recipient) => !recipient.included),
-    ...batchSkipped.filter((recipient) => !batchRecipients.some((item) => item.ownerId === recipient.ownerId))
-  ];
-
   return (
-    <main className="app-shell">
-      <aside className="side-nav">
+    <main className="app-shell admin-workspace">
+      <aside className={isAdmin ? "side-nav admin-side-nav" : "side-nav"}>
         <div className="nav-brand">
           <Home size={22} />
           <span>Ocean</span>
         </div>
+        {isAdmin && visibleOwners.some((owner) => owner.name.trim().toUpperCase() === "ERAN MARON") &&
+          <EranCleaningReminder adminId={user.id} />}
         <nav className="dashboard-navigation" aria-label="Dashboard">
           {navSections.map(({ key, label, icon: Icon, active, links }) => (
-            <div className={`dashboard-nav-group${key === "settings" ? " dashboard-nav-divider" : ""}`} key={key}>
-              <button type="button" className={active ? "active" : ""} aria-expanded={openNav.includes(key)} onClick={() => setOpenNav((current) => current.includes(key) ? current.filter((section) => section !== key) : [...current, key])}>
+            <Fragment key={key}>
+            {key === "legacyStatements" && <ToolBoxNav refreshKey={tab} />}
+            <div className={`dashboard-nav-group${key === "settings" || key === "legacyStatements" ? " dashboard-nav-divider" : ""}`}>
+              <button type="button" className={active ? "active" : ""} aria-expanded={links.length ? openNav.includes(key) : undefined} aria-current={!links.length && active ? "page" : undefined} onClick={() => {
+                if (!links.length) setTab(key);
+                else setOpenNav((current) => current.includes(key) ? current.filter((section) => section !== key) : [...current, key]);
+              }}>
                 <Icon size={18} />
                 <span>{label}</span>
+                {key === "messenger" && unreadPortalRequests > 0 &&
+                  <span className="messenger-unread-count" aria-label={`${unreadPortalRequests} unread owner requests`}>{unreadPortalRequests}</span>}
               </button>
               {openNav.includes(key) && (
                 <div className="dashboard-nav-submenu" role="group" aria-label={label}>
                   {links.map(([link, title]) => {
-                    const selected = link === "summary"
-                      ? tab === "reports" && reportForm.reportKey === "summary"
-                      : tab === link && (link !== "reports" || reportForm.reportKey !== "summary");
+                    const reportKey = link === "summary" ? "summary" : link === "annual1099" ? "1099" : link === "reports" ? "statement" : null;
+                    const selected = reportKey ? tab === "reports" && reportForm.reportKey === reportKey : tab === link;
                     return (
                       <button type="button" key={link} className={selected ? "active" : ""} aria-current={selected ? "page" : undefined}
                         onClick={() => {
-                          if (link === "reports" || link === "summary") {
-                            setReportForm((current) => ({
-                              ...current,
-                              reportKey: link === "summary" ? "summary" : "statement",
-                              property: "",
-                              month: current.month === "full-year" ? String(new Date().getMonth() + 1) : current.month
-                            }));
+                          if (reportKey) {
+                            const activeOwner = reportKey !== "1099" && owners.some((owner) => owner._id === selectedOwnerId && owner.archived) ? "" : selectedOwnerId;
+                            const ownerId = reportKey === "statement" && isAdmin ? activeOwner || visibleOwners[0]?._id || "" : activeOwner;
+                            if (ownerId !== selectedOwnerId) setSelectedOwnerId(ownerId);
+                            if (isAdmin && reportKey === "1099" && selectedOwner && !eligibleForAnnual1099(selectedOwner.name)) setSelectedOwnerId("");
+                            const month = reportKey === "1099" ? "full-year"
+                              : reportForm.month === "full-year" ? String(new Date().getMonth() + 1) : reportForm.month;
+                            setReportForm((current) => ({ ...current, reportKey, property: "", month }));
+                            if (ownerId && !(isAdmin && reportKey === "1099")) void runReport({ reportKey, month, ownerId });
+                            else {
+                              reportRequestId.current++;
+                              setCurrentReport(null);
+                              setStatementLock(null);
+                              setGeneratedSelection("");
+                            }
                           }
-                          setTab(link === "summary" ? "reports" : link);
+                          if (link === "statementArchive") {
+                            if (tab !== "statementArchive" || archiveOwnerId !== selectedOwnerId) {
+                              setStatementArchive(null);
+                            }
+                            setArchiveOwnerId(selectedOwnerId);
+                          }
+                          if (link === "closeouts" && tab !== "closeouts") setCloseoutMonthChoice("");
+                          setTab(link === "summary" || link === "annual1099" ? "reports" : link);
                         }}>
                         {title}
                       </button>
@@ -2001,8 +2336,8 @@ export function DashboardApp({ user }: { user: SessionUser }) {
                 </div>
               )}
             </div>
+            </Fragment>
           ))}
-          {isAdmin && <ToolBoxNav refreshKey={tab} />}
         </nav>
         <button className="logout-button" onClick={logout}>
           <LogOut size={18} />
@@ -2011,35 +2346,83 @@ export function DashboardApp({ user }: { user: SessionUser }) {
       </aside>
 
       {tab && <section className={tab === "reports" ? "workspace statement-workspace" : "workspace"}>
-        <header className="topbar">
+        <header className={isAdmin ? "topbar admin-section-topbar" : "topbar"} hidden={!isAdmin && statementPickerActive}>
           <div>
-            <span>{isAdmin ? "Admin" : "Owner"} workspace</span>
+            {!isAdmin && <span>Owner workspace</span>}
             <h1>
-              {tab === "income"
-                ? "Income"
+              {isAdmin ? adminSectionTitles[tab] : tab === "income"
+                ? "PMC Report"
                 : tab === "taxes"
                   ? "Taxes"
-                  : tab === "taxTest" ? "TAX TEST"
-                  : tab === "taxHistory" ? "Tax History"
+                  : tab === "taxTest" ? "Taxes"
+                  : tab === "statementArchive" ? "Archive / Statements"
+                  : tab === "saved" ? "Saved reports"
+                  : tab === "legacyStatements" ? "Old Version Archive / Statements"
+                  : tab === "legacySummary" ? "Old Version Archive / Summary"
+                  : tab === "monthlyTaxArchive" ? "Archive / Taxes"
+                  : tab === "closeouts" ? "Closeouts"
+                  : tab === "settings" ? "App Settings"
+                  : tab === "taxHistory" ? "Old Version Archive / Taxes"
                   : tab === "simpleReports"
-                    ? "Reports"
-                    : tab === "taxSettings" ? "Tax Settings" : tab === "archive" ? "Archive properties" : tab === "vendorSettings" ? "Vendor Settings"
+                    ? (isAdmin ? "Property Revenue" : "Reports")
+                    : tab === "messenger" ? "Owner Requests" : tab === "announcements" ? "Announcements" : tab === "ownerEmail" ? "Email" : tab === "toolSettings" ? "Edit Toolbox" : tab === "taxSettings" ? "Tax Settings" : tab === "archive" ? "Archive / Properties" : tab === "vendorSettings" ? "Vendor Settings"
                       : tab === "expenseTypeSettings" ? "Expense Types" : selectedOwner?.name || user.displayName || "Reports"}
             </h1>
           </div>
-          <div className="topbar-actions">
-            {isAdmin && ((!reportSectionActive && tab !== "taxes" && tab !== "taxTest") || tab === "saved") && tab !== "archive" && !["taxSettings", "toolSettings", "vendorSettings", "expenseTypeSettings"].includes(tab) && (
-              <select value={selectedOwnerId} onChange={(event) => setSelectedOwnerId(event.target.value)}>
-                <option value="">All owners</option>
+        </header>
+          <div className="topbar topbar-actions admin-section-controls">
+            {tab === "closeouts" && isAdmin && (
+              <label>
+                Month
+                <select aria-label="Closeouts month" value={String(batchMonth)} disabled={Boolean(delivery)}
+                  onChange={(event) => setCloseoutMonthChoice(event.target.value)}>
+                  {months.map((month, index) => <option value={index + 1} key={month}>{month}</option>)}
+                </select>
+              </label>
+            )}
+            {isAdmin && !statementPickerActive && ((!reportSectionActive && tab !== "taxes" && tab !== "taxTest") || tab === "saved") && tab !== "archive" && tab !== "statementArchive" && !["messenger", "announcements", "ownerEmail", "taxSettings", "toolSettings", "vendorSettings", "expenseTypeSettings", "legacyStatements", "legacySummary", "taxHistory", "closeouts", "monthlyTaxArchive"].includes(tab) && (
+              <select value={selectedOwnerId} onChange={(event) => {
+                if (tab === "owners") {
+                  setPropertyEditingId("");
+                  setPropertyForm(emptyPropertyForm);
+                }
+                if (tab === "expenses") {
+                  setExpenseEditingId("");
+                  setExpenseFile(null);
+                  setExpenseForm((current) => ({ ...emptyExpenseForm, month: current.month, year: current.year }));
+                }
+                setSelectedOwnerId(event.target.value);
+              }}>
+                {tab === "expenses"
+                  ? <option value="" disabled>Choose owner</option>
+                  : <option value="">All owners</option>}
                 {visibleOwners.map((owner) => (
                   <option key={owner._id} value={owner._id}>
                     {owner.name}
                   </option>
                 ))}
+                {tab === "owners" && showArchivedSettings && <optgroup label="Archived properties">
+                  {archivedOwners.map((owner) => <option key={owner._id} value={owner._id} className="annual-owner-archived">{owner.name} — Archived</option>)}
+                </optgroup>}
               </select>
             )}
+            {isAdmin && tab === "owners" && (() => {
+              const settingsOwners = showArchivedSettings ? [...visibleOwners, ...archivedOwners] : visibleOwners;
+              const index = settingsOwners.findIndex((owner) => owner._id === selectedOwnerId);
+              return <div className="owner-settings-navigation">
+                <button className="secondary-action small" type="button" disabled={index <= 0}
+                  onClick={() => editOwner(settingsOwners[index - 1])}>Previous owner</button>
+                <button className="secondary-action small" type="button" disabled={index + 1 >= settingsOwners.length}
+                  onClick={() => editOwner(settingsOwners[index + 1])}>Next owner</button>
+              </div>;
+            })()}
+            {isAdmin && tab === "owners" && <label className="annual-archive-toggle">
+              <input type="checkbox" checked={showArchivedSettings} onChange={(event) => {
+                setShowArchivedSettings(event.target.checked);
+                if (!event.target.checked && selectedOwner?.archived) setSelectedOwnerId("");
+              }} /> Show archived properties
+            </label>}
           </div>
-        </header>
 
         {(notice || error) && (
           <div className={`message${error ? " error" : ""}${tab === "reports" ? " statement-toast" : ""}`} role={error ? "alert" : "status"}>
@@ -2053,6 +2436,15 @@ export function DashboardApp({ user }: { user: SessionUser }) {
         {tab === "toolSettings" && isAdmin && <ToolBox key="settings" edit />}
         {tab === "taxes" && <TaxesPage key="taxes" />}
         {tab === "taxHistory" && isAdmin && <TaxHistory />}
+        {tab === "monthlyTaxArchive" && isAdmin && <TaxHistory monthly />}
+        {tab === "closeouts" && isAdmin && batchMonth > 0 && (
+          <Closeouts key={`${batchYear}-${batchMonth}`} month={batchMonth} year={batchYear}
+            onEmailAll={() => setDelivery({ year: batchYear, month: batchMonth })} emailBusy={Boolean(delivery)} />
+        )}
+        {(tab === "legacyStatements" || tab === "legacySummary") && isAdmin && (
+          <LegacyReportArchive key={tab} kind={tab === "legacyStatements" ? "statement" : "summary"}
+            owners={[...visibleOwners, ...archivedOwners]} initialOwnerId={selectedOwnerId} />
+        )}
         {tab === "taxTest" && isAdmin && <TaxesPage key="taxTest" testMode />}
 
         {tab === "simpleReports" && (
@@ -2067,37 +2459,51 @@ export function DashboardApp({ user }: { user: SessionUser }) {
 
         {tab === "reports" && (
           <section className="view-band">
-            <form className="control-grid" onSubmit={generateReport}>
-              <label>
-                Report
-                <select
-                  value={reportForm.reportKey}
-                  onChange={(event) => {
-                    const reportKey = event.target.value as ReportKey;
-                    const supportsFullYear = reportKey === "income" || reportKey === "gri" || reportKey === "1099";
-                    const requiresFullYear = reportKey === "1099";
-                    setReportForm({
-                      ...reportForm,
-                      reportKey,
-                      month: requiresFullYear
-                        ? "full-year"
-                        : (!supportsFullYear && reportForm.month === "full-year" ? String(new Date().getMonth() + 1) : reportForm.month),
-                      property:
-                        reportKey === "income" || reportKey === "gri"
-                          ? (reportKey === "gri" && !reportForm.property ? reportPropertyOptions[0] || "" : reportForm.property)
-                          : ""
-                    });
-                  }}
-                >
-                  {reportOptions
-                    .filter((option) => isAdmin || !option.adminOnly)
-                    .map((option) => (
-                      <option key={option.key} value={option.key}>
-                        {option.label}
-                      </option>
-                    ))}
-                </select>
-              </label>
+            <form className={`control-grid${statementPickerActive ? " admin-statement-controls" : ""}${statementActive ? " compact-statement-controls" : ""}${adminAnnual ? " annual-statement-controls" : ""}`} onSubmit={generateReport}>
+              {statementPickerActive && (
+                <div className="statement-owner-control">
+                  <label>
+                    Owner
+                    <select value={selectedOwnerId} onChange={(event) => chooseStatementOwner(event.target.value)}
+                      className={adminAnnual && selectedOwner ? (selectedOwner.archived ? "annual-owner-archived" : "annual-owner-active") : undefined}>
+                      <option value="">{summaryActive || (isAdmin && annual1099Active) ? "All owners" : "Choose Owner"}</option>
+                      {adminAnnual ? <>
+                        <optgroup label="Active owners">
+                          {activeAnnualOwners.map((owner) => <option key={owner._id} value={owner._id} className="annual-owner-active">
+                            {annualOwnerPickerLabel(owner)}
+                          </option>)}
+                        </optgroup>
+                        {showArchivedAnnual && archivedAnnualOwners.length > 0 && <optgroup label="Archived properties">
+                          {archivedAnnualOwners.map((owner) => <option key={owner._id} value={owner._id} className="annual-owner-archived">
+                            {annualOwnerPickerLabel(owner)} — Archived
+                          </option>)}
+                        </optgroup>}
+                      </> : reportOwners.map((owner) => <option key={owner._id} value={owner._id}>{owner.name}</option>)}
+                    </select>
+                  </label>
+                  <div className="statement-owner-navigation">
+                    <button type="button" className="secondary-action" disabled={statementOwnerIndex < 1}
+                      onClick={() => chooseStatementOwner(reportOwners[statementOwnerIndex - 1]._id)}>
+                      <ArrowLeft size={16} /> Previous Owner
+                    </button>
+                    <button type="button" className="secondary-action" disabled={(!adminAnnual && statementOwnerIndex < 0) || statementOwnerIndex >= reportOwners.length - 1}
+                      onClick={() => chooseStatementOwner(reportOwners[statementOwnerIndex + 1]._id)}>
+                      <ArrowRight size={16} /> Next Owner
+                    </button>
+                  </div>
+                  {adminAnnual && <label className="annual-archive-toggle">
+                    <input type="checkbox" checked={showArchivedAnnual} disabled={Boolean(activeAnnualBatch && !annualReports)} onChange={(event) => {
+                      setShowArchivedAnnual(event.target.checked);
+                      if (!event.target.checked && selectedOwner?.archived) setSelectedOwnerId("");
+                    }} />
+                    Show archived properties
+                  </label>}
+                </div>
+              )}
+              {!isAdmin && !statementActive && <div className="statement-report-label">
+                <span>Report</span>
+                <strong>{summaryActive ? "Summary/ACH" : "Annual Owner Summary"}</strong>
+              </div>}
               {reportUsesDateRange ? (
                 <>
                   <label>
@@ -2109,20 +2515,21 @@ export function DashboardApp({ user }: { user: SessionUser }) {
                     <input type="date" value={reportForm.endDate} onChange={(event) => setReportForm({ ...reportForm, endDate: event.target.value })} required />
                   </label>
                 </>
-              ) : <label>
+              ) : !adminAnnual && <label>
                 Month
                 <select
                   value={reportRequiresFullYear ? "full-year" : reportForm.month}
                   onChange={(event) => {
                     const month = event.target.value;
-                    if (reportForm.reportKey === "statement" && (isAdmin ? selectedOwnerId : user.ownerId)) {
+                    if (statementPickerActive && (selectedOwnerId || summaryActive)) {
                       void runReport({ month });
                     } else {
+                      if (statementActive) setCloseoutPeriod({ month, year: reportForm.year });
                       setReportForm((current) => ({ ...current, month }));
                     }
                   }}
                   disabled={reportRequiresFullYear}
-                  title={reportRequiresFullYear ? "The 1099 covers the full year." : undefined}
+                  title={reportRequiresFullYear ? "The Annual Owner Summary covers the full year." : undefined}
                 >
                   {reportSupportsFullYear && <option value="full-year">Full year</option>}
                   {!reportRequiresFullYear && months.map((month, index) => (
@@ -2131,15 +2538,51 @@ export function DashboardApp({ user }: { user: SessionUser }) {
                     </option>
                   ))}
                 </select>
+                {statementActive && <div className="statement-period-arrows">
+                  <button type="button" className="secondary-action" aria-label="Previous Month" title="Previous Month"
+                    onClick={() => stepStatementPeriod(-1)} disabled={Number(reportForm.month) === 1 && Number(reportForm.year) === reportYearOptions[0]}><ArrowLeft size={16} /></button>
+                  <button type="button" className="secondary-action" aria-label="Next Month" title="Next Month"
+                    onClick={() => stepStatementPeriod(1)} disabled={Number(reportForm.month) === 12 && Number(reportForm.year) === reportYearOptions.at(-1)}><ArrowRight size={16} /></button>
+                </div>}
               </label>}
               {!reportUsesDateRange && <label>
                 Year
-                <select value={reportForm.year} onChange={(event) => setReportForm({ ...reportForm, year: event.target.value })}>
+                <select value={reportForm.year} onChange={(event) => {
+                  const year = event.target.value;
+                  if (adminAnnual) {
+                    annualBatchRequestId.current++;
+                    setAnnualBatch(undefined);
+                    setReportForm((current) => ({ ...current, year }));
+                  } else if (statementPickerActive && (selectedOwnerId || summaryActive)) void runReport({ year });
+                  else {
+                    if (statementActive) setCloseoutPeriod({ month: reportForm.month, year });
+                    setReportForm((current) => ({ ...current, year }));
+                  }
+                }}>
                   {reportYearOptions.map((year) => (
                     <option key={year} value={year}>{year}</option>
                   ))}
                 </select>
+                {statementActive && <div className="statement-period-arrows">
+                  <button type="button" className="secondary-action" aria-label="Previous Year" title="Previous Year"
+                    onClick={() => stepStatementPeriod(0, -1)} disabled={Number(reportForm.year) === reportYearOptions[0]}><ArrowLeft size={16} /></button>
+                  <button type="button" className="secondary-action" aria-label="Next Year" title="Next Year"
+                    onClick={() => stepStatementPeriod(0, 1)} disabled={Number(reportForm.year) === reportYearOptions.at(-1)}><ArrowRight size={16} /></button>
+                </div>}
               </label>}
+              {adminAnnual && (
+                <div className="statement-quick-actions annual-report-toolbar" role="group" aria-label="End of Year statement actions">
+                  <button type="button" className="secondary-action" disabled={!currentReport || selectionChanged || !!busy} onClick={() => void export1099Review(selectedOwnerId)}><Download size={16} /> {selectedOwnerId ? "Download" : "Download All"}</button>
+                  <button type="button" className="secondary-action" disabled={!currentReport || selectionChanged || !!busy} onClick={() => void export1099Review(selectedOwnerId, true)}><Printer size={16} /> {selectedOwnerId ? "Print" : "Print All"}</button>
+                  <button type="button" className="secondary-action" disabled={!currentReport || selectionChanged || !!busy} onClick={open1099Email}><Mail size={16} /> {selectedOwnerId ? "Email" : "Email All"}</button>
+                  <div ref={setAnnualUploadTarget} />
+                  {selectedOwnerId && <AnnualDocuments key={`${selectedOwnerId}:${reportForm.year}`}
+                    ownerId={selectedOwnerId} ownerName={selectedOwner?.name} year={Number(reportForm.year)}
+                    approvalDisabled={!currentReport || selectionChanged || !!busy}
+                    approve={async () => (await export1099Review(selectedOwnerId, false, false, true)) === true} />}
+                </div>
+              )}
+              {adminAnnual && <div ref={setAnnualPaymentTarget} className="annual-payment-target" />}
               {reportSupportsPropertyFilter && (
                 <label>
                   Property
@@ -2153,17 +2596,47 @@ export function DashboardApp({ user }: { user: SessionUser }) {
                   </select>
                 </label>
               )}
-              <button
+              {!statementActive && !adminAnnual && <button
                 className="primary-action"
-                disabled={busy === "report" || (!reportIsAdminOnly && !selectedOwnerId) || (reportRequiresProperty && !reportForm.property)}
+                disabled={busy === "report" || (!reportIsAdminOnly && !selectedOwnerId && !(isAdmin && annual1099Active)) || (reportRequiresProperty && !reportForm.property)}
               >
                 <BarChart3 size={18} />
                 {busy === "report" ? "Generating..." : "Generate"}
-              </button>
+              </button>}
+              {statementActive && (
+                <p className="helper-line statement-load-status" role="status">
+                  {busy === "report" ? "Loading statement…" : ""}
+                </p>
+              )}
+              {statementActive ? (
+                <>
+                  <div className="statement-quick-actions statement-action-row" role="group" aria-label="Statement actions">
+                    <button type="button" className="secondary-action" disabled={!selectedOwnerId || busy === "report"} onClick={() => openExpenseDialog()}><Plus size={16} /> Add Expense</button>
+                    <button type="button" className="secondary-action" disabled={!currentReport || selectionChanged || busy === "report" || Boolean(permanentShareId())} onClick={openMissingReservation}><Plus size={16} /> Add Reservation</button>
+                    <button type="button" className="secondary-action statement-action-divider" disabled={!currentReport || selectionChanged || !!busy} onClick={downloadPdf}><Download size={16} /> Download Statement</button>
+                    <button type="button" className="secondary-action" disabled={!currentReport || selectionChanged || !!busy} onClick={printPdf}><Printer size={16} /> Print Statement</button>
+                    <button type="button" className="secondary-action statement-action-divider" disabled={!currentReport || selectionChanged || !!busy} onClick={() => isAdmin ? setDelivery({ year: Number(reportForm.year), month: Number(reportForm.month), ownerId: selectedOwnerId }) : void openEmailClient()}><Mail size={16} /> Email Individual Statement</button>
+                  </div>
+                  <div className="statement-lock-icons" role="group" aria-label="Statement status and actions">
+                    <span className={statementLock?.locked && statementMatches() ? "locked" : ""} role="img"
+                      title={statementLock?.locked && statementMatches() ? "Locked" : "Not approved"}
+                      aria-label={statementLock?.locked && statementMatches() ? "Locked" : "Not approved"}><Check size={17} /></span>
+                    {statementLock?.locked && statementMatches()
+                      ? <button className="icon-button" type="button" title="Unlock statement" aria-label="Unlock statement"
+                          onClick={() => { setUnlockOpen(true); setEmailConfirm(false); }}><Unlock size={17} /></button>
+                      : null}
+                    {statementLock?.locked && statementMatches()
+                      ? <a className="icon-button" title="Open permanent link" aria-label="Open permanent link"
+                          href={`/share/${statementLock.shareId}`} target="_blank" rel="noreferrer"><Link2 size={17} /></a>
+                      : <button className="icon-button" type="button" disabled aria-label="Open permanent link" title="No permanent link"><Link2 size={17} /></button>}
+                  </div>
+                </>
+              ) : (
+              !adminAnnual &&
               <div className="statement-quick-actions">
-                {isAdmin && (
-                  <button type="button" className="secondary-action" disabled={!selectedOwnerId} onClick={openExpenseDialog}>
-                    <Plus size={16} /> Add expense
+                {isAdmin && !summaryActive && (
+                  <button type="button" className="secondary-action" disabled={!selectedOwnerId} onClick={() => openExpenseDialog()}>
+                    <Plus size={16} /> {statementActive ? "Add Expense" : "Add expense"}
                   </button>
                 )}
                 {currentReport && (
@@ -2171,94 +2644,68 @@ export function DashboardApp({ user }: { user: SessionUser }) {
                     {reportForm.reportKey === "statement" && !permanentShareId() && (
                       <button className="secondary-action" type="button" onClick={openMissingReservation}>
                         <Plus size={18} />
-                        Add missing reservation
+                        Add Reservation
                       </button>
                     )}
-                    {!permanentShareId() && (
+                    {!statementActive && !summaryActive && !permanentShareId() && (
                       <button type="button" className="secondary-action" onClick={saveReport} disabled={busy === "save-report"}>
                         <Save size={18} />
                         {busy === "save-report" ? "Saving..." : "Save snapshot"}
                       </button>
                     )}
-                    <button type="button" className="secondary-action" onClick={downloadPdf} disabled={busy === "pdf" || busy === "save-report"}>
+                    <button type="button" className={`secondary-action${statementActive ? " statement-action-divider" : ""}`} onClick={downloadPdf} disabled={busy === "pdf" || busy === "save-report"}>
                       <Download size={18} />
-                      {busy === "pdf" ? "Downloading..." : "Download PDF"}
+                      {busy === "pdf" ? "Downloading..." : statementActive ? "Download Statement" : "Download PDF"}
                     </button>
                     <button type="button" className="secondary-action" onClick={printPdf} disabled={busy === "print" || busy === "save-report"}>
                       <Printer size={18} />
-                      {busy === "print" ? "Opening..." : "Print PDF"}
+                      {busy === "print" ? "Opening..." : statementActive ? "Print Statement" : "Print PDF"}
                     </button>
-                    <button className="secondary-action" type="button" onClick={printAllOwners} disabled={!batchMonth} title={batchMonth ? "Print every owner's statement and the summary" : "Choose a month first."}>
-                      <Printer size={18} />
-                      Print all
-                    </button>
-                    <button className="secondary-action" type="button" onClick={() => void openBatchEmail()} disabled={!batchMonth || busy === "batch-email"} title={batchMonth ? "Preview recipients, then lock each statement" : "Choose a month first."}>
-                      <Mail size={18} />
-                      {busy === "batch-email" && batchStep === "loading" ? "Loading owners..." : "Email all owners"}
-                    </button>
-                    <button type="button" className="secondary-action" onClick={openEmailClient} disabled={busy === "email" || busy === "save-report"}>
+                    {!summaryActive && <button type="button" className={`secondary-action${statementActive ? " statement-action-divider" : ""}`} onClick={openEmailClient} disabled={busy === "email" || busy === "save-report"}>
                       <Mail size={18} />
                       {emailButtonLabel()}
-                    </button>
+                    </button>}
                     {reportForm.reportKey === "1099" && (
                       <>
-                        <p className="helper-line batch-month-note">Amounts come from locked statements. A month with no locked statement is flagged instead of shown as zero.</p>
+                        <p className="helper-line batch-month-note">This review uses current data. The filing PDF and Excel exports use locked statements.</p>
                         <button className="secondary-action" type="button" onClick={() => void download1099("pdf")} disabled={busy.startsWith("1099")}>
                           <Download size={18} />
-                          {busy === "1099-pdf" ? "Downloading..." : "1099 PDF"}
+                          {busy === "1099-pdf" ? "Downloading..." : "Locked Statements PDF"}
                         </button>
                         <button className="secondary-action" type="button" onClick={() => void download1099("xlsx")} disabled={busy.startsWith("1099")}>
                           <Download size={18} />
-                          {busy === "1099-xlsx" ? "Downloading..." : "1099 Excel"}
+                          {busy === "1099-xlsx" ? "Downloading..." : "Locked Statements Excel"}
                         </button>
-                        {isAdmin && (
-                          <button className="secondary-action" type="button" onClick={() => void showAllOwners1099()} disabled={busy === "1099-all"}>
-                            <FileText size={18} />
-                            {busy === "1099-all" ? "Loading..." : "All owners"}
-                          </button>
-                        )}
                       </>
                     )}
-                    {reportForm.reportKey === "allOwnersTax" && isAdmin && (
-                      <button className="secondary-action" type="button" onClick={() => openTaxSettings()}>
-                        <MapPinned size={18} />
-                        Tax settings
-                      </button>
-                    )}
+
                   </div>
                 )}
               </div>
+              )}
+            {adminAnnual && (
+              <>
+                <AnnualSourceUploads key={reportForm.year} year={reportForm.year} ownerId={selectedOwnerId} account={user.id} uploadTarget={annualUploadTarget} paymentTarget={annualPaymentTarget} totalsTarget={annualTotalsTarget}
+                  owners={annualAchOwners} includeArchived={showArchivedAnnual}
+                  reviews={activeAnnualBatch?.reports}
+                  processing={Boolean(activeAnnualBatch && !activeAnnualBatch.reports)}
+                  processed={Boolean(activeAnnualBatch?.reports)}
+                  progress={activeAnnualBatch && <TaxProgressBar completed={activeAnnualBatch.completed}
+                    total={activeAnnualBatch.total} completedText="Done!"
+                    label={activeAnnualBatch.reports ? "Annual owner reports generated" : "Generating annual owner reports"} />}
+                  onPaymentSource={setAnnualPaymentSource} onProcess={() => void processAnnualOwners()} />
+              </>
+            )}
             </form>
 
             {currentReport && (
               <section className="report-stage" inert={busy === "report" || selectionChanged}>
-                {statementLock?.locked && (
-                  <div className="message statement-lock">
-                    <div className="status-pill final">
-                      <Lock size={16} aria-hidden="true" />
-                      <span>Final. Emailed to {ownerShortName(selectedOwner?.name)} on {formatDay(statementLock.lockedAt)}.</span>
-                    </div>
-                    <a href={`/share/${statementLock.shareId}`} target="_blank" rel="noreferrer">Open the permanent link</a>
-                    {isAdmin && (
-                      <>
-                        <button className="secondary-action" type="button" onClick={openModify}>
-                          <Pencil size={16} />
-                          Modify
-                        </button>
-                        <button className="secondary-action" type="button" onClick={() => { setUnlockOpen(true); setModifyOpen(false); setEmailConfirm(false); }}>
-                          <Unlock size={16} />
-                          Unlock statement
-                        </button>
-                      </>
-                    )}
-                  </div>
-                )}
                 {unlockOpen && statementMatches() && statementLock?.locked && (
                   <div className="modal-backdrop" role="dialog" aria-modal="true" aria-label="Unlock statement">
                     <form className="editor-panel statement-action-dialog" onSubmit={(event) => void unlockStatement(event)}>
                       <h2>Unlock this statement?</h2>
                       <div className="message error" role="alert">
-                        <span>This statement was already sent to the owner. The sent link stays as it is. Unlocking lets you edit and recalculate, then approve a new snapshot. The earlier totals stay in the audit.</span>
+                        <span>This statement was already sent to the owner. The sent link stays as it is. Unlocking lets you edit and recalculate, then email the updated statement to lock it again. The earlier totals stay in the audit.</span>
                       </div>
                       <div className="inline-actions">
                         <button className="secondary-action" type="button" onClick={() => setUnlockOpen(false)}>Cancel</button>
@@ -2283,92 +2730,26 @@ export function DashboardApp({ user }: { user: SessionUser }) {
                     </form>
                   </div>
                 )}
-                {statementLock && !statementLock.locked && statementLock.previouslySent && isAdmin && (
-                    <div className="message statement-lock">
-                      <div className="status-pill draft">Unlocked. Edit this month, then approve it to lock a new snapshot.</div>
-                      {statementLock.sentShareId && <a href={`/share/${statementLock.sentShareId}`} target="_blank" rel="noreferrer">Sent version</a>}
-                    </div>
-                )}
-                {modifyOpen && statementLock?.locked && (
-                  <div className="modal-backdrop" role="dialog" aria-modal="true" aria-label="Modify statement">
-                    <form className="editor-panel statement-action-dialog statement-modify" onSubmit={saveModification}>
-                      <div className="panel-heading">
-                        <Pencil size={18} />
-                        <h2>Modify this final statement</h2>
-                      </div>
-                      <p className="muted-copy">Saving does not email the owner again. The same link updates, and the change is recorded.</p>
-                      {modifyLines.length === 0 && <p className="muted-copy">No lines yet. Add a charge, or save to clear this month&apos;s fees.</p>}
-                      {modifyLines.map((line, index) => (
-                        <div className="modify-line" key={index}>
-                          <label>
-                            Description
-                            <input
-                              value={line.label}
-                              onChange={(event) =>
-                                setModifyLines((current) => current.map((item, itemIndex) => (itemIndex === index ? { ...item, label: event.target.value } : item)))
-                              }
-                            />
-                          </label>
-                          <label>
-                            Amount
-                            <span className={fieldErrors[index] ? "amount-field invalid" : "amount-field"}>
-                              <span aria-hidden="true">$</span>
-                              <input
-                                ref={(node) => { amountRefs.current[index] = node; }}
-                                value={line.amount}
-                                inputMode="decimal"
-                                aria-invalid={fieldErrors[index] ? "true" : "false"}
-                                aria-describedby={fieldErrors[index] ? `modify-amount-error-${index}` : undefined}
-                                onChange={(event) => {
-                                  setFieldErrors((current) => {
-                                    if (!current[index]) return current;
-                                    const next = { ...current };
-                                    delete next[index];
-                                    return next;
-                                  });
-                                  setModifyLines((current) => current.map((item, itemIndex) => (itemIndex === index ? { ...item, amount: event.target.value } : item)));
-                                }}
-                              />
-                            </span>
-                            {fieldErrors[index] && <span className="field-error" id={`modify-amount-error-${index}`}>{fieldErrors[index]}</span>}
-                          </label>
-                          <button
-                            className="secondary-action"
-                            type="button"
-                            onClick={() => setModifyLines((current) => current.filter((_, itemIndex) => itemIndex !== index))}
-                          >
-                            Remove
-                          </button>
-                        </div>
-                      ))}
-                      <div className="inline-actions">
-                        <button className="secondary-action" type="button" onClick={() => { setModifyOpen(false); setFieldErrors({}); }}>
-                          Cancel
-                        </button>
-                        <button className="secondary-action" type="button" onClick={() => setModifyLines((current) => [...current, { label: "", amount: "" }])}>
-                          <Plus size={16} />
-                          Add line
-                        </button>
-                        <button className="primary-action" type="submit" disabled={busy === "modify"}>
-                          {busy === "modify" ? "Saving..." : "Save and lock again"}
-                        </button>
-                      </div>
-                    </form>
-                  </div>
-                )}
                 <div className="statement-row-status" role="status">{statementRowStatus}</div>
+                {isAdmin && statementActive && !selectionChanged && selectedOwnerId && currentReport.cleaningSplit &&
+                  <EranCleaningPaymentControl ownerId={selectedOwnerId} split={currentReport.cleaningSplit}
+                    key={`${selectedOwnerId}:${reportForm.year}:${reportForm.month}`}
+                    locked={!!statementLock?.locked} onSaved={() => runReport({ preservePosition: true })} />}
                 <div className="statement-preview-frame">
-                  {statementLock && !statementLock.locked && !statementLock.previouslySent && isAdmin && (
-                    <div className="status-pill draft statement-draft-badge">Draft, not sent</div>
-                  )}
-                  <div ref={reportPreviewRef} className="report-preview" dangerouslySetInnerHTML={statementHtml} />
+                  {adminAnnual && taxIdError && <p role="alert">{taxIdError}</p>}
+                  <div ref={reportPreviewRef} className={isAdmin && (statementActive || annual1099Active) ? "report-preview admin-statement-preview" : "report-preview"}
+                    data-statement-locked={statementLock?.locked && statementMatches() ? "true" : undefined} dangerouslySetInnerHTML={statementHtml} />
                 </div>
               </section>
             )}
+            {adminAnnual && <div ref={setAnnualTotalsTarget} />}
           </section>
         )}
 
         {tab === "income" && isAdmin && <AdminIncome />}
+        {isAdmin && (tab === "messenger" || tab === "announcements" || tab === "ownerEmail") &&
+          <OwnerMessenger key={tab} view={tab === "messenger" ? "requests" : tab === "announcements" ? "announcements" : "email"}
+            owners={visibleOwners} onUnreadChange={setUnreadPortalRequests} />}
 
         {tab === "archive" && isAdmin && (
           <section className="editor-panel property-archive">
@@ -2414,6 +2795,16 @@ export function DashboardApp({ user }: { user: SessionUser }) {
                   <input value={ownerForm.name} onChange={(event) => setOwnerForm({ ...ownerForm, name: event.target.value })} required />
                 </label>
                 <label>
+                  Portal greeting name
+                  <input value={ownerForm.portalGreetingName} maxLength={80} placeholder="e.g. Chris"
+                    onChange={(event) => setOwnerForm({ ...ownerForm, portalGreetingName: event.target.value })} />
+                </label>
+                <label>
+                  Owner mailing address
+                  <textarea value={ownerForm.mailingAddress} maxLength={500} rows={3}
+                    onChange={(event) => setOwnerForm({ ...ownerForm, mailingAddress: event.target.value })} />
+                </label>
+                <label>
                   Email
                   <input value={ownerForm.email} onChange={(event) => setOwnerForm({ ...ownerForm, email: event.target.value })} type="email" />
                 </label>
@@ -2434,6 +2825,17 @@ export function DashboardApp({ user }: { user: SessionUser }) {
                   Sales fee percent
                   <input value={ownerForm.salesFeePercent} onChange={(event) => setOwnerForm({ ...ownerForm, salesFeePercent: event.target.value })} inputMode="decimal" />
                 </label>
+                {projectionProperties.length > 1 ? projectionProperties.map((property) => <label key={property}>
+                  Projected Revenue ($) · {property}
+                  <input type="number" min="0" step="0.01" value={ownerForm.propertyRevenueProjections[property] ?? ""}
+                    onChange={(event) => setOwnerForm({ ...ownerForm, propertyRevenueProjections: {
+                      ...ownerForm.propertyRevenueProjections, [property]: event.target.value
+                    } })} />
+                </label>) : <label>
+                  Projected Revenue ($)
+                  <input type="number" min="0" step="0.01" value={ownerForm.projectedRevenue}
+                    onChange={(event) => setOwnerForm({ ...ownerForm, projectedRevenue: event.target.value })} />
+                </label>}
                 <label>
                   Split owner percent
                   <input value={ownerForm.splitOwnerPercent} onChange={(event) => setOwnerForm({ ...ownerForm, splitOwnerPercent: event.target.value })} inputMode="decimal" />
@@ -2442,6 +2844,13 @@ export function DashboardApp({ user }: { user: SessionUser }) {
                   Owner stay cleaning fee
                   <input value={ownerForm.cleaningFee} onChange={(event) => setOwnerForm({ ...ownerForm, cleaningFee: event.target.value })} inputMode="decimal" />
                 </label>
+                {projectionProperties.length > 1 && projectionProperties.map((property) => <label key={property}>
+                  Owner stay cleaning fee ($) · {property}
+                  <input type="number" min="0" step="0.01" value={ownerForm.propertyOwnerStayCleaningFees[property] ?? ""}
+                    onChange={(event) => setOwnerForm({ ...ownerForm, propertyOwnerStayCleaningFees: {
+                      ...ownerForm.propertyOwnerStayCleaningFees, [property]: event.target.value
+                    } })} />
+                </label>)}
               </div>
               <label>
                 Guesty report URL
@@ -2451,19 +2860,62 @@ export function DashboardApp({ user }: { user: SessionUser }) {
                 Guesty all-properties URL
                 <input value={ownerForm.guestyAllPropertiesUrl} onChange={(event) => setOwnerForm({ ...ownerForm, guestyAllPropertiesUrl: event.target.value })} />
               </label>
+              <fieldset className="form-grid">
+                <legend>Owner W-9 information</legend>
+                <label>Legal name
+                  <input maxLength={160} value={ownerForm.w9LegalName} onChange={(event) => setOwnerForm({ ...ownerForm, w9LegalName: event.target.value })} />
+                </label>
+                <label>DBA or company name
+                  <input maxLength={160} value={ownerForm.w9BusinessName} onChange={(event) => setOwnerForm({ ...ownerForm, w9BusinessName: event.target.value })} />
+                </label>
+                <label>Tax ID type
+                  <select value={ownerForm.w9TinType} onChange={(event) => setOwnerForm({ ...ownerForm, w9TinType: event.target.value })}>
+                    <option value="">Choose type</option><option value="EIN">EIN</option><option value="SSN">SSN</option>
+                  </select>
+                </label>
+                <label>New EIN or SSN
+                  <input type="password" autoComplete="off" inputMode="numeric" maxLength={11}
+                    value={ownerForm.w9Tin} onChange={(event) => setOwnerForm({ ...ownerForm, w9Tin: event.target.value })} />
+                  {selectedOwner?.w9TinLast4 && !creatingOwner && <small>{selectedOwner.w9TinType} ending in {selectedOwner.w9TinLast4} saved. Leave blank to keep it.</small>}
+                </label>
+                {!creatingOwner && <div className="inline-actions">
+                  <button type="button" className="secondary-action" disabled={!!busy} onClick={() => void saveOwnerW9()}>
+                    {busy === "owner-w9" ? "Saving W-9…" : "Save W-9"}
+                  </button>
+                  {selectedOwner?.w9TinLast4 && <button type="button" className="secondary-action"
+                    onClick={() => {
+                      if (taxIdDisplay?.ownerId === ownerEditingId) setTaxIdDisplay(null);
+                      else void readTaxId(ownerEditingId).then(setTaxIdDisplay).catch(() => setTaxIdError("The owner tax ID could not be loaded."));
+                    }}>{taxIdDisplay?.ownerId === ownerEditingId ? "Hide tax ID" : "Show saved tax ID"}</button>}
+                  {taxIdDisplay?.ownerId === ownerEditingId && <span>{taxIdDisplay.type} {taxIdDisplay.value}</span>}
+                </div>}
+                {ownerSaveStatus?.id === ownerEditingId && ownerSaveStatus.text.includes("W-9") && <p role={ownerSaveStatus.error ? "alert" : "status"}>{ownerSaveStatus.text}</p>}
+                {taxIdError && <p role="alert">{taxIdError}</p>}
+              </fieldset>
               <label>
                 Properties
                 <textarea value={ownerForm.properties} onChange={(event) => setOwnerForm({ ...ownerForm, properties: event.target.value })} />
               </label>
-              <label>
-                Portal password
-                <input
-                  value={ownerForm.portalPassword}
-                  onChange={(event) => setOwnerForm({ ...ownerForm, portalPassword: event.target.value })}
-                  type="password"
-                  placeholder={ownerEditingId ? "Leave blank to keep current" : "Optional owner login"}
-                />
-              </label>
+              {ownerEditingId && <OwnerPasswordCopy key={ownerEditingId} ownerId={ownerEditingId} />}
+              <div className="owner-password-reset">
+                <label>
+                  New portal password
+                  <input
+                    value={ownerForm.portalPassword}
+                    onChange={(event) => {
+                      setOwnerForm({ ...ownerForm, portalPassword: event.target.value });
+                    }}
+                    type={showNewPortalPassword && ownerForm.portalPassword ? "text" : "password"}
+                    autoComplete="new-password" minLength={10}
+                    placeholder={ownerEditingId ? "Leave blank to keep current" : "Optional owner login"}
+                  />
+                </label>
+                <button type="button" className="secondary-action small"
+                  disabled={!ownerForm.portalPassword} aria-pressed={showNewPortalPassword && !!ownerForm.portalPassword}
+                  onClick={() => setShowNewPortalPassword((visible) => !visible)}>
+                  {showNewPortalPassword && ownerForm.portalPassword ? "Hide new password" : "Show new password"}
+                </button>
+              </div>
               <div className="fee-editor">
                 <div className="panel-heading small">
                   <CircleDollarSign size={18} />
@@ -2540,15 +2992,38 @@ export function DashboardApp({ user }: { user: SessionUser }) {
                   {parseFormArray<{ startDate?: string; endDate?: string; label?: string; amount?: number | string; schedule?: "monthly" | "annual" }>(ownerForm.dateRangeRecurringCharges).map((charge, index) => (
                     <div className="charge-row" key={`range-${index}`}>
                       <details>
-                        <summary>{charge.startDate && charge.endDate ? `${charge.startDate} to ${charge.endDate}` : "Choose dates"}</summary>
+                        <summary>{charge.startDate && charge.endDate
+                          ? charge.schedule === "annual"
+                            ? `${charge.startDate.slice(5).replace("-", "/")} to ${charge.endDate.slice(5).replace("-", "/")}`
+                            : `${charge.startDate} to ${charge.endDate}`
+                          : "Choose dates"}</summary>
                         <fieldset>
                           <legend>Charge date range</legend>
-                          <label>Start date
-                            <input type="date" required value={charge.startDate || ""} onChange={(event) => updateArrayField("dateRangeRecurringCharges", index, "startDate", event.target.value)} />
-                          </label>
-                          <label>End date
-                            <input type="date" required min={charge.startDate || undefined} value={charge.endDate || ""} onChange={(event) => updateArrayField("dateRangeRecurringCharges", index, "endDate", event.target.value)} />
-                          </label>
+                          {charge.schedule === "annual" ? (
+                            <>
+                              <label>Season starts
+                                <input required inputMode="numeric" placeholder="MM/DD" pattern="(0[1-9]|1[0-2])/(0[1-9]|[12][0-9]|3[01])"
+                                  value={charge.startDate?.slice(5).replace("-", "/") || ""}
+                                  onChange={(event) => updateArrayField("dateRangeRecurringCharges", index, "startDate",
+                                    `${charge.startDate?.slice(0, 4) || "2000"}-${event.target.value.replace("/", "-")}`)} />
+                              </label>
+                              <label>Season ends
+                                <input required inputMode="numeric" placeholder="MM/DD" pattern="(0[1-9]|1[0-2])/(0[1-9]|[12][0-9]|3[01])"
+                                  value={charge.endDate?.slice(5).replace("-", "/") || ""}
+                                  onChange={(event) => updateArrayField("dateRangeRecurringCharges", index, "endDate",
+                                    `${charge.endDate?.slice(0, 4) || "2000"}-${event.target.value.replace("/", "-")}`)} />
+                              </label>
+                            </>
+                          ) : (
+                            <>
+                              <label>Start date
+                                <input type="date" required value={charge.startDate || ""} onChange={(event) => updateArrayField("dateRangeRecurringCharges", index, "startDate", event.target.value)} />
+                              </label>
+                              <label>End date
+                                <input type="date" required min={charge.startDate || undefined} value={charge.endDate || ""} onChange={(event) => updateArrayField("dateRangeRecurringCharges", index, "endDate", event.target.value)} />
+                              </label>
+                            </>
+                          )}
                           <label>Frequency
                             <select value={charge.schedule || ""} onChange={(event) => updateArrayField("dateRangeRecurringCharges", index, "schedule", event.target.value)}>
                               <option value="">Once per statement in range</option>
@@ -2612,10 +3087,58 @@ export function DashboardApp({ user }: { user: SessionUser }) {
                 )}
               </div>
             </form>
+            {!creatingOwner && selectedOwner?.type === "payout" && (
+              <details className="editor-panel" onToggle={(event) => {
+                if (event.currentTarget.open && taxProperties.length === 1 && propertyEditingId !== taxProperties[0]._id) {
+                  loadPropertySettings(taxProperties[0].name);
+                }
+              }}>
+                <summary>Tax Settings</summary>
+              <form className="editor-panel compact" onSubmit={saveProperty}>
+                {taxProperties.length > 1 ? (
+                  <label>
+                    Property
+                    <select value={taxProperties.find((property) => property._id === propertyEditingId)?.name || ""} onChange={(event) => loadPropertySettings(event.target.value)}>
+                      <option value="" disabled>Choose an assigned property</option>
+                      {taxProperties.map((property) => <option key={property._id} value={property.name}>{property.name}</option>)}
+                    </select>
+                  </label>
+                ) : taxProperties.length === 1 ? <h2>{taxProperties[0].name}</h2> : <p>No properties are assigned to this owner.</p>}
+                {taxProperties.some((property) => property._id === propertyEditingId) && <>
+                {propertyForm.reportAddress && <p>{propertyForm.reportAddress}</p>}
+                <div className="flag-row">
+                  {Object.entries({ SC: "South Carolina", MB: "Myrtle Beach", NMB: "North Myrtle Beach", SSB: "Surfside Beach", HC: "Horry County", GTC: "Georgetown County" }).map(([flag, label]) => (
+                    <label key={flag}>
+                      <input
+                        type="checkbox"
+                        checked={flag === "SC" || propertyForm.taxFlags.has(flag)}
+                        disabled={flag === "SC"}
+                        onChange={(event) => {
+                          const next = new Set(propertyForm.taxFlags);
+                          if (event.target.checked) next.add(flag);
+                          else next.delete(flag);
+                          setPropertyForm({ ...propertyForm, taxFlags: next });
+                        }}
+                      />
+                      {label}
+                    </label>
+                  ))}
+                </div>
+                <button className="secondary-action" disabled={busy === "property"}>
+                  <Save size={17} /> Update tax settings
+                </button>
+                </>}
+              </form>
+              </details>
+            )}
           </section>
         )}
 
-        {tab === "expenses" && (
+        {tab === "expenses" && isAdmin && !selectedOwnerId && (
+          <p className="empty-state">Choose an owner to view expenses.</p>
+        )}
+
+        {tab === "expenses" && (!isAdmin || selectedOwnerId) && (
           <section className="split-view">
             {isAdmin && (
               renderExpenseForm()
@@ -2671,6 +3194,56 @@ export function DashboardApp({ user }: { user: SessionUser }) {
           </section>
         )}
 
+        {tab === "statementArchive" && isAdmin && (
+          <section className="editor-panel statement-archive">
+            <div className="statement-archive-controls">
+              <label className="statement-archive-owner">
+                Owner
+                <select value={archiveOwnerId} onChange={(event) => {
+                  setStatementArchive(null);
+                  setArchiveOwnerId(event.target.value);
+                }}>
+                  <option value="">Choose Owner</option>
+                  {[...visibleOwners, ...archivedOwners].map((owner) => (
+                    <option key={owner._id} value={owner._id}>{owner.name}</option>
+                  ))}
+                </select>
+              </label>
+              <button type="button" className="secondary-action" onClick={() => setTab("saved")}>
+                <FileArchive size={16} /> Saved reports
+              </button>
+            </div>
+            <div className="saved-grid" aria-live="polite">
+              {!archiveOwnerId && <p className="empty-state">Choose an owner to view their statement history.</p>}
+              {archiveOwnerId && statementArchive?.ownerId !== archiveOwnerId && <p>Loading statements…</p>}
+              {archiveOwnerId && statementArchive?.ownerId === archiveOwnerId && (
+                <>
+                  {statementArchive.error && <p role="alert">{statementArchive.error}</p>}
+                  {statementArchive.entries?.length === 0 && <p>No locked statement history for this owner.</p>}
+                  {statementArchive.entries?.map((entry) => (
+                    <article className="saved-card" key={`${entry.year}-${entry.month}`}>
+                      <div className="statement-archive-card-header">
+                        <h3>{entry.periodLabel || new Date(entry.year, entry.month - 1).toLocaleDateString("en-US", { month: "long", year: "numeric" })}</h3>
+                        <span className={`status-pill ${entry.locked ? "final" : "draft"}`}>
+                          {entry.locked ? <Lock size={14} /> : <Unlock size={14} />}
+                          {entry.locked ? "Locked" : "Last locked copy"}
+                        </span>
+                      </div>
+                      {entry.shareAvailable ? (
+                        <div className="card-actions">
+                          <a className="secondary-action" href={`/share/${entry.shareId}`} target="_blank" rel="noreferrer"><Eye size={16} /> Open share link</a>
+                          <a className="secondary-action" href={`/api/reports/pdf/${entry.shareId}`} download><Download size={16} /> Download PDF</a>
+                          <a className="secondary-action" href={`/print/${entry.shareId}?print=1`} target="_blank" rel="noreferrer"><Printer size={16} /> Print statement</a>
+                        </div>
+                      ) : <p>The saved share link could not be found.</p>}
+                    </article>
+                  ))}
+                </>
+              )}
+            </div>
+          </section>
+        )}
+
         {tab === "saved" && (
           <section className="view-band">
             <div className="saved-grid">
@@ -2707,13 +3280,16 @@ export function DashboardApp({ user }: { user: SessionUser }) {
           <section className="editor-panel compact">{expenseTypeEditor}</section>
         )}
 
-        {(tab === "settings" || tab === "taxSettings" || tab === "vendorSettings") && isAdmin && (
+        {(tab === "settings" || tab === "vendorSettings") && isAdmin && (
           <section className="split-view single-view">
             {tab === "settings" && <form className="editor-panel compact" onSubmit={saveSettings}>
               <div className="panel-heading">
                 <Settings size={20} />
                 <h2>App Settings</h2>
               </div>
+              <button type="button" className="secondary-action" onClick={() => setDelivery({ year: batchYear, month: batchMonth || new Date().getMonth() + 1 })}>
+                Statement email settings
+              </button>
               <label>
                 Guesty cache TTL minutes
                 <input
@@ -2740,137 +3316,7 @@ export function DashboardApp({ user }: { user: SessionUser }) {
             </form>}
 
             <div className="settings-stack">
-              {tab === "taxSettings" && <>
-              <JurisdictionSettings />
-              <form className="editor-panel compact" onSubmit={saveProperty} ref={propertySettingsRef}>
-                <div className="panel-heading">
-                  <Building2 size={20} />
-                  <h2>{propertyEditingId ? "Edit Property" : "Properties"}</h2>
-                </div>
-                <label>
-                  Owner
-                  <select value={taxOwnerId} onChange={(event) => {
-                    setTaxOwnerId(event.target.value);
-                    setPropertyEditingId("");
-                    setPropertyForm(emptyPropertyForm);
-                  }}>
-                    <option value="">All owners</option>
-                    {visibleOwners.map((owner) => <option key={owner._id} value={owner._id}>{owner.name}</option>)}
-                  </select>
-                </label>
-                <label>
-                  Select property
-                  <select
-                    value={propertyForm.name}
-                    onChange={(event) => {
-                      const propertyName = event.target.value;
-                      if (!propertyName) {
-                        setPropertyEditingId("");
-                        setPropertyForm({ ...emptyPropertyForm, taxFlags: new Set() });
-                        return;
-                      }
-                      loadPropertySettings(propertyName);
-                    }}
-                  >
-                    <option value="">New property</option>
-                    {taxProperties.map((property) => (
-                      <option key={property._id} value={property.name}>
-                        {property.name}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <label>
-                  Property name
-                  <input value={propertyForm.name} onChange={(event) => setPropertyForm({ ...propertyForm, name: event.target.value })} required />
-                </label>
-                <label>
-                  Report address
-                  <input value={propertyForm.reportAddress} onChange={(event) => setPropertyForm({ ...propertyForm, reportAddress: event.target.value })} placeholder="100 Sample Street, Sample City, SC 29500" />
-                </label>
-                <label>
-                  Street
-                  <input value={propertyForm.street} onChange={(event) => setPropertyForm({ ...propertyForm, street: event.target.value })} />
-                </label>
-                <label>
-                  City
-                  <input value={propertyForm.city} onChange={(event) => setPropertyForm({ ...propertyForm, city: event.target.value })} />
-                </label>
-                <label>
-                  State
-                  <input value={propertyForm.state} onChange={(event) => setPropertyForm({ ...propertyForm, state: event.target.value })} />
-                </label>
-                <label>
-                  ZIP
-                  <input value={propertyForm.postalCode} onChange={(event) => setPropertyForm({ ...propertyForm, postalCode: event.target.value })} />
-                </label>
-                <label>
-                  Managed from
-                  <input type="date" value={propertyForm.managedFrom} onChange={(event) => setPropertyForm({ ...propertyForm, managedFrom: event.target.value })} />
-                </label>
-                <label>
-                  Managed through
-                  <input type="date" value={propertyForm.managedTo} onChange={(event) => setPropertyForm({ ...propertyForm, managedTo: event.target.value })} />
-                </label>
-                <details><summary>Filing account override</summary>
-                <JurisdictionSelect value={propertyForm.jurisdictionId} onChange={(jurisdictionId) => setPropertyForm({ ...propertyForm, jurisdictionId })} />
-                <label>
-                  Municipality
-                  <input
-                    value={propertyForm.municipality}
-                    onChange={(event) => setPropertyForm({ ...propertyForm, municipality: event.target.value })}
-                    placeholder="Myrtle Beach, Horry County, North Myrtle Beach"
-                  />
-                </label>
-                </details>
-                <div className="flag-row">
-                  {Object.entries({ SC: "South Carolina", MB: "Myrtle Beach", NMB: "North Myrtle Beach", SSB: "Surfside Beach", HC: "Horry County", GTC: "Georgetown County" }).map(([flag, label]) => (
-                    <label key={flag}>
-                      <input
-                        type="checkbox"
-                        checked={propertyForm.taxFlags.has(flag)}
-                        onChange={(event) => {
-                          const next = new Set(propertyForm.taxFlags);
-                          if (event.target.checked) next.add(flag);
-                          else next.delete(flag);
-                          setPropertyForm({ ...propertyForm, taxFlags: next });
-                        }}
-                      />
-                      {label}
-                    </label>
-                  ))}
-                </div>
-                <label className="check-line">
-                  <input
-                    type="checkbox"
-                    checked={propertyForm.excludeFromTaxReport}
-                    onChange={(event) => setPropertyForm({ ...propertyForm, excludeFromTaxReport: event.target.checked })}
-                  />
-                  Exclude from tax report
-                </label>
-                <button className="secondary-action">
-                  <Save size={17} />
-                  {propertyEditingId ? "Update tax settings" : "Save tax settings"}
-                </button>
-                {propertyEditingId && (
-                  <div className="card-actions">
-                    <button className="secondary-action" type="button" onClick={() => { setPropertyEditingId(""); setPropertyForm(emptyPropertyForm); }}>
-                      Clear
-                    </button>
-                    <button className="icon-button danger" type="button" onClick={() => deleteProperty(propertyEditingId)} title="Delete property">
-                      <Trash2 size={17} />
-                    </button>
-                  </div>
-                )}
-                <div className="chip-list">
-                  {taxProperties.map((property) => (
-                    <button className="chip-button" type="button" key={property._id} onClick={() => loadPropertySettings(property.name)}>
-                      {property.name}
-                    </button>
-                  ))}
-                </div>
-              </form>
-              </>}
+
 
               {tab === "vendorSettings" && <form className="editor-panel compact" onSubmit={saveVendor}>
                 <div className="panel-heading">
@@ -2984,83 +3430,7 @@ export function DashboardApp({ user }: { user: SessionUser }) {
         </div>
       )}
 
-      {batchOpen && (
-        <div className="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="batch-email-title">
-          <form
-            className="email-modal batch-email-dialog"
-            onSubmit={(event) => {
-              event.preventDefault();
-              if (batchStep === "preview") setBatchStep("confirm");
-              if (batchStep === "confirm") void confirmBatchEmail();
-            }}
-          >
-            <button className="modal-close" type="button" onClick={() => setBatchOpen(false)} aria-label="Close email all">
-              <X size={22} />
-            </button>
-            <div>
-              <span>All owners</span>
-              <h2 id="batch-email-title">
-                {batchStep === "loading" && "Loading owners"}
-                {batchStep === "error" && "Owners could not be loaded"}
-                {batchStep === "preview" && (batchRecipients.length ? batchConfirmCopy(batchMonthLabel, batchRecipients).title : "No owners to email")}
-                {batchStep === "confirm" && batchConfirmCopy(batchMonthLabel, batchRecipients).confirmTitle}
-                {batchStep === "result" && batchResultTitle(batchMonthLabel, batchResult.filter((item) => !item.error).length, skippedRecipients.length)}
-              </h2>
-            </div>
-            {batchStep === "loading" && <p>Loading owners...</p>}
-            {batchStep === "error" && <p className="field-error">{batchError}</p>}
-            {batchStep === "preview" && <p>{batchRecipients.length ? batchConfirmCopy(batchMonthLabel, batchRecipients).detail : "There are no owners to include."}</p>}
-            {batchStep === "confirm" && <p>{batchConfirmCopy(batchMonthLabel, batchRecipients).confirmDetail}</p>}
-            {batchStep === "result" && <p>Nothing has been sent. Open a Gmail draft, then press Send in Gmail.</p>}
-            {batchStep !== "loading" && batchStep !== "error" && (
-              <>
-                <ul className="batch-recipient-list">
-                  {includedRecipients.map((recipient) => {
-                    const result = batchResult.find((item) => item.email === recipient.email && item.name === recipient.name);
-                    return (
-                      <li key={recipient.ownerId}>
-                        <strong>{recipient.name}</strong>
-                        <span className="batch-email-address">{recipient.email}</span>
-                        {result?.error && <span className="field-error">{result.error}</span>}
-                        {result?.gmailUrl && <a href={result.gmailUrl} target="_blank" rel="noreferrer">Open Gmail draft</a>}
-                      </li>
-                    );
-                  })}
-                </ul>
-                {skippedRecipients.length > 0 && (
-                  <div className="batch-skipped-group">
-                    <h3>Skipped, no email address ({skippedRecipients.length})</h3>
-                    <ul className="batch-recipient-list">
-                      {skippedRecipients.map((recipient) => (
-                        <li key={recipient.ownerId}>
-                          <strong>{recipient.name}</strong>
-                          <span className="batch-skip-reason">{recipient.reason || "No email address"}</span>
-                        </li>
-                      ))}
-                    </ul>
-                  </div>
-                )}
-              </>
-            )}
-            <div className="inline-actions">
-              <button className="secondary-action" type="button" onClick={() => setBatchOpen(false)}>{batchStep === "result" ? "Close" : "Cancel"}</button>
-              {batchStep === "error" && (
-                <button className="primary-action" type="button" onClick={() => void openBatchEmail()}>Try again</button>
-              )}
-              {batchStep === "preview" && (
-                <button className="primary-action" type="submit" disabled={!batchRecipients.some((recipient) => recipient.included)}>
-                  {`Email ${includedRecipients.length} ${includedRecipients.length === 1 ? "owner" : "owners"}`}
-                </button>
-              )}
-              {batchStep === "confirm" && (
-                <button className="primary-action" type="submit" disabled={busy === "batch-email"}>
-                  {busy === "batch-email" ? "Locking..." : batchConfirmCopy(batchMonthLabel, batchRecipients).confirmButton}
-                </button>
-              )}
-            </div>
-          </form>
-        </div>
-      )}
+      {delivery && <StatementDelivery {...delivery} onClose={() => setDelivery(null)} />}
 
       {emailDraft && (
         <div className="modal-backdrop" role="dialog" aria-modal="true">
@@ -3070,11 +3440,24 @@ export function DashboardApp({ user }: { user: SessionUser }) {
             </button>
             <div>
               <span>Email owner</span>
-              <h2>Send statement</h2>
+              <h2>{emailDraft.reportLink ? "Send statement" : "Prepare annual report email"}</h2>
             </div>
+            {!emailDraft.reportLink && !selectedOwnerId && (
+              <label>
+                Owner
+                <select value={emailDraft.annualOwnerId || ""} onChange={(event) => {
+                  const owner = annualRecipients.find((item) => item._id === event.target.value);
+                  setEmailDraft({ ...emailDraft, annualOwnerId: owner?._id, to: owner?.email || "" });
+                }}>
+                  <option value="" disabled>Choose a recipient</option>
+                  {reportOwners.map((owner) => <option key={owner._id} value={owner._id}>{annualOwnerPickerLabel(owner)}</option>)}
+                </select>
+              </label>
+            )}
+            {!emailDraft.reportLink && <p>Attach only this recipient’s PDF in Gmail. Open a separate draft for each owner.</p>}
             <label>
               Email to
-              <input value={emailDraft.to} onChange={(event) => setEmailDraft({ ...emailDraft, to: event.target.value })} type="email" />
+              <input value={emailDraft.to} onChange={(event) => setEmailDraft({ ...emailDraft, to: event.target.value })} type="email" required={!emailDraft.reportLink} />
             </label>
             <label>
               Subject
@@ -3084,11 +3467,14 @@ export function DashboardApp({ user }: { user: SessionUser }) {
               Message
               <textarea value={emailDraft.message} onChange={(event) => setEmailDraft({ ...emailDraft, message: event.target.value })} />
             </label>
-            <label>
+            {Boolean(emailDraft.reportLink) && <label>
               Report link
               <input value={emailDraft.reportLink} onChange={(event) => setEmailDraft({ ...emailDraft, reportLink: event.target.value })} />
-            </label>
+            </label>}
             <div className="button-row">
+              {annualEmailOwner && <button type="button" className="secondary-action" disabled={!!busy} onClick={() => void export1099Review(annualEmailOwner._id, false, false)}>
+                Download recipient PDF
+              </button>}
               <button type="button" className="secondary-action" onClick={() => setEmailDraft(null)}>
                 Close
               </button>

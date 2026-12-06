@@ -1,22 +1,67 @@
 import { NextRequest } from "next/server";
 import { z } from "zod";
 import { assertOwnerAccess, assertUser, isPrimaryAdmin } from "@/lib/auth";
+import { availableAnnualYear, saveAnnualDocument } from "@/lib/annual-documents";
 import { connectDb } from "@/lib/db";
-import { Expense, Owner, Property } from "@/lib/models";
+import { Expense, Owner, Property, SavedReport } from "@/lib/models";
 import { getGuestyReservations } from "@/lib/guesty";
 import { asPlain, fail, ok } from "@/lib/http";
 import { listFinalMonths, reportFromFinal, statementAvailability, statementHistory } from "@/lib/locked-statement-store";
 import { normalizeBasis } from "@/lib/reporting/ten-ninety-nine";
 import { getSettings } from "@/lib/settings";
 import { reservationQueryForPeriod } from "@/lib/reporting/reservation-query";
-import { buildAllOwnersTaxReport, buildOwnerReport, buildSummaryReport, periodFromRequest } from "@/lib/reporting/reports";
+import { buildAllOwnersTaxReport, buildOwnerReport, buildSummaryReport, periodFromRequest, recurringExpenses } from "@/lib/reporting/reports";
+import { renderPdf } from "@/lib/reporting/render-pdf";
+import { eligibleForAnnual1099 } from "@/lib/reporting/annual-source-import";
+import { readOwnerTin } from "@/lib/owner-w9";
 import type { ExpenseLike, NormalizedReservation, OwnerLike, PropertyLike } from "@/lib/types";
 
 export const runtime = "nodejs";
 
+async function historicalLandscaping(owner: OwnerLike, ownerId: string, year: number) {
+  const snapshots = await SavedReport.find({ ownerId, reportKey: "statement", periodLabel: new RegExp(`\\b${year}$`) })
+    .select("periodLabel htmlSnapshot").sort({ createdAt: -1, _id: -1 }).lean() as { periodLabel: string; htmlSnapshot: string }[];
+  const fields: Record<string, number> = {};
+  const seen = new Set<number>();
+  for (const snapshot of snapshots) {
+    const month = new Date(`${snapshot.periodLabel.split(" ")[0]} 1, ${year}`).getMonth() + 1;
+    if (!Number.isInteger(month) || seen.has(month)) continue;
+    seen.add(month);
+    const archived = Array.from(snapshot.htmlSnapshot.matchAll(/<tr\b[^>]*>([\s\S]*?)<\/tr>/gi), (row) =>
+      Array.from(row[1].matchAll(/<td\b[^>]*>([^<]*)<\/td>/gi), (cell) => cell[1].trim()))
+      .filter((cells) => cells.some((cell) => /^landscaping$/i.test(cell)) && cells.some((cell) => /^Recurring$/i.test(cell)))
+      .flatMap((cells) => cells.filter((cell) => /^\$[\d,]+\.\d{2}$/.test(cell)));
+    if (archived.length !== 1) continue;
+    const period = periodFromRequest({ reportKey: "statement", year, month });
+    const current = recurringExpenses(owner, period.startDate, period.endDate, true)
+      .filter((charge) => /^landscaping$/i.test(charge.type.trim())).reduce((sum, charge) => sum + charge.amount, 0);
+    const recorded = Number(archived[0].replace(/[^\d.]/g, ""));
+    if (recorded > current) fields[`historicalLandscapingMonth${month}`] = recorded - current;
+  }
+  return fields;
+}
+
+async function annualReviewResponse(req: NextRequest, report: ReturnType<typeof buildOwnerReport>) {
+  if (req.nextUrl.searchParams.get("format") !== "pdf") return ok({ report });
+  return new Response(new Uint8Array(await renderPdf(report.html, report.title)), {
+    headers: { "Content-Type": "application/pdf", "Cache-Control": "no-store" }
+  });
+}
+
 const schema = z.object({
   reportKey: z.enum(["statement", "splitCleaning", "income", "gri", "1099", "summary", "allOwnersTax"]),
   ownerId: z.string().optional(),
+  summaryView: z.literal("ach").optional(),
+  current1099: z.literal(true).optional(),
+  publishAnnual: z.literal(true).optional(),
+  includeArchived: z.boolean().optional(),
+  achWaivers: z.record(z.string(), z.number().int().positive()).optional(),
+  achEntries: z.record(z.string(), z.array(z.object({
+    date: z.string().max(32),
+    kind: z.enum(["payout", "draft"]),
+    amount: z.number().int().nonnegative(),
+    pending: z.boolean()
+  })).max(10000)).optional(),
   property: z.string().optional(),
   month: z.coerce.number().min(1).max(12).optional(),
   year: z.coerce.number().optional(),
@@ -48,6 +93,12 @@ export async function POST(req: NextRequest) {
     const user = assertUser(req);
     await connectDb();
     const body = schema.parse(await req.json());
+    if (body.publishAnnual) {
+      if (!isPrimaryAdmin(user)) throw Object.assign(new Error("Admin access required."), { status: 403 });
+      if (!body.current1099 || body.reportKey !== "1099" || !body.ownerId || !availableAnnualYear(body.year ?? 0)) {
+        throw Object.assign(new Error("Select one owner and an eligible reporting year."), { status: 400 });
+      }
+    }
     if (body.reportKey === "gri" && !body.property) {
       throw Object.assign(new Error("Property is required for GRI reports."), { status: 400 });
     }
@@ -56,12 +107,48 @@ export async function POST(req: NextRequest) {
       throw Object.assign(new Error("From Date must be on or before To Date."), { status: 400 });
     }
     const settings = await getSettings();
+    const includeAnnualTaxId = !body.publishAnnual && body.reportKey === "1099" && body.current1099 && isPrimaryAdmin(user)
+      && req.nextUrl.searchParams.get("format") === "pdf" && req.nextUrl.searchParams.get("taxId") === "full";
+
+    if (body.reportKey === "1099" && body.current1099 && !body.ownerId && isPrimaryAdmin(user)) {
+      const year = body.year || new Date().getUTCFullYear();
+      const ownersQuery = Owner.find(body.includeArchived ? {} : { archived: { $ne: true } }).sort({ name: 1 });
+      if (includeAnnualTaxId) ownersQuery.select("+w9TinType +w9TinEncrypted");
+      const owners = (asPlain(await ownersQuery.lean()) as (OwnerLike & Parameters<typeof readOwnerTin>[0] & object)[])
+        .filter((owner) => eligibleForAnnual1099(owner.name));
+      const expenses = asPlain(await Expense.find({ year, ownerId: { $in: owners.map((owner) => String(owner._id || owner.id)) } }).lean()) as ExpenseLike[];
+      const properties = asPlain(await Property.find().lean()) as PropertyLike[];
+      const sections: string[] = [];
+      for (const owner of owners) {
+        const ownerId = String(owner._id || owner.id);
+        try {
+          const [rows, lockedMonths] = await Promise.all([
+            loadOwnerRows(owner, period),
+            listFinalMonths(ownerId, year)
+          ]);
+          const report = buildOwnerReport(owner, rows, expenses.filter((expense) => String(expense.ownerId) === ownerId),
+            settings, { reportKey: "1099", year, current1099: true, lockedMonths,
+              annualRecipientCopy: req.nextUrl.searchParams.get("format") === "pdf",
+              annualAchEntries: req.nextUrl.searchParams.get("format") === "pdf" ? body.achEntries?.[ownerId] ?? [] : undefined,
+              annualAchWaiver: body.achWaivers?.[ownerId],
+              annualOwnerTaxId: includeAnnualTaxId ? readOwnerTin(owner) : null }, properties);
+          sections.push(`<section class="view-band">${report.html}</section>`);
+        } catch {
+          const name = owner.name.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
+          sections.push(`<section class="view-band"><h2>${name}</h2><p>Annual data could not be loaded.</p></section>`);
+        }
+      }
+      return annualReviewResponse(req, { title: `${year} Annual Owner Summaries`, periodLabel: String(year), html: sections.join(""), summary: {} });
+    }
 
     if (body.reportKey === "summary" || body.reportKey === "allOwnersTax") {
       if (!isPrimaryAdmin(user)) {
         throw Object.assign(new Error("Admin access required."), { status: 403 });
       }
-      const ownerFilter = body.ownerId ? { _id: body.ownerId } : {};
+      const ownerFilter = {
+        ...(body.ownerId ? { _id: body.ownerId } : {}),
+        ...(body.summaryView === "ach" ? { archived: { $ne: true } } : {})
+      };
       const owners = (asPlain(await Owner.find(ownerFilter).sort({ name: 1 }).lean()) as OwnerLike[]).filter((owner) => !isAggregateOwner(owner));
       const ids = owners.map((owner) => String(owner._id || owner.id));
       const allExpenses = asPlain(await Expense.find({ ownerId: { $in: ids } }).lean()) as ExpenseLike[];
@@ -77,8 +164,19 @@ export async function POST(req: NextRequest) {
         })
       );
 
+      const statementAmounts = new Map<string, number>();
+      const statementSnapshots = new Map<string, string>();
+      if (body.summaryView === "ach" && body.year && body.month) {
+        await Promise.all(ids.map(async (id) => {
+          const month = (await listFinalMonths(id, body.year!)).find((entry) => entry.month === body.month);
+          if (month?.totals) {
+            statementAmounts.set(id, month.totals.ownerPayout);
+            statementSnapshots.set(id, month.htmlSnapshot || "");
+          }
+        }));
+      }
       const report = body.reportKey === "summary"
-        ? buildSummaryReport(owners, reservationsByOwner, expensesByOwner, settings, body, properties)
+        ? buildSummaryReport(owners, reservationsByOwner, expensesByOwner, settings, { ...body, statementAmounts, statementSnapshots }, properties)
         : buildAllOwnersTaxReport(owners, reservationsByOwner, expensesByOwner, settings, body, properties);
 
       return ok({ report });
@@ -90,6 +188,9 @@ export async function POST(req: NextRequest) {
 
     const owner = asPlain(await Owner.findById(ownerId).lean()) as OwnerLike | null;
     if (!owner) throw Object.assign(new Error("Owner not found."), { status: 404 });
+    if (body.reportKey === "1099" && body.current1099 && isPrimaryAdmin(user) && !eligibleForAnnual1099(owner.name)) {
+      throw Object.assign(new Error("This owner is excluded from 1099 reporting."), { status: 400 });
+    }
 
     if (body.reportKey === "statement" && body.month && body.year) {
       const availability = await statementAvailability(ownerId, body.year, body.month);
@@ -109,7 +210,8 @@ export async function POST(req: NextRequest) {
         const rows = await loadOwnerRows(owner, { startDate: period.startDate, endDate: period.endDate, property: body.property });
         const expenses = asPlain(await Expense.find({ ownerId }).lean()) as ExpenseLike[];
         const properties = asPlain(await Property.find().lean()) as PropertyLike[];
-        const report = buildOwnerReport(owner, rows, expenses, settings, { ...body, readOnly: false }, properties);
+        const lockedMonths = await listFinalMonths(ownerId, body.year);
+        const report = buildOwnerReport(owner, rows, expenses, settings, { ...body, readOnly: false, lockedMonths }, properties);
         const history = await statementHistory(ownerId, body.year, body.month);
         return ok({
           report,
@@ -127,10 +229,24 @@ export async function POST(req: NextRequest) {
     const rows = await loadOwnerRows(owner, { startDate: period.startDate, endDate: period.endDate, property: body.property });
     const expenses = asPlain(await Expense.find({ ownerId }).lean()) as ExpenseLike[];
     const properties = asPlain(await Property.find().lean()) as PropertyLike[];
-    const lockedMonths = body.reportKey === "1099"
+    const current1099 = body.current1099 && isPrimaryAdmin(user);
+    const lockedMonths = body.reportKey === "1099" || body.reportKey === "statement"
       ? await listFinalMonths(ownerId, body.year || new Date().getUTCFullYear())
       : undefined;
-    const report = buildOwnerReport(owner, rows, expenses, settings, { ...body, lockedMonths, tenNinetyNineBasis: normalizeBasis(settings.tenNinetyNineBasis) }, properties);
+    const report = buildOwnerReport(owner, rows, expenses, settings, { ...body, current1099, lockedMonths,
+      annualRecipientCopy: body.publishAnnual || req.nextUrl.searchParams.get("format") === "pdf",
+      annualAchEntries: current1099 && (body.publishAnnual || req.nextUrl.searchParams.get("format") === "pdf") ? body.achEntries?.[ownerId] ?? [] : undefined,
+      annualAchWaiver: current1099 ? body.achWaivers?.[ownerId] : undefined,
+      annualOwnerTaxId: includeAnnualTaxId ? readOwnerTin(await Owner.findById(ownerId).select("+w9TinType +w9TinEncrypted").lean()) : null,
+      tenNinetyNineBasis: normalizeBasis(settings.tenNinetyNineBasis) }, properties);
+    if (body.publishAnnual) {
+      await saveAnnualDocument(ownerId, body.year!, "summary", await renderPdf(report.html, report.title));
+      return ok({ saved: true }, { headers: { "Cache-Control": "no-store" } });
+    }
+    if (body.reportKey === "1099" && current1099) {
+      if (req.nextUrl.searchParams.get("format") !== "pdf") Object.assign(report.summary, await historicalLandscaping(owner, ownerId, body.year || new Date().getUTCFullYear()));
+      return annualReviewResponse(req, report);
+    }
     if (body.reportKey === "statement" && body.month) {
       return ok({ report, locked: false, previouslySent: false, shareId: "", recurring: [], history: [] });
     }

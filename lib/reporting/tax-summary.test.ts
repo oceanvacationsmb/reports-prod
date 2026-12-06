@@ -117,3 +117,29 @@ describe("owner payout tax summary", () => {
     assert.equal(summary.html.includes("$2,443.64"), false);
   });
 });
+
+describe("negative owner balances in ACH", () => {
+  const owner: OwnerLike = { _id: "owner", name: "Example Owner", type: "payout", percent: 0.1 };
+  const request = { reportKey: "summary" as const, summaryView: "ach" as const, month: 10, year: 2026 };
+  const purchase = (amount: number) => ({ ownerId: "owner", property: "Unit 1", type: "Purchase", amount, month: 10, year: 2026 });
+
+  it("sends an unfunded negative balance only to owner draft", () => {
+    const expenses = new Map([["owner", [purchase(250)]]]);
+    const report = buildSummaryReport([owner], new Map(), expenses, settings, request);
+    assert.equal(report.summary.trustToDaily, 0);
+    assert.equal(report.summary.trustToPmc, 0);
+    assert.match(report.html, /aria-label="Draft"[\s\S]*?Example Owner<\/td>\s*<td>\$250\.00<\/td>[\s\S]*?aria-label="Payout"[\s\S]*?None/);
+  });
+
+  it("offsets funded expenses with the draft and transfers the remaining trust funds", () => {
+    const reservations = new Map([["owner", [stay({
+      id: "funded", property: "Unit 1", source: "VRBO", platform: "HomeAway",
+      totalPayout: 1000, rowTaxTotal: 200, cleaningFare: 400, feeCreditCard: 20, manualAccommodation: 380
+    })]]]);
+    const expenses = new Map([["owner", [purchase(1000)]]]);
+    const report = buildSummaryReport([owner], reservations, expenses, settings, request);
+    assert.equal(report.summary.trustToPmc, 38);
+    assert.equal(report.summary.trustToDaily, 962);
+    assert.match(report.html, /aria-label="Draft"[\s\S]*?Example Owner<\/td>\s*<td>\$658\.00<\/td>[\s\S]*?aria-label="Payout"[\s\S]*?None/);
+  });
+});

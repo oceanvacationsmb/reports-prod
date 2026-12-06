@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 
 type Entry = { id: string; year: number; month: number; createdAt: string };
 
-export function TaxHistory() {
+export function TaxHistory({ monthly = false }: { monthly?: boolean }) {
   const [reports, setReports] = useState<Entry[] | null>(null);
   const [error, setError] = useState("");
 
@@ -12,7 +12,7 @@ export function TaxHistory() {
     const controller = new AbortController();
     void (async () => {
       try {
-        const response = await fetch("/api/tax-history", { signal: controller.signal });
+        const response = await fetch(monthly ? "/api/tax-history?archive=monthly" : "/api/tax-history", { signal: controller.signal });
         if (!response.ok) throw new Error("Unable to load Tax History.");
         const data = await response.json();
         if (!controller.signal.aborted) setReports(data.reports);
@@ -21,7 +21,7 @@ export function TaxHistory() {
       }
     })();
     return () => controller.abort();
-  }, []);
+  }, [monthly]);
 
   return (
     <section className="editor-panel">

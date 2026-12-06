@@ -4,6 +4,7 @@ import { asPlain } from "@/lib/http";
 import { getSettings } from "@/lib/settings";
 import { buildFilingActivity } from "@/lib/reporting/report-taxes";
 import { periodFromRequest } from "@/lib/reporting/reports";
+import { sameProperty } from "@/lib/reporting/report-options";
 import { reservationQueryForPeriod } from "@/lib/reporting/reservation-query";
 import type { NormalizedReservation, OwnerLike, PropertyLike } from "@/lib/types";
 import { defaultsForFiling } from "@/lib/tax-forms/defaults";
@@ -26,14 +27,21 @@ async function loadOwnerRows(owner: OwnerLike, startDate: string, endDate: strin
 export async function loadPreparedFiling(month: number, year: number, monthsLate: number) {
   const period = periodFromRequest({ reportKey: "statement", month, year });
   const settings = await getSettings();
-  const owners = (asPlain(await Owner.find().sort({ name: 1 }).lean()) as OwnerLike[]).filter((owner) => !isAggregateOwner(owner));
-  const properties = asPlain(await Property.find().sort({ name: 1 }).lean()) as PropertyLike[];
+  const owners = (asPlain(await Owner.find({ type: "payout", archived: { $ne: true } }).sort({ name: 1 }).lean()) as OwnerLike[]).filter((owner) => !isAggregateOwner(owner));
+  const propertyCatalog = asPlain(await Property.find().sort({ name: 1 }).lean()) as PropertyLike[];
   const reservationsByOwner = new Map<string, NormalizedReservation[]>();
   await Promise.all(
     owners.map(async (owner) => {
       const ownerId = String(owner._id || owner.id || "");
       reservationsByOwner.set(ownerId, await loadOwnerRows(owner, period.startDate, period.endDate));
     })
+  );
+  const payoutPropertyNames = [
+    ...owners.flatMap((owner) => owner.properties || []),
+    ...[...reservationsByOwner.values()].flatMap((rows) => rows.map((row) => row.property))
+  ];
+  const properties = propertyCatalog.filter((property) =>
+    payoutPropertyNames.some((name) => sameProperty(name, property.name))
   );
   const activity = buildFilingActivity(owners, reservationsByOwner, settings, month, year, properties);
   const { jurisdictions, routedProperties } = defaultsForFiling(properties, await listJurisdictionSettings());

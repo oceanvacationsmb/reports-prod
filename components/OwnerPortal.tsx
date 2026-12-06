@@ -1,8 +1,12 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { CalendarDays, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Download, FileText, LogOut } from "lucide-react";
+import { CalendarDays, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Download, FileText, FolderOpen, LogOut } from "lucide-react";
 import type { SessionUser } from "@/lib/types";
+import { AnnualDocuments } from "@/components/AnnualDocuments";
+import { OwnerAnnouncements } from "@/components/OwnerMessenger";
+import { OwnerRequestDialog } from "@/components/OwnerRequestDialog";
+import { calendarCells, nyCalendarToday } from "@/lib/owner-request-dates";
 
 type PortalReport = {
   title: string;
@@ -25,13 +29,15 @@ type CalendarRow = {
 
 type PortalData = {
   owner: {
+    greetingName?: string;
     id: string;
     name: string;
     email: string;
+    cleaningFee: number;
   };
   report: PortalReport;
   calendarRows: CalendarRow[];
-  calendarProperties: Array<{ name: string; address: string }>;
+  calendarProperties: Array<{ name: string; address: string; cleaningFee?: number }>;
 };
 
 type CalendarPricing = {
@@ -73,22 +79,6 @@ function dateFromIso(value: string) {
   return new Date(Date.UTC(year, month - 1, day));
 }
 
-function isoDate(date: Date) {
-  return date.toISOString().slice(0, 10);
-}
-
-function calendarCells(year: number, month: number) {
-  const blanks = new Date(Date.UTC(year, month - 1, 1)).getUTCDay();
-  const lastDay = new Date(Date.UTC(year, month, 0)).getUTCDate();
-  const cells: Array<{ day: number | null; date: string | null }> = [];
-  for (let index = 0; index < blanks; index += 1) cells.push({ day: null, date: null });
-  for (let day = 1; day <= lastDay; day += 1) {
-    cells.push({ day, date: isoDate(new Date(Date.UTC(year, month - 1, day))) });
-  }
-  while (cells.length % 7 !== 0) cells.push({ day: null, date: null });
-  return cells;
-}
-
 function rowCoversDate(row: CalendarRow, date: string) {
   const target = dateFromIso(date).getTime();
   const start = dateFromIso(row.checkIn).getTime();
@@ -111,22 +101,37 @@ function downloadFilename(response: Response, fallback: string) {
   return match?.[1] || fallback;
 }
 
+function portalGreeting() {
+  const hour = Number(new Intl.DateTimeFormat("en-US", {
+    timeZone: "America/New_York", hour: "numeric", hourCycle: "h23"
+  }).format());
+  return hour < 12 ? "Good morning" : hour < 18 ? "Good afternoon" : "Good evening";
+}
+
 export function OwnerPortal({ user }: { user: SessionUser }) {
-  const today = new Date();
-  const [year, setYear] = useState(today.getFullYear());
-  const [month, setMonth] = useState("full-year");
-  const [calendarYear, setCalendarYear] = useState(today.getFullYear());
-  const [calendarMonth, setCalendarMonth] = useState(today.getMonth() + 1);
+  const [currentYear, currentMonth] = nyCalendarToday().split("-").map(Number);
+  const [year, setYear] = useState(currentYear);
+  const [month, setMonth] = useState(String(currentMonth));
+  const [calendarYear, setCalendarYear] = useState(currentYear);
+  const [calendarMonth, setCalendarMonth] = useState(currentMonth);
   const [calendarProperty, setCalendarProperty] = useState("");
   const [calendarOpen, setCalendarOpen] = useState(false);
   const [data, setData] = useState<PortalData | null>(null);
   const [calendarPricing, setCalendarPricing] = useState<CalendarPricing | null>(null);
+  const [annualDocumentsOpen, setAnnualDocumentsOpen] = useState(false);
   const [rateBusy, setRateBusy] = useState(false);
   const [rateNotice, setRateNotice] = useState("");
   const [busy, setBusy] = useState(true);
   const [pdfBusy, setPdfBusy] = useState(false);
   const [error, setError] = useState("");
-  const yearOptions = [today.getFullYear() - 1, today.getFullYear(), today.getFullYear() + 1];
+  const yearOptions = Array.from({ length: Math.max(2, currentYear - 2026 + 2) }, (_, index) => 2026 + index);
+  const selectedMonth = month === "full-year" ? currentMonth : Number(month);
+  function stepStatementMonth(offset: number) {
+    const next = new Date(Date.UTC(year, selectedMonth - 1 + offset, 1));
+    if (!yearOptions.includes(next.getUTCFullYear())) return;
+    setYear(next.getUTCFullYear());
+    setMonth(String(next.getUTCMonth() + 1));
+  }
 
   useEffect(() => {
     let active = true;
@@ -178,7 +183,7 @@ export function OwnerPortal({ user }: { user: SessionUser }) {
       .then((response) => {
         if (!active) return;
         setCalendarPricing(response);
-        if (!response.configured) {
+        if (!response.configured && !response.rates.length) {
           setRateNotice("Available rates need the Guesty pricing connection.");
         } else if (!response.connected) {
           setRateNotice("Available rates are not connected for this property yet.");
@@ -250,20 +255,35 @@ export function OwnerPortal({ user }: { user: SessionUser }) {
 
   return (
     <main className="owner-statement-shell">
-      <header className="owner-statement-header">
-        <div>
-          <span>Ocean Vacations</span>
-          <h1>{data?.owner.name || user.displayName || "Owner Portal"}</h1>
-          <p>Owner portal</p>
+      {user.role === "owner" && <OwnerAnnouncements />}
+      <header className="owner-statement-header owner-portal-centered-header">
+        <h1>{portalGreeting()}{data?.owner.greetingName ? `, ${data.owner.greetingName}` : ""}</h1>
+        <div className="owner-portal-toolbar">
+          <div className="owner-portal-header-actions">
+            {user.role === "owner" && <>
+              <button className="secondary-action owner-portal-documents-toggle" type="button"
+                aria-expanded={annualDocumentsOpen} aria-controls="owner-portal-documents"
+                onClick={() => setAnnualDocumentsOpen((open) => !open)}>
+                <FolderOpen size={18} />
+                Annual documents
+                {annualDocumentsOpen ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
+              </button>
+              {data && <OwnerRequestDialog properties={data.calendarProperties} cleaningFee={data.owner.cleaningFee} />}
+            </>}
+          </div>
+          <button className="secondary-action owner-portal-sign-out" type="button" onClick={logout}>
+            <LogOut size={18} />
+            Sign out
+          </button>
         </div>
-        <button className="secondary-action" onClick={logout}>
-          <LogOut size={18} />
-          Sign out
-        </button>
+        {user.role === "owner" && <div id="owner-portal-documents" className="owner-portal-documents" hidden={!annualDocumentsOpen}>
+          {annualDocumentsOpen && <AnnualDocuments key={year} year={year} />}
+        </div>}
       </header>
 
       <section className="control-grid owner-statement-controls">
-        <label>
+        <div className="owner-statement-period">
+          <label>
           Period
           <select value={month} onChange={(event) => setMonth(event.target.value)}>
             <option value="full-year">Full year</option>
@@ -271,7 +291,14 @@ export function OwnerPortal({ user }: { user: SessionUser }) {
               <option key={name} value={String(index + 1)}>{name}</option>
             ))}
           </select>
-        </label>
+          </label>
+          <div className="owner-statement-month-arrows">
+            <button type="button" className="icon-button" aria-label="Previous statement month" title="Previous month"
+              disabled={year === yearOptions[0] && selectedMonth === 1} onClick={() => stepStatementMonth(-1)}><ChevronLeft size={18} /></button>
+            <button type="button" className="icon-button" aria-label="Next statement month" title="Next month"
+              disabled={year === yearOptions.at(-1) && selectedMonth === 12} onClick={() => stepStatementMonth(1)}><ChevronRight size={18} /></button>
+          </div>
+        </div>
         <label>
           Year
           <select value={year} onChange={(event) => setYear(Number(event.target.value))}>
@@ -280,9 +307,9 @@ export function OwnerPortal({ user }: { user: SessionUser }) {
             ))}
           </select>
         </label>
-        <button className="secondary-action owner-download-action" type="button" onClick={downloadPdf} disabled={busy || pdfBusy || !data}>
+        <button className="secondary-action owner-download-action" aria-label={month === "full-year" ? "Download full-year PDF" : "Download statement PDF"} type="button" onClick={downloadPdf} disabled={busy || pdfBusy || !data}>
           <Download size={18} />
-          {pdfBusy ? "Preparing PDF..." : month === "full-year" ? "Download full-year PDF" : "Download statement PDF"}
+          {pdfBusy ? "Preparing PDF…" : "Download"}
         </button>
         <button
           className="secondary-action owner-calendar-toggle-action"

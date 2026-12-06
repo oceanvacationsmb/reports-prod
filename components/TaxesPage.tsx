@@ -1,8 +1,9 @@
 "use client";
+import { reportYearChoices } from "@/lib/reporting/report-options";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { FileText, Printer } from "lucide-react";
-import { TaxFormsPanel, type GeneratedTaxPdf } from "@/components/TaxFormsPanel";
+import { TaxFormsPanel, taxPdfChoices, type GeneratedTaxPdf } from "@/components/TaxFormsPanel";
 import type { PropertyTaxReport } from "@/lib/reporting/report-taxes";
 
 const months = [
@@ -31,15 +32,36 @@ async function readReport(month: number, year: number) {
   return data.report as PropertyTaxReport;
 }
 
-export function TaxesPage({ testMode = false }: { testMode?: boolean }) {
+export type CloseoutTaxPacket = { pdf: Blob; draft: boolean };
+
+export function TaxProgressBar({ completed, label, total = taxPdfChoices.length, completedText }: {
+  completed: number; label: string; total?: number; completedText?: string;
+}) {
+  const percent = Math.round(completed / Math.max(1, total) * 100);
+  return (
+    <div className="tax-generate-progress">
+      <div className="tax-progress-track" role="progressbar" aria-label={label}
+        aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent} data-running={percent < 100}>
+        <div className="tax-progress-fill" style={{ width: `${percent}%` }} />
+        <span className="tax-progress-percent" aria-hidden="true">{percent === 100 && completedText ? completedText : `${percent}%`}</span>
+      </div>
+    </div>
+  );
+}
+
+export function TaxesPage({ testMode = false, closeoutPeriod, onPacket }: {
+  testMode?: boolean;
+  closeoutPeriod?: { month: number; year: number };
+  onPacket?: (packet: CloseoutTaxPacket | null) => void;
+}) {
   const today = new Date();
-  const [month, setMonth] = useState(String(today.getMonth() + 1));
-  const [year, setYear] = useState(String(today.getFullYear()));
+  const [month, setMonth] = useState(String(closeoutPeriod?.month ?? today.getMonth() + 1));
+  const [year, setYear] = useState(String(closeoutPeriod?.year ?? today.getFullYear()));
   const [report, setReport] = useState<PropertyTaxReport | null>(null);
   const [busy, setBusy] = useState(true);
   const [error, setError] = useState("");
   const [reloadKey, setReloadKey] = useState(0);
-  const years = [today.getFullYear() - 1, today.getFullYear(), today.getFullYear() + 1];
+  const { years } = reportYearChoices(today);
 
   useEffect(() => {
     let ignore = false;
@@ -63,7 +85,17 @@ export function TaxesPage({ testMode = false }: { testMode?: boolean }) {
     };
   }, [month, year, reloadKey]);
 
-  const [generateKey, setGenerateKey] = useState(0);
+  const [generateKey, setGenerateKey] = useState(closeoutPeriod ? 1 : 0);
+  const [taxProgress, setTaxProgress] = useState<number | null>(closeoutPeriod ? 0 : null);
+  const taxGenerating = taxProgress !== null && taxProgress < taxPdfChoices.length;
+  useEffect(() => {
+    if (!testMode || closeoutPeriod || taxProgress !== taxPdfChoices.length) return;
+    const timer = window.setTimeout(() => setTaxProgress(null), 1200);
+    return () => window.clearTimeout(timer);
+  }, [testMode, closeoutPeriod, taxProgress]);
+  const trackTaxProgress = useCallback((completed: number | null) => {
+    setTaxProgress((previous) => completed ?? (previous === taxPdfChoices.length ? previous : null));
+  }, []);
   const [monthsLate, setMonthsLate] = useState("0");
 
   const [files, setFiles] = useState<GeneratedTaxPdf[]>([]);
@@ -130,18 +162,20 @@ export function TaxesPage({ testMode = false }: { testMode?: boolean }) {
         if (!current) return;
         url = URL.createObjectURL(packet);
         setPacketUrl(url);
-        if (files.some((file) => !file.pdf)) {
-          setPacketStatus("Print packet is incomplete. Tax History saves only complete packages.");
+        const draft = files.some((file) => !file.pdf || file.draftReason);
+        onPacket?.({ pdf: packet, draft });
+        if (draft) {
+          setPacketStatus("The packet contains missing or draft PDFs. The monthly archive was not updated.");
           return;
         }
-        const result = await fetch(`/api/tax-history?year=${year}&month=${month}`, {
+        const result = await fetch(`/api/tax-history?archive=monthly&year=${year}&month=${month}`, {
           method: "POST", body: packet, signal: controller.signal
         });
         if (!result.ok) throw new Error("Unable to save the report to Tax History.");
         const saved = await result.json() as { id: string };
         if (current) {
           setPacketUrl(`/api/tax-history?id=${encodeURIComponent(saved.id)}`);
-          setPacketStatus("Saved to Tax History.");
+          setPacketStatus("");
         }
       } catch (error) {
         if (current) setPacketStatus(error instanceof Error ? error.message : "Unable to prepare the print packet.");
@@ -152,9 +186,10 @@ export function TaxesPage({ testMode = false }: { testMode?: boolean }) {
       controller.abort();
       setPacketUrl("");
       setPacketStatus("");
+      onPacket?.(null);
       if (url) URL.revokeObjectURL(url);
     };
-  }, [testMode, report, files, year, month]);
+  }, [testMode, report, files, year, month, onPacket]);
 
   async function printPacket() {
     if (!report) return;
@@ -173,10 +208,15 @@ export function TaxesPage({ testMode = false }: { testMode?: boolean }) {
 
   return (
     <section className={testMode ? "view-band tax-sheet tax-test" : "view-band tax-sheet"}>
-      <form className="control-grid screen-controls" onSubmit={(event) => event.preventDefault()}>
+      {closeoutPeriod ? (
+        <div className="tax-closeout-progress">
+          {taxProgress !== null && !error && <TaxProgressBar completed={taxProgress} label="Preparing tax packet" />}
+          {packetUrl && <a className="secondary-action" href={packetUrl} target="_blank" rel="noopener noreferrer"><Printer size={18} />Open tax packet PDF</a>}
+        </div>
+      ) : <form className="control-grid screen-controls" onSubmit={(event) => event.preventDefault()}>
         <label>
           Month
-          <select value={month} disabled={busy} onChange={(event) => { setMonth(event.target.value); setGenerateKey(0); setFiles([]); }}>
+          <select value={month} disabled={busy} onChange={(event) => { setMonth(event.target.value); setGenerateKey(0); setFiles([]); setTaxProgress(null); }}>
             {months.map((label, index) => (
               <option key={label} value={String(index + 1)}>
                 {label}
@@ -186,7 +226,7 @@ export function TaxesPage({ testMode = false }: { testMode?: boolean }) {
         </label>
         <label>
           Year
-          <select value={year} disabled={busy} onChange={(event) => { setYear(event.target.value); setGenerateKey(0); setFiles([]); }}>
+          <select value={year} disabled={busy} onChange={(event) => { setYear(event.target.value); setGenerateKey(0); setFiles([]); setTaxProgress(null); }}>
             {years.map((value) => (
               <option key={value} value={String(value)}>
                 {value}
@@ -196,12 +236,21 @@ export function TaxesPage({ testMode = false }: { testMode?: boolean }) {
         </label>
         {!testMode && <label>
           Months late
-          <input type="number" min="0" max="24" value={monthsLate} onChange={(event) => { setMonthsLate(event.target.value); setGenerateKey(0); setFiles([]); }} />
+          <input type="number" min="0" max="24" value={monthsLate} onChange={(event) => { setMonthsLate(event.target.value); setGenerateKey(0); setFiles([]); setTaxProgress(null); }} />
         </label>}
-        <button className="primary-action" type="button" onClick={() => { setFiles([]); setGenerateKey((current) => current + 1); }} disabled={!canPrint || Number(monthsLate) < 0 || Number(monthsLate) > 24 || !Number.isInteger(Number(monthsLate))}>
+        <div className={testMode ? "tax-generate-controls tax-generate-swap" : "tax-generate-plain"}>
+        <button className="primary-action" type="button" data-swapped={testMode && taxProgress !== null} onClick={() => {
+          setFiles([]);
+          if (testMode) setTaxProgress(0);
+          setGenerateKey((current) => current + 1);
+        }} disabled={(testMode && taxProgress !== null) || taxGenerating || !canPrint || Number(monthsLate) < 0 || Number(monthsLate) > 24 || !Number.isInteger(Number(monthsLate))}>
           <FileText size={18} />
           {testMode ? "Generate Tax Reports" : "Generate"}
         </button>
+        {testMode && taxProgress !== null && <TaxProgressBar completed={taxProgress}
+          label={taxProgress === taxPdfChoices.length ? "Tax report generation done" : "Generating tax reports"}
+          completedText={files.some((file) => !file.pdf || file.error) ? "Done — review forms" : "Done!"} />}
+        </div>
         {testMode ? (
           packetUrl
             ? <a className="secondary-action" href={packetUrl} target="_blank" rel="noopener noreferrer"><Printer size={18} />Print Reports</a>
@@ -210,7 +259,7 @@ export function TaxesPage({ testMode = false }: { testMode?: boolean }) {
           <Printer size={18} />
           Print
         </button>}
-      </form>
+      </form>}
 
       {testMode && packetStatus && <p className="helper-line" role="status">{packetStatus}</p>}
 
@@ -240,21 +289,30 @@ export function TaxesPage({ testMode = false }: { testMode?: boolean }) {
               <h2>SC MyDORWAY</h2>
               <p>{testMode ? "Amount to report" : "Amount to report for review"} <strong>{money(report.amountToReport)}</strong></p>
             </div>
-          {testMode && generateKey > 0 && <TaxFormsPanel key={`${year}-${month}-${generateKey}`} month={month} year={year} monthsLate={monthsLate || "0"} onGenerated={setFiles} testReport={report} />}
+            {testMode && (generateKey > 0 ? (
+              <TaxFormsPanel key={`${year}-${month}-${generateKey}`} month={month} year={year}
+                monthsLate={monthsLate || "0"} onGenerated={setFiles} onProgress={trackTaxProgress} testReport={report} />
+            ) : (
+              <div className="tax-test-pdf-list" aria-label="Tax PDFs">
+                {taxPdfChoices.map(({ id, name }) => (
+                  <button key={id} className="secondary-action" type="button" disabled>{name} PDF</button>
+                ))}
+              </div>
+            ))}
           </section>
           {report.groups.map((group) => (
             <section className="tax-group" key={group.destination}>
               <h2>{group.destination}</h2>
               <div className="table-wrap">
                 <table>
-                  <thead><tr><th>Property</th><th>Amount to report</th><th>Total tax</th></tr></thead>
+                  <thead><tr><th>Property</th><th>Amount to report</th>{!testMode && <th>Total tax</th>}</tr></thead>
                   <tbody>{group.rows.map((row) => (
                     <tr key={row.property}>
                       <td>{row.property}{row.address && <small className="tax-property-address">{row.address}</small>}</td>
-                      <td>{money(row.amountToReport)}</td><td>{money(row.totalTax)}</td>
+                      <td>{money(row.amountToReport)}</td>{!testMode && <td>{money(row.totalTax)}</td>}
                     </tr>
                   ))}</tbody>
-                  <tfoot><tr><th>Total</th><th>{money(group.amountToReport)}</th><th>{money(group.totalTax)}</th></tr></tfoot>
+                  <tfoot><tr><th>Total</th><th>{money(group.amountToReport)}</th>{!testMode && <th>{money(group.totalTax)}</th>}</tr></tfoot>
                 </table>
               </div>
             </section>
