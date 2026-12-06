@@ -1,3 +1,4 @@
+import { annualPaymentReceiptHtml } from "./annual-payment-receipt";
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
@@ -386,4 +387,16 @@ it("includes a property expense action on empty admin tables for payout owners",
   assert.match(portal.html, /No reservations found/);
   assert.match(portal.html, /Property Expenses/);
   assert.doesNotMatch(portal.html, /Add Property Expense/);
+});
+
+it("shows Yen's approved ACH adjustment only when the processed amount matches", () => {
+  const date = "02/05/2026";
+  const summary = { ownerPayout: 16040.18, statementMonth12: -45 };
+  const payment = { date, timestamp: dateValue(date), kind: "payout" as const, amount: 1508519, pending: false };
+  const receipt = annualPaymentReceiptHtml(2026, summary, [payment], undefined, "Yen C. French");
+  assert.match(receipt, /Approved ACH reconciliation adjustment<\/dt><dd>-\$999\.99/);
+  assert.match(receipt, /Remaining ACH balance<\/dt><dd>\$0\.00/);
+  assert.doesNotMatch(receipt, /Amount due to owner/);
+  const changed = annualPaymentReceiptHtml(2026, summary, [{ ...payment, amount: 1508520 }], undefined, "Yen C. French");
+  assert.match(changed, /Amount due to owner/);
 });
