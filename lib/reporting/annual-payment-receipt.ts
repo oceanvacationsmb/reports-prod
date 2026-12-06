@@ -12,9 +12,10 @@ export function annualPaymentReceiptHtml(
   year: number,
   summary: Record<string, number | string>,
   entries: AnnualAchEntry[],
-  waiver?: number
+  waiver?: number,
+  ownerName?: string
 ) {
-  const payment = buildOwnerPaymentCheck(year, summary, entries);
+  const payment = buildOwnerPaymentCheck(year, summary, entries, ownerName);
   const hasVerifiedAch = payment.difference !== null;
   const line = (label: string, value: string) => `<div data-annual-ach-receipt-row><dt>${label}</dt><dd>${value}</dd></div>`;
   const deposit = summary.directVrboDeposit;
@@ -22,7 +23,9 @@ export function annualPaymentReceiptHtml(
     line("Verified net ACH", hasVerifiedAch ? money(-payment.processedNet / 100) : "—"),
     line("Pending December excluded", hasVerifiedAch && payment.decemberPending && typeof payment.december === "number"
       ? money(-payment.december) : "—"),
-    payment.difference === null ? "" : payment.difference > 0 && waiver === payment.difference
+    payment.difference === null ? "" : payment.reconciled
+      ? line("Approved ACH reconciliation adjustment", money(payment.difference / 100)) + line("Remaining ACH balance", money(0))
+      : payment.difference > 0 && waiver === payment.difference
       ? line("Overpayment waived", money(payment.difference / 100)) + line("Remaining ACH balance", `✓ ${money(0)}`)
       : payment.difference < 0 ? line("Amount due to owner", money(-payment.difference / 100))
       : payment.difference ? line("ACH difference", annualPaymentCode(payment.difference)) : "",

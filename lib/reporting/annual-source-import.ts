@@ -261,7 +261,14 @@ export function inspectAnnualCsv(text: string, kind: "ach" | "guesty", year: str
   return result;
 }
 
-export function buildOwnerPaymentCheck(year: number, summary: Record<string, number | string> | undefined, entries: AnnualAchEntry[]) {
+// Approved 2026 annual statement adjustments, in cents.
+const approved2026AchAdjustments: Record<string, { difference: number; processedNet?: number }> = {
+  yencfrench: { difference: -99999, processedNet: 1508519 },
+  gsdinvestmentsllc: { difference: -15500, processedNet: 2931381 },
+  ghorevocabletrust: { difference: 551083 }
+};
+
+export function buildOwnerPaymentCheck(year: number, summary: Record<string, number | string> | undefined, entries: AnnualAchEntry[], ownerName = "") {
   const annual = summary?.ownerPayout;
   const december = summary?.statementMonth12;
   const firstMonth = Number(summary?.firstStatementMonth ?? 1);
@@ -291,5 +298,8 @@ export function buildOwnerPaymentCheck(year: number, summary: Record<string, num
     ? Math.round(annual * 100) - (decemberPending ? Math.round(Number(december) * 100) : 0) : null;
   const difference = payable === null || !completed.length
     ? null : processedNet - payable;
-  return { annual, december, decemberPending, difference, firstMonth, lastMonth, months, processedNet };
+  const approval = year === 2026 ? approved2026AchAdjustments[normalize(ownerName)] : undefined;
+  const reconciled = approval !== undefined && approval.difference === difference &&
+    (approval.processedNet === undefined || approval.processedNet === processedNet);
+  return { annual, december, decemberPending, difference, firstMonth, lastMonth, months, processedNet, reconciled };
 }

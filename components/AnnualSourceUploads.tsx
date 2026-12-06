@@ -176,11 +176,11 @@ export function AnnualSourceUploads({ year, ownerId, account, uploadTarget, paym
     name: annualOwnerDisplayName(owner),
     directDeposit: reviews?.[owner._id]?.summary.directVrboDeposit,
     check: buildOwnerPaymentCheck(Number(year), reviews?.[owner._id]?.summary,
-      annualAchEntries(owner.name, year, ach.result.achEntries[owner._id]))
+      annualAchEntries(owner.name, year, ach.result.achEntries[owner._id]), annualOwnerDisplayName(owner))
   })) : [];
-  const overpaid = paymentChecks.filter(({ id, check }) => check.difference !== null && check.difference > 0 && waivers[id] !== check.difference);
-  const underpaid = paymentChecks.filter(({ check }) => check.difference !== null && check.difference < 0);
-  const otherChecks = paymentChecks.filter(({ id, check }) => check.difference === null || check.difference === 0 || waivers[id] === check.difference);
+  const overpaid = paymentChecks.filter(({ id, check }) => !check.reconciled && check.difference !== null && check.difference > 0 && waivers[id] !== check.difference);
+  const underpaid = paymentChecks.filter(({ check }) => !check.reconciled && check.difference !== null && check.difference < 0);
+  const otherChecks = paymentChecks.filter(({ id, check }) => check.reconciled || check.difference === null || check.difference === 0 || waivers[id] === check.difference);
   return <>
     {uploadTarget && createPortal(<>
     <button type="button" className="secondary-action" aria-label="Report files" title="Report files" aria-haspopup="dialog" onClick={() => uploadDialog.current?.showModal()}>
@@ -213,9 +213,9 @@ export function AnnualSourceUploads({ year, ownerId, account, uploadTarget, paym
     {processed && (failures ? <p role="alert" className="annual-payment-label review">{failures} owner statement(s) could not load.</p>
       : missingArchived && !ownerId ? <p role="status">Use Generate to load all archived statements.</p> : null)}
     {ownerId && paymentChecks.map(({ id, name, check, directDeposit }) => <div key={id}
-      className={`annual-payment-group annual-selected-payment ${check.difference !== null && check.difference > 0 && waivers[id] !== check.difference ? "overpaid" : "underpaid"}`}>
+      className={`annual-payment-group annual-selected-payment ${!check.reconciled && check.difference !== null && check.difference > 0 && waivers[id] !== check.difference ? "overpaid" : "underpaid"}`}>
       <OwnerPaymentCheck owner={name} check={check} waived={waivers[id] === check.difference}>
-      {typeof check.difference === "number" && check.difference > 0 && <button type="button" className="secondary-action"
+      {!check.reconciled && typeof check.difference === "number" && check.difference > 0 && <button type="button" className="secondary-action"
         onClick={() => void saveWaiver(id, Number(check.difference))}>
         {waivers[id] === check.difference ? "Undo waiver" : `Waive ${money(check.difference)}`}
       </button>}
@@ -341,12 +341,14 @@ function paymentDifference(difference: number | null) {
 function OwnerPaymentCheck({ owner, check, waived = false, children }: { owner: string; check: ReturnType<typeof buildOwnerPaymentCheck>; waived?: boolean; children?: ReactNode }) {
   const { annual, december, decemberPending, difference, firstMonth, lastMonth, months, processedNet } = check;
   const label = difference === null ? "Payment check unavailable" : difference === 0 ? "✓ ACH matches"
-    : waived ? `✓ Overpayment waived ${money(difference)}`
+    : check.reconciled ? "✓ ACH reconciled"
+      : waived ? `✓ Overpayment waived ${money(difference)}`
       : difference > 0 ? `Overpaid ${money(difference)}` : `Amount due to owner ${money(-difference)}`;
   return <details className="annual-payment-check">
-    <summary className={`annual-payment-label ${waived || (difference !== null && difference <= 0) ? "matched" : "review"}`}>{owner} · {label}</summary>
+    <summary className={`annual-payment-label ${waived || check.reconciled || (difference !== null && difference <= 0) ? "matched" : "review"}`}>{owner} · {label}</summary>
     <p>Portal payout {typeof annual === "number" ? money(Math.round(annual * 100)) : "—"} · ACH processed net {money(processedNet)}</p>
     {decemberPending && typeof december === "number" && december !== 0 && <p>December pending {money(Math.round(december * 100))}</p>}
+    {check.reconciled && difference !== null && <p>Approved ACH reconciliation adjustment {money(difference)}</p>}
     <ul>{months.filter(({ statement, net }, index) => index + 1 >= firstMonth && index + 1 <= lastMonth && (index !== 11 || !decemberPending) &&
       typeof statement === "number" && Math.round(statement * 100) !== net).map(({ label, statement, net, transactions, landscaping }) =>
       <li key={label}>{label} · Statement {money(Math.round(Number(statement) * 100))} · {

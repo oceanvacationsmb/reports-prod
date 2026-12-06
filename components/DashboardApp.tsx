@@ -555,7 +555,7 @@ export function DashboardApp({ user }: { user: SessionUser }) {
       const totals = receipt.querySelector("dl:last-of-type");
       totals?.querySelectorAll("[data-annual-ach-receipt-row]").forEach((row) => row.remove());
       totals?.insertAdjacentHTML("beforeend", annualPaymentReceiptHtml(Number(source.year), summary,
-        annualAchEntries(recipient.name, source.year, source.entries[ownerId]), source.waivers[ownerId]));
+        annualAchEntries(recipient.name, source.year, source.entries[ownerId]), source.waivers[ownerId], recipient.name));
     });
     document.querySelectorAll(".property-performance").forEach((section) =>
       section.classList.add("annual-payout-receipt", "annual-performance-summary"));
