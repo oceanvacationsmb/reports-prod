@@ -13,7 +13,15 @@ export class OwnerW9Error extends Error {}
 function encryptionKey() {
   const key = process.env.OWNER_W9_ENCRYPTION_KEY?.trim();
   if (!key) throw new OwnerW9Error("OWNER_W9_ENCRYPTION_KEY is missing from this deployment.");
-  if (!/^[a-f\d]{64}$/i.test(key)) throw new OwnerW9Error("OWNER_W9_ENCRYPTION_KEY must contain exactly 64 hexadecimal characters.");
+  if (!/^[a-f\d]{64}$/i.test(key)) {
+    const message = "OWNER_W9_ENCRYPTION_KEY must contain exactly 64 hexadecimal characters.";
+    if (process.env.VERCEL_ENV !== "preview") throw new OwnerW9Error(message);
+
+    const hasNonHex = /[^a-f\d]/i.test(key);
+    throw new OwnerW9Error(
+      `${message} Preview received ${key.length} characters after trimming, with ${hasNonHex ? "some" : "no"} non-hexadecimal characters.`
+    );
+  }
   return Buffer.from(key, "hex");
 }
 
