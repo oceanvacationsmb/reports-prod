@@ -329,10 +329,10 @@ it("keeps annual receipt rows and a performance box when an owner has no Vrbo or
   const screenReceipt = receipt(screen.html);
   assert.equal(screenReceipt, receipt(printed.html));
   for (const label of ["Gross Rentals", "Vrbo direct deposit to owner", "Total Gross payout", "Other channel commission",
-    "Net accommodation", "Direct Vrbo PMC", "Direct Vrbo cleaning", "Verified net ACH", "Net ACH received", "Total received"]) {
+    "Net accommodation", "Direct Vrbo PMC", "Direct Vrbo cleaning", "Net ACH received", "Total received"]) {
     assert.ok(screenReceipt.includes(label), label);
   }
-  assert.ok(screenReceipt.includes("<dt>Verified net ACH</dt><dd>—</dd>"));
+  assert.ok(screenReceipt.includes("<dt>Net ACH received</dt><dd>—</dd>"));
   assert.ok(screen.html.includes("Actual Gross Revenue"));
 });
 
@@ -389,14 +389,15 @@ it("includes a property expense action on empty admin tables for payout owners",
   assert.doesNotMatch(portal.html, /Add Property Expense/);
 });
 
-it("shows Yen's approved ACH adjustment only when the processed amount matches", () => {
+it("reconciles the annual receipt to processed ACH without showing payment exceptions", () => {
   const date = "02/05/2026";
-  const summary = { ownerPayout: 16040.18, statementMonth12: -45 };
+  const summary = { ownerPayout: 16040.18, statementMonth12: -45, directVrboDeposit: 0 };
   const payment = { date, timestamp: dateValue(date), kind: "payout" as const, amount: 1508519, pending: false };
-  const receipt = annualPaymentReceiptHtml(2026, summary, [payment], undefined, "Yen C. French");
-  assert.match(receipt, /Approved ACH reconciliation adjustment<\/dt><dd>-\$999\.99/);
-  assert.match(receipt, /Remaining ACH balance<\/dt><dd>\$0\.00/);
-  assert.doesNotMatch(receipt, /Amount due to owner/);
-  const changed = annualPaymentReceiptHtml(2026, summary, [{ ...payment, amount: 1508520 }], undefined, "Yen C. French");
-  assert.match(changed, /Amount due to owner/);
+  const receipt = annualPaymentReceiptHtml(2026, summary, [payment]);
+  assert.match(receipt, /ACH reconciliation adjustment<\/dt><dd>-\$999\.99/);
+  assert.match(receipt, /Net ACH received<\/dt><dd>\$15,085\.19/);
+  assert.doesNotMatch(receipt, /Amount due|Overpaid|Underpaid|OVP|UDP/i);
+  const over = annualPaymentReceiptHtml(2026, summary, [{ ...payment, amount: 1618518 }]);
+  assert.match(over, /ACH reconciliation adjustment<\/dt><dd>\$100\.00/);
+  assert.doesNotMatch(over, /Amount due|Overpaid|Underpaid|OVP|UDP/i);
 });

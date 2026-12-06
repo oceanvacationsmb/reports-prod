@@ -7,9 +7,9 @@ import { localityLine, postalAddressFromProperty, singleLineAddress } from "@/li
 import { buildAnnual1099, buildOwner1099, normalizeBasis, propertySplitsFromSnapshot, renderAnnual1099 } from "@/lib/reporting/ten-ninety-nine";
 import { cleaningPaymentKey, confirmedCleaningPayment, usesEranCleaningSplit, type CleaningPaymentSplit } from "@/lib/eran-cleaning";
 import type { TenNinetyNineBasis } from "@/lib/types";
-import { annualOwnerDisplayName, annualOwnerPickerLabel, archivedManagementMonths, dateValue, isFormer11315Owner, type AnnualAchEntry } from "@/lib/reporting/annual-source-import";
+import { annualOwnerDisplayName, annualOwnerPickerLabel, archivedManagementMonths, buildOwnerPaymentCheck, dateValue, isFormer11315Owner, type AnnualAchEntry } from "@/lib/reporting/annual-source-import";
 
-import { annualPaymentCode, annualPaymentReceiptHtml } from "@/lib/reporting/annual-payment-receipt";
+import { annualPaymentReceiptHtml } from "@/lib/reporting/annual-payment-receipt";
 
 export type ReportRequest = {
   reportKey: ReportKey;
@@ -41,34 +41,24 @@ export function annualAchHistoryHtml(
   year: number,
   summary: Record<string, number | string>
 ) {
-  const firstMonth = Number(summary.firstStatementMonth ?? 1);
-  const lastMonth = Number(summary.lastStatementMonth ?? 12);
   const transactions = entries.map((entry) => ({ ...entry, timestamp: dateValue(entry.date) }))
-    .filter((entry) => entry.timestamp >= new Date(year, firstMonth, 1).getTime()
-      && entry.timestamp < new Date(year, lastMonth + 1, 1).getTime())
     .sort((a, b) => a.timestamp - b.timestamp);
+  const payment = buildOwnerPaymentCheck(year, summary, transactions);
+  const completedNet = payment.processedNet;
   const signedAmount = (entry: Omit<AnnualAchEntry, "timestamp">) => entry.kind === "draft" ? -entry.amount : entry.amount;
-  const completedNet = transactions.reduce((sum, entry) => entry.pending ? sum : sum + signedAmount(entry), 0);
-  const rows = Array.from({ length: lastMonth - firstMonth + 1 }, (_, index) => {
-    const month = firstMonth + index;
-    const dueStart = new Date(year, month, 1).getTime();
-    const dueEnd = new Date(year, month + 1, 1).getTime();
-    const monthly = transactions.filter((entry) => entry.timestamp >= dueStart && entry.timestamp < dueEnd);
-    const statement = summary[`statementMonth${month}`];
-    const net = monthly.reduce((sum, entry) => sum + signedAmount(entry), 0);
-    const pending = monthly.some((entry) => entry.pending) || (month === 12 && !monthly.length && Boolean(statement));
-    const difference = !pending && typeof statement === "number" && (monthly.length || statement !== 0)
-      ? net - Math.round(statement * 100) : null;
-    const status = pending ? "Pending" : difference === null ? "—" : Math.abs(difference) <= 1 ? "✓" : `X ${annualPaymentCode(difference)}`;
+  const rows = payment.months.slice(payment.firstMonth - 1, payment.lastMonth).map(({ statement, transactions: monthly }, index) => {
+    const month = payment.firstMonth + index;
+    const pending = monthly.some((entry) => entry.pending) || (month === 12 && payment.decemberPending);
+    const status = pending ? "Pending" : monthly.length ? "Processed" : "—";
     return `<tr><td>${new Date(year, month, 0).toLocaleDateString("en-US")}</td>
       <td>${typeof statement === "number" ? formatMoney(statement) : "—"}</td>
-      <td>${monthly.map((entry) => `${formatMoney(signedAmount(entry) / 100)} ${entry.kind}`).join("<br>") || "—"}</td>
+      <td>${monthly.map((entry) => `${formatMoney(signedAmount(entry) / 100)} ${entry.kind}${entry.pending ? " (pending)" : ""}`).join("<br>") || "—"}</td>
       <td>${monthly.map((entry) => escapeHtml(entry.date)).join("<br>") || "—"}</td>
       <td>${status}</td></tr>`;
   }).join("");
   const annual = summary.ownerPayout;
   return `<section class="report-document annual-ach-section"><h3>ACH transactions - ${formatMoney(completedNet / 100)}</h3><div class="table-wrap"><table>
-    <thead><tr><th>Statement date</th><th>Statement amount</th><th>ACH processed</th><th>Date</th><th>Status</th></tr></thead>
+    <thead><tr><th>Statement date</th><th>Statement amount</th><th>ACH activity</th><th>Date</th><th>Status</th></tr></thead>
     <tbody>${rows}</tbody>
     <tfoot><tr><th>Full-year statement total</th><td>${typeof annual === "number" ? formatMoney(annual) : "—"}</td><td colspan="3"></td></tr>
     <tr><th>Net ACH received</th><td>—</td><td>${formatMoney(completedNet / 100)}</td><td colspan="2"></td></tr></tfoot></table></div></section>`;
@@ -1274,7 +1264,7 @@ function current1099Receipt(owner: OwnerLike, rows: CalculatedReservation[], exp
     ${receiptLine("Owner-stay cleaning", formatMoney(-ownerStayCleaning || 0))}
     ${receiptLine("Expenses/Adjustments/credits (see account ledger)", formatMoney(-listedExpenseTotal || 0))}
   </dl><dl>
-    ${receiptLine(isDraft ? "Net payout / draft" : "Total owner payout", formatMoney(ownerPayout))}
+    ${receiptLine(isDraft ? "Calculated net payout / draft" : "Calculated owner payout", formatMoney(ownerPayout))}
     <!-- annual-ach-summary -->
   </dl></section>
   ${expenseList}`;
@@ -1688,7 +1678,7 @@ export function buildOwnerReport(
           <small class="annual-property-address">${escapeHtml(statementPropertyAddress(revenueProperties[0], properties, reportRows))}</small></div>` : ""}
         ${annualPerformance(owner.projectedRevenue || 0, summary.combinedGrossPayout)}`;
     const paymentReceipt = annualPaymentReceiptHtml(year, annualSummary,
-      (entries || []).map((entry) => ({ ...entry, timestamp: dateValue(entry.date) })), request.annualAchWaiver, recipient);
+      (entries || []).map((entry) => ({ ...entry, timestamp: dateValue(entry.date) })));
     return {
       title: `${recipient} — Annual Owner Summary`,
       periodLabel: reportPeriod,
