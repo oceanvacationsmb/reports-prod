@@ -8,6 +8,7 @@ type Message = {
   message: string;
   kind?: "email" | "announcement";
   ownerName?: string;
+  ownerId?: string;
   active?: boolean;
   test?: boolean;
   delivered?: number;
@@ -216,6 +217,9 @@ export function OwnerMessenger({ owners, onUnreadChange, view }: {
       {records.map((item) => <details key={item._id}>
         <summary>{item.subject} · {item.kind === "announcement" ? item.active ? "Active" : "Inactive" :
           `${item.test ? "Test email" : "Email"} · ${item.delivered ?? 0}/${item.intended ?? 0} delivered`}</summary>
+        {item.kind === "announcement" && <p>Audience: {item.ownerId
+          ? owners.find((owner) => owner._id === item.ownerId)?.name || "Selected owner"
+          : "All owners"}</p>}
         <p>{item.message}</p>
         {!!item.attachmentNames?.length && <p>Attachments: {item.attachmentNames.join(", ")}</p>}
         <button disabled={busy} className="secondary-action" onClick={() => { setEditing(item); setSubject(item.subject); setMessage(item.message); }}>Edit saved copy</button>
@@ -235,7 +239,7 @@ export function OwnerMessenger({ owners, onUnreadChange, view }: {
 export function OwnerAnnouncements() {
   const dialog = useRef<HTMLDialogElement>(null);
   const [announcements, setAnnouncements] = useState<Message[]>([]);
-  const [hide, setHide] = useState(true);
+  const [hide, setHide] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const current = announcements[0];
@@ -265,7 +269,7 @@ export function OwnerAnnouncements() {
     }
     dialog.current?.close();
     setAnnouncements((items) => items.slice(1));
-    setHide(true);
+    setHide(false);
     setError("");
   }
 

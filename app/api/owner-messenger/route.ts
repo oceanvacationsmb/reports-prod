@@ -153,8 +153,14 @@ export async function POST(req: NextRequest) {
       const current = await records.findOne({ _id: action.id });
       if (!current || (current.kind === "email" && current.delivered === undefined)) throw problem("This record cannot be edited now.", 409);
       await records.updateOne({ _id: action.id }, { $set: { subject: action.subject, message: action.message } });
-    } else if (action.action === "deactivate" || action.action === "reactivate") {
-      await records.updateOne({ _id: action.id, kind: "announcement" }, { $set: { active: action.action === "reactivate" } });
+    } else if (action.action === "deactivate") {
+      await records.updateOne({ _id: action.id, kind: "announcement" }, { $set: { active: false } });
+    } else if (action.action === "reactivate") {
+      const inactive = { _id: action.id, kind: "announcement", active: false } as const;
+      if (await records.findOne(inactive)) {
+        await dismissals.deleteMany({ announcementId: action.id });
+        await records.updateOne(inactive, { $set: { active: true } });
+      }
     } else if (action.action === "delete") {
       await records.deleteOne({ _id: action.id, $or: [{ kind: "announcement" }, { delivered: { $exists: true } }] });
     } else if (action.action === "announce") {
