@@ -449,3 +449,28 @@ it("includes Carl's direct Vrbo payment in 2026 property performance without cha
     buildOwnerReport({ ...owner, name: "Another owner" }, rows, expenses, settings, request)
   ]) assert.doesNotMatch(unadjusted.performanceHtml || "", /Vrbo paid to owner/);
 });
+
+it("applies Yen's reviewed booking fee to 2026 annual figures and keeps the monthly statement amounts", () => {
+  const owner: OwnerLike = { _id: "yen", name: "1552 - YEN", w9LegalName: "Yen C. French",
+    properties: ["Cottage"], type: "payout", percent: 0.15 };
+  const rows = [{ ...reservation("Cottage", 19964.92, "2026-08-04", 1), totalPayout: 26310.20,
+    cleaningFare: 5796, manualPmc: 2994.74 }];
+  const expenses = [
+    { ownerId: "yen", property: "Cottage", year: 2026, month: 8, type: "Service", amount: 885 },
+    { ownerId: "yen", property: "Cottage", year: 2026, month: 12, type: "Service", amount: 45 }
+  ];
+  const request = { reportKey: "1099" as const, year: 2026, current1099: true, annualRecipientCopy: true,
+    annualAchEntries: [{ date: "09/04/2026", kind: "payout" as const, amount: 1508519, pending: false }] };
+  const report = buildOwnerReport(owner, rows, expenses, settings, request);
+  assert.equal(report.summary.grossPayout, 26310.20);
+  assert.equal(report.summary.pmc, 2994.74);
+  assert.equal(report.summary.ownerPayout, 15040.19);
+  assert.equal(report.summary.statementMonth12, -45);
+  assert.match(report.html, /insurance<\/dt><dd>-\$1,549\.27/);
+  assert.match(report.html, /Net accommodation<\/strong><\/dt><dd><strong>\$18,964\.93/);
+  assert.match(report.html, /Remaining ACH balance<\/dt><dd>\$0\.00/);
+  const december = buildOwnerReport(owner, rows, expenses, settings, { reportKey: "statement", year: 2026, month: 12 });
+  assert.equal(december.summary.ownerPayout, -45);
+  const changed = buildOwnerReport(owner, rows, [{ ...expenses[0], amount: 886 }, expenses[1]], settings, request);
+  assert.equal(Math.round(Number(changed.summary.ownerPayout) * 100), 1603918);
+});
