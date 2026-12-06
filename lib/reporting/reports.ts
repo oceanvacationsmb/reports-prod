@@ -7,7 +7,7 @@ import { localityLine, postalAddressFromProperty, singleLineAddress } from "@/li
 import { buildAnnual1099, buildOwner1099, normalizeBasis, propertySplitsFromSnapshot, renderAnnual1099 } from "@/lib/reporting/ten-ninety-nine";
 import { cleaningPaymentKey, confirmedCleaningPayment, usesEranCleaningSplit, type CleaningPaymentSplit } from "@/lib/eran-cleaning";
 import type { TenNinetyNineBasis } from "@/lib/types";
-import { annualOwnerDisplayName, annualOwnerPickerLabel, archivedManagementMonths, buildOwnerPaymentCheck, dateValue, isFormer11315Owner, type AnnualAchEntry } from "@/lib/reporting/annual-source-import";
+import { annualOwnerDisplayName, annualOwnerPickerLabel, archivedManagementMonths, buildOwnerPaymentCheck, showsAnnualDirectVrbo, dateValue, isFormer11315Owner, type AnnualAchEntry } from "@/lib/reporting/annual-source-import";
 
 import { annualPaymentReceiptHtml } from "@/lib/reporting/annual-payment-receipt";
 
@@ -1195,12 +1195,13 @@ function current1099Receipt(owner: OwnerLike, rows: CalculatedReservation[], exp
   }
   let ownerStayCleaning = ownerStays;
   const listOwnerStayLedgerCharges = year === 2026 && /^113-13\s*-\s*carl$/i.test(owner.name.trim());
+  const showDirectVrbo = showsAnnualDirectVrbo(owner.name) || showsAnnualDirectVrbo(annualOwnerDisplayName(owner));
   const directVrbo: ExpenseLike[] = [];
   const expenseItems: ExpenseLike[] = [];
   for (const expense of [...expenses, ...recurring]) {
     if (expense.amount === 0) continue;
     const category = receiptExpenseCategory(expense);
-    if (category?.startsWith("Direct Vrbo ")) {
+    if (showDirectVrbo && category?.startsWith("Direct Vrbo ")) {
       directVrbo.push(expense);
       continue;
     }
@@ -1248,7 +1249,7 @@ function current1099Receipt(owner: OwnerLike, rows: CalculatedReservation[], exp
       <td>${escapeHtml([item.type, item.vendor, item.notes].map((part) => part?.trim()).filter(Boolean).join(" · ") || "Expense")}</td><td>${formatMoney(item.amount)}</td></tr>`).join("")}</tbody></table></div>${recipientCopy ? "</section>" : "</details>"}` : "";
   const body = `<section class="annual-payout-receipt" aria-label="Annual payout receipt"><dl>
     ${receiptLine("Gross Rentals", formatMoney(total.grossPayout))}
-    ${receiptLine("Vrbo direct deposit to owner", directVrboDeposit === null ? "—" : formatMoney(directVrboDeposit))}
+    ${showDirectVrbo ? receiptLine("Vrbo direct deposit to owner", directVrboDeposit === null ? "—" : formatMoney(directVrboDeposit)) : ""}
     ${receiptLine("Total Gross payout", formatMoney(combinedGrossPayout), true)}
     ${receiptLine("Guest cleaning/Channel Commission Offset Fees", formatMoney(-total.cleaning || 0))}
     ${receiptLine("Accommodation taxes", formatMoney(-total.taxes || 0))}
@@ -1257,15 +1258,15 @@ function current1099Receipt(owner: OwnerLike, rows: CalculatedReservation[], exp
     ${receiptLine("Other channel commission", formatMoney(-feeTotals.other || 0))}
     ${receiptLine("Card processing fees", formatMoney(-feeTotals.card || 0))}
     ${receiptLine("Net accommodation", formatMoney(netAccommodation), true)}
-    ${receiptLine(`Direct Vrbo ${pmcLabel}`, formatMoney(-directVrbo.filter((item) =>
-      receiptExpenseCategory(item) === "Direct Vrbo management commission").reduce((sum, item) => sum + item.amount, 0)))}
+    ${showDirectVrbo ? receiptLine(`Direct Vrbo ${pmcLabel}`, formatMoney(-directVrbo.filter((item) =>
+      receiptExpenseCategory(item) === "Direct Vrbo management commission").reduce((sum, item) => sum + item.amount, 0))) : ""}
     ${receiptLine(pmcLabel, formatMoney(-pmc || 0))}
-    ${receiptLine("Direct Vrbo cleaning", formatMoney(-directVrbo.filter((item) =>
-      receiptExpenseCategory(item) === "Direct Vrbo cleaning").reduce((sum, item) => sum + item.amount, 0)))}
+    ${showDirectVrbo ? receiptLine("Direct Vrbo cleaning", formatMoney(-directVrbo.filter((item) =>
+      receiptExpenseCategory(item) === "Direct Vrbo cleaning").reduce((sum, item) => sum + item.amount, 0))) : ""}
     ${receiptLine("Owner-stay cleaning", formatMoney(-ownerStayCleaning || 0))}
     ${receiptLine("Expenses/Adjustments/credits (see account ledger)", formatMoney(-listedExpenseTotal || 0))}
   </dl><dl>
-    <div data-calculated-owner-payout><dt>${isDraft ? "Calculated net payout / draft" : "Calculated owner payout"}</dt><dd>${formatMoney(ownerPayout)}</dd></div>
+    ${receiptLine(isDraft ? "Owner net payout / draft" : "Owner net", formatMoney(ownerPayout), true)}
     <!-- annual-ach-summary -->
   </dl></section>
   ${expenseList}`;

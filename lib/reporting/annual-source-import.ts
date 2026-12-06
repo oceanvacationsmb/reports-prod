@@ -66,6 +66,10 @@ export type AnnualImport = {
 
 const empty = (): ImportTotals => ({ gross: 0, cleaning: 0, ownerStay: 0, taxes: 0, commission: 0, cardFees: 0, payout: 0, draft: 0, scheduled: 0, januaryNet: 0, januaryRows: 0, rows: 0 });
 const normalize = (value: string) => value.toLowerCase().replace(/[^a-z0-9]/g, "");
+
+export function showsAnnualDirectVrbo(name: string) {
+  return ["11313carl", "carlhrichards"].includes(normalize(name));
+}
 const propertyCode = (value: string) => normalize(value.replace(/^(?:nmb|mb|gc|gcssb)\s*-\s*/i, ""));
 
 export function eligibleForAnnual1099(name: string) {
@@ -263,7 +267,6 @@ export function inspectAnnualCsv(text: string, kind: "ach" | "guesty", year: str
 
 // Approved 2026 annual statement adjustments, in cents.
 const approved2026AchAdjustments: Record<string, { difference: number; processedNet?: number }> = {
-  yencfrench: { difference: -99999, processedNet: 1508519 },
   gsdinvestmentsllc: { difference: -15500, processedNet: 2931381 },
   ghorevocabletrust: { difference: 551083 }
 };

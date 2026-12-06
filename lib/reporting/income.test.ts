@@ -328,11 +328,12 @@ it("keeps annual receipt rows and a performance box when an owner has no Vrbo or
   const receipt = (html: string) => html.match(/aria-label="Annual payout receipt"[\s\S]*?<\/section>/)?.[0] || "";
   const screenReceipt = receipt(screen.html);
   assert.equal(screenReceipt, receipt(printed.html));
-  for (const label of ["Gross Rentals", "Vrbo direct deposit to owner", "Total Gross payout", "Other channel commission",
-    "Net accommodation", "Direct Vrbo PMC", "Direct Vrbo cleaning", "Net ACH received", "Total received"]) {
+  for (const label of ["Gross Rentals", "Total Gross payout", "Other channel commission",
+    "Net accommodation", "Owner net", "ACH processed"]) {
     assert.ok(screenReceipt.includes(label), label);
   }
-  assert.ok(screenReceipt.includes("<dt>Net ACH received</dt><dd>—</dd>"));
+  assert.ok(screenReceipt.includes("<dt>ACH processed</dt><dd>—</dd>"));
+  assert.doesNotMatch(screenReceipt, /Direct Vrbo|Vrbo direct deposit/i);
   assert.ok(screen.html.includes("Actual Gross Revenue"));
 });
 
@@ -394,12 +395,11 @@ it("reconciles the annual receipt to processed ACH without showing payment excep
   const summary = { ownerPayout: 16040.18, statementMonth12: -45, directVrboDeposit: 0 };
   const payment = { date, timestamp: dateValue(date), kind: "payout" as const, amount: 1508519, pending: false };
   const receipt = annualPaymentReceiptHtml(2026, summary, [payment], "Yen C. French");
-  assert.doesNotMatch(receipt, /ACH reconciliation adjustment|Pending December excluded|999\.99/);
-  assert.match(receipt, /Net ACH received<\/dt><dd>\$15,085\.19/);
-  assert.match(receipt, /Remaining ACH balance<\/dt><dd>\$0\.00/);
+  assert.doesNotMatch(receipt, /ACH reconciliation adjustment|Vrbo direct deposit/);
+  assert.match(receipt, /ACH processed<\/dt><dd>\$15,085\.19/);
+  assert.match(receipt, /Remaining ACH balance<\/dt><dd>\$999\.99/);
   assert.doesNotMatch(receipt, /Amount due|Overpaid|Underpaid|OVP|UDP/i);
   const over = annualPaymentReceiptHtml(2026, summary, [{ ...payment, amount: 1618518 }], "Yen C. French");
-  assert.match(over, /ACH reconciliation adjustment<\/dt><dd>\$100\.00/);
-  assert.doesNotMatch(over, /Remaining ACH balance/);
+  assert.match(over, /Remaining ACH balance<\/dt><dd>\$0\.00/);
   assert.doesNotMatch(over, /Amount due|Overpaid|Underpaid|OVP|UDP/i);
 });
