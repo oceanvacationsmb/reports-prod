@@ -1678,7 +1678,7 @@ export function buildOwnerReport(
           <small class="annual-property-address">${escapeHtml(statementPropertyAddress(revenueProperties[0], properties, reportRows))}</small></div>` : ""}
         ${annualPerformance(owner.projectedRevenue || 0, summary.combinedGrossPayout)}`;
     const paymentReceipt = annualPaymentReceiptHtml(year, annualSummary,
-      (entries || []).map((entry) => ({ ...entry, timestamp: dateValue(entry.date) })));
+      (entries || []).map((entry) => ({ ...entry, timestamp: dateValue(entry.date) })), recipient);
     return {
       title: `${recipient} — Annual Owner Summary`,
       periodLabel: reportPeriod,

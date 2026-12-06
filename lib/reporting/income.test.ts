@@ -393,11 +393,13 @@ it("reconciles the annual receipt to processed ACH without showing payment excep
   const date = "02/05/2026";
   const summary = { ownerPayout: 16040.18, statementMonth12: -45, directVrboDeposit: 0 };
   const payment = { date, timestamp: dateValue(date), kind: "payout" as const, amount: 1508519, pending: false };
-  const receipt = annualPaymentReceiptHtml(2026, summary, [payment]);
+  const receipt = annualPaymentReceiptHtml(2026, summary, [payment], "Yen C. French");
   assert.match(receipt, /ACH reconciliation adjustment<\/dt><dd>-\$999\.99/);
   assert.match(receipt, /Net ACH received<\/dt><dd>\$15,085\.19/);
+  assert.match(receipt, /Remaining ACH balance<\/dt><dd>\$0\.00/);
   assert.doesNotMatch(receipt, /Amount due|Overpaid|Underpaid|OVP|UDP/i);
-  const over = annualPaymentReceiptHtml(2026, summary, [{ ...payment, amount: 1618518 }]);
+  const over = annualPaymentReceiptHtml(2026, summary, [{ ...payment, amount: 1618518 }], "Yen C. French");
   assert.match(over, /ACH reconciliation adjustment<\/dt><dd>\$100\.00/);
+  assert.doesNotMatch(over, /Remaining ACH balance/);
   assert.doesNotMatch(over, /Amount due|Overpaid|Underpaid|OVP|UDP/i);
 });
