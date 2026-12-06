@@ -5660,3 +5660,16 @@ a.closeout-document {
     line-height: 1.2;
   }
 }
+
+.property-performance-address {
+  margin: 0 0 0.75rem;
+  color: var(--muted);
+}
+
+.owner-portal-overview {
+  margin-bottom: 1rem;
+}
+
+.owner-statement-single-property .property-header {
+  display: none;
+}

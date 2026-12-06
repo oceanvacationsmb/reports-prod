@@ -161,12 +161,11 @@ export function OwnerMessenger({ owners, onUnreadChange, view }: {
     if (await perform(body, !editing && kind === "send" ? attachments : [])) clear();
   }
 
-  return (
-    <section className="panel owner-messenger">
-      {view !== "requests" && <form ref={editor} onSubmit={submit}>
+  const messageForm = (
+      <form ref={editor} onSubmit={submit}>
         <fieldset disabled={busy}>
           <legend>{editing ? "Edit saved message" : "New message"}</legend>
-          {(!editing || editing.kind === "announcement") && <>
+          {(!editing || view === "announcements") && <>
             <label>{view === "announcements" ? "Audience" : "Recipient"}<select ref={audience} value={recipient} onChange={(event) => setRecipient(event.target.value)}>
               <option value="">All owners</option>
               {owners.map((owner) => <option key={owner._id} value={owner._id}>{owner.name}</option>)}
@@ -203,7 +202,12 @@ export function OwnerMessenger({ owners, onUnreadChange, view }: {
           <button className="primary-action" type="submit">{editing ? "Save changes" : kind === "send" ? "Send email" : "Publish announcement"}</button>
           {editing && <button className="secondary-action" type="button" onClick={clear}>Cancel</button>}
         </fieldset>
-      </form>}
+      </form>
+  );
+
+  return (
+    <section className="panel owner-messenger">
+      {view !== "requests" && !editing && messageForm}
       {status && <p role="status">{status}</p>}
       {view === "requests" ? <>
       <h2>Inbox{incomingCount !== undefined && ` (${incomingCount})`}</h2>
@@ -233,12 +237,12 @@ export function OwnerMessenger({ owners, onUnreadChange, view }: {
           : "All owners"}</p>}
         <p>{item.message}</p>
         {!!item.attachmentNames?.length && <p>Attachments: {item.attachmentNames.join(", ")}</p>}
-        <button disabled={busy} className="secondary-action" onClick={() => {
+        {editing?._id === item._id ? messageForm : <button type="button" disabled={busy} className="secondary-action" onClick={() => {
           setEditing(item);
           setSubject(item.subject);
           setMessage(item.message);
           if (item.kind === "announcement") setRecipient(item.ownerId ?? "");
-        }}>Edit saved copy</button>
+        }}>Edit saved copy</button>}
         {item.kind === "announcement" && <button disabled={busy} className="secondary-action"
           onClick={() => void perform({ action: item.active ? "deactivate" : "reactivate", id: item._id })}>
           {item.active ? "Deactivate" : "Reactivate"}

@@ -12,6 +12,8 @@ type PortalReport = {
   title: string;
   periodLabel: string;
   html: string;
+  performanceHtml?: string;
+  yearToDateHtml?: string;
   summary: Record<string, number | string>;
 };
 
@@ -253,6 +255,10 @@ export function OwnerPortal({ user }: { user: SessionUser }) {
 
   const selectedProperty = data?.calendarProperties.find((property) => property.name === calendarProperty);
 
+  const report = data?.report;
+  const overview = (report?.performanceHtml || "") + (report?.yearToDateHtml || "");
+  const statementHtml = report?.html.replace(report.performanceHtml || "", "").replace(report.yearToDateHtml || "", "");
+
   return (
     <main className="owner-statement-shell">
       {user.role === "owner" && <OwnerAnnouncements />}
@@ -280,6 +286,11 @@ export function OwnerPortal({ user }: { user: SessionUser }) {
           {annualDocumentsOpen && <AnnualDocuments key={year} year={year} />}
         </div>}
       </header>
+
+      {!busy && !error && overview && <div className="report-preview owner-statement-preview owner-portal-overview">
+        <section className="report-document" aria-label="Property performance and year to date"
+          dangerouslySetInnerHTML={{ __html: overview }} />
+      </div>}
 
       <section className="control-grid owner-statement-controls">
         <div className="owner-statement-period">
@@ -397,8 +408,9 @@ export function OwnerPortal({ user }: { user: SessionUser }) {
           </div>
         )}
         {!busy && error && <div className="message error owner-statement-message">{error}</div>}
-        {!busy && !error && data?.report && (
-          <div className="report-preview owner-statement-preview" dangerouslySetInnerHTML={{ __html: data.report.html }} />
+        {!busy && !error && statementHtml && (
+          <div className={`report-preview owner-statement-preview${data?.calendarProperties.length === 1 ? " owner-statement-single-property" : ""}`}
+            dangerouslySetInnerHTML={{ __html: statementHtml }} />
         )}
       </section>
     </main>

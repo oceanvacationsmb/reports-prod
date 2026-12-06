@@ -472,7 +472,7 @@ function propertyPerformanceTotals(items: PropertyPerformance[]) {
   return { gross: sum("gross"), projected: sum("projected"), comparable: items.every((item) => item.projected > 0) };
 }
 
-function propertyPerformanceHtml(items: PropertyPerformance[], accommodationMonth?: string) {
+function propertyPerformanceHtml(items: PropertyPerformance[], accommodationMonth?: string, address?: string) {
   const total = propertyPerformanceTotals(items);
   const showAccommodation = items.some((item) => item.accommodation);
   const accommodationAmounts = (amounts?: PropertyPerformance["accommodation"]) => {
@@ -538,6 +538,7 @@ function propertyPerformanceHtml(items: PropertyPerformance[], accommodationMont
   }).join("");
   return `<section id="property-performance" class="property-performance"${showAccommodation ? ' data-accommodation-progress="true"' : ""} aria-label="Property performance">
     <h2>Property Performance</h2>
+    ${address ? `<p class="property-performance-address">${escapeHtml(address)}</p>` : ""}
     ${content}
     <small>Gross rental includes applicable taxes, fees, and booking channel commissions before deductions.</small>
   </section>`;
@@ -1764,7 +1765,7 @@ export function buildOwnerReport(
   const statementYear = Number(period.startDate.slice(0, 4));
   const cleaningPayment = request.reportKey === "statement" ? confirmedCleaningPayment(owner, statementYear, request.month) : 0;
   if (owner.type === "draft" && cleaningPayment) baseSummary.draftDue = total.draftDue - cleaningPayment;
-  const summary = ownerStayRows.length ? { ...baseSummary, ownerStay: ownerStayTotal } : baseSummary;
+  const summary = { ...baseSummary, ownerStay: ownerStayTotal };
   function displaySummary(metrics: Record<string, string | number>) {
     if (owner.name.trim().toUpperCase() !== "ERAN MARON" || metrics.recurringCharges !== 0) return metrics;
     const { recurringCharges, ...visibleMetrics } = metrics;
@@ -1848,7 +1849,10 @@ export function buildOwnerReport(
         figuresForProperty.accommodation = { current: selectedMonth ? (current === null ? null : current / 100) : yearToDate, yearToDate };
       }
     }
-    performance = propertyPerformanceHtml(figures, request.month ? monthLabels[request.month - 1] : undefined);
+    const listing = assigned.length === 1 ? assigned[0] : undefined;
+    const address = listing ? statementPropertyAddress(listing, properties, reportRows) : "";
+    performance = propertyPerformanceHtml(figures, request.month ? monthLabels[request.month - 1] : undefined,
+      address === listing ? undefined : address);
   }
   const dba = owner.w9BusinessName?.trim();
   const statementHeader = `<address class="annual-company-details">
