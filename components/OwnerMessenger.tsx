@@ -134,6 +134,7 @@ export function OwnerMessenger({ owners, onUnreadChange, view }: {
   }
 
   function clear() {
+    if (editing?.kind === "announcement") setRecipient("");
     setEditing(undefined);
     setSubject("");
     setMessage("");
@@ -143,7 +144,7 @@ export function OwnerMessenger({ owners, onUnreadChange, view }: {
   async function submit(event: FormEvent) {
     event.preventDefault();
     const body = editing
-      ? { action: "edit", id: editing._id, subject, message }
+      ? { action: "edit", id: editing._id, ownerId: editing.kind === "announcement" ? recipient : undefined, subject, message }
       : {
         action: kind, id: kind === "send" ? crypto.randomUUID() : undefined,
         ownerId: recipient === "accountant" ? "" : recipient,
@@ -157,10 +158,12 @@ export function OwnerMessenger({ owners, onUnreadChange, view }: {
       {view !== "requests" && <form onSubmit={submit}>
         <fieldset disabled={busy}>
           <legend>{editing ? "Edit saved message" : "New message"}</legend>
-          {!editing && <>
-            <label>Recipient<select value={recipient} onChange={(event) => setRecipient(event.target.value)}>
+          {(!editing || editing.kind === "announcement") && <>
+            <label>{view === "announcements" ? "Audience" : "Recipient"}<select value={recipient} onChange={(event) => setRecipient(event.target.value)}>
               <option value="">All owners</option>
               {owners.map((owner) => <option key={owner._id} value={owner._id}>{owner.name}</option>)}
+              {editing?.ownerId && !owners.some((owner) => owner._id === editing.ownerId) &&
+                <option value={editing.ownerId}>Previously selected owner</option>}
               {kind === "send" && <option value="accountant">Accountant</option>}
             </select></label>
             {recipient === "accountant" && <label>Accountant email<input type="email" required value={recipientEmail} onChange={(event) => setRecipientEmail(event.target.value)} /></label>}
@@ -222,7 +225,12 @@ export function OwnerMessenger({ owners, onUnreadChange, view }: {
           : "All owners"}</p>}
         <p>{item.message}</p>
         {!!item.attachmentNames?.length && <p>Attachments: {item.attachmentNames.join(", ")}</p>}
-        <button disabled={busy} className="secondary-action" onClick={() => { setEditing(item); setSubject(item.subject); setMessage(item.message); }}>Edit saved copy</button>
+        <button disabled={busy} className="secondary-action" onClick={() => {
+          setEditing(item);
+          setSubject(item.subject);
+          setMessage(item.message);
+          if (item.kind === "announcement") setRecipient(item.ownerId ?? "");
+        }}>Edit saved copy</button>
         {item.kind === "announcement" && <button disabled={busy} className="secondary-action"
           onClick={() => void perform({ action: item.active ? "deactivate" : "reactivate", id: item._id })}>
           {item.active ? "Deactivate" : "Reactivate"}

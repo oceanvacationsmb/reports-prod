@@ -37,7 +37,7 @@ const ownerSelection = z.string().regex(/^(?:[a-f\d]{24})?$/i);
 const changes = z.discriminatedUnion("action", [
   z.object({ action: z.literal("announce"), ownerId: ownerSelection, ...content }),
   z.object({ action: z.literal("send"), id: identity, ownerId: ownerSelection, recipientEmail: z.string().email().max(254).optional(), ...content }),
-  z.object({ action: z.literal("edit"), id: identity, ...content }),
+  z.object({ action: z.literal("edit"), id: identity, ownerId: ownerSelection.optional(), ...content }),
   z.object({ action: z.literal("deactivate"), id: identity }),
   z.object({ action: z.literal("reactivate"), id: identity }),
   z.object({ action: z.literal("delete"), id: identity })
@@ -152,7 +152,14 @@ export async function POST(req: NextRequest) {
     if (action.action === "edit") {
       const current = await records.findOne({ _id: action.id });
       if (!current || (current.kind === "email" && current.delivered === undefined)) throw problem("This record cannot be edited now.", 409);
-      await records.updateOne({ _id: action.id }, { $set: { subject: action.subject, message: action.message } });
+      const changesAudience = current.kind === "announcement" && action.ownerId !== undefined && action.ownerId !== current.ownerId;
+      if (changesAudience && action.ownerId && !await Owner.exists({ _id: action.ownerId, archived: { $ne: true } })) {
+        throw problem("Owner unavailable.", 404);
+      }
+      await records.updateOne({ _id: action.id }, { $set: {
+        subject: action.subject, message: action.message,
+        ...(changesAudience ? { ownerId: action.ownerId } : {})
+      } });
     } else if (action.action === "deactivate") {
       await records.updateOne({ _id: action.id, kind: "announcement" }, { $set: { active: false } });
     } else if (action.action === "reactivate") {
