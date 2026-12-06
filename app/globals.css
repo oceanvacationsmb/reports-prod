@@ -5310,6 +5310,10 @@ tr:last-child td {
   padding: 4px 0;
 }
 
+.annual-payout-receipt dl:has(> [data-ach-reconciled]) > [data-calculated-owner-payout] {
+  display: none;
+}
+
 .annual-payout-receipt dd {
   margin: 0;
   text-align: right;

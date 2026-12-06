@@ -39,11 +39,12 @@ export type ReportRequest = {
 export function annualAchHistoryHtml(
   entries: Omit<AnnualAchEntry, "timestamp">[] = [],
   year: number,
-  summary: Record<string, number | string>
+  summary: Record<string, number | string>,
+  ownerName?: string
 ) {
   const transactions = entries.map((entry) => ({ ...entry, timestamp: dateValue(entry.date) }))
     .sort((a, b) => a.timestamp - b.timestamp);
-  const payment = buildOwnerPaymentCheck(year, summary, transactions);
+  const payment = buildOwnerPaymentCheck(year, summary, transactions, ownerName);
   const completedNet = payment.processedNet;
   const signedAmount = (entry: Omit<AnnualAchEntry, "timestamp">) => entry.kind === "draft" ? -entry.amount : entry.amount;
   const rows = payment.months.slice(payment.firstMonth - 1, payment.lastMonth).map(({ statement, transactions: monthly }, index) => {
@@ -51,17 +52,17 @@ export function annualAchHistoryHtml(
     const pending = monthly.some((entry) => entry.pending) || (month === 12 && payment.decemberPending);
     const status = pending ? "Pending" : monthly.length ? "Processed" : "—";
     return `<tr><td>${new Date(year, month, 0).toLocaleDateString("en-US")}</td>
-      <td>${typeof statement === "number" ? formatMoney(statement) : "—"}</td>
+      ${payment.reconciled ? "" : `<td>${typeof statement === "number" ? formatMoney(statement) : "—"}</td>`}
       <td>${monthly.map((entry) => `${formatMoney(signedAmount(entry) / 100)} ${entry.kind}${entry.pending ? " (pending)" : ""}`).join("<br>") || "—"}</td>
       <td>${monthly.map((entry) => escapeHtml(entry.date)).join("<br>") || "—"}</td>
       <td>${status}</td></tr>`;
   }).join("");
   const annual = summary.ownerPayout;
   return `<section class="report-document annual-ach-section"><h3>ACH transactions - ${formatMoney(completedNet / 100)}</h3><div class="table-wrap"><table>
-    <thead><tr><th>Statement date</th><th>Statement amount</th><th>ACH activity</th><th>Date</th><th>Status</th></tr></thead>
+    <thead><tr><th>Statement date</th>${payment.reconciled ? "" : "<th>Statement amount</th>"}<th>ACH activity</th><th>Date</th><th>Status</th></tr></thead>
     <tbody>${rows}</tbody>
-    <tfoot><tr><th>Full-year statement total</th><td>${typeof annual === "number" ? formatMoney(annual) : "—"}</td><td colspan="3"></td></tr>
-    <tr><th>Net ACH received</th><td>—</td><td>${formatMoney(completedNet / 100)}</td><td colspan="2"></td></tr></tfoot></table></div></section>`;
+    <tfoot>${payment.reconciled ? "" : `<tr><th>Full-year statement total</th><td>${typeof annual === "number" ? formatMoney(annual) : "—"}</td><td colspan="3"></td></tr>`}
+    <tr><th>Net ACH received</th>${payment.reconciled ? "" : "<td>—</td>"}<td>${formatMoney(completedNet / 100)}</td><td colspan="2"></td></tr></tfoot></table></div></section>`;
 }
 
 type ReportResult = {
@@ -1264,7 +1265,7 @@ function current1099Receipt(owner: OwnerLike, rows: CalculatedReservation[], exp
     ${receiptLine("Owner-stay cleaning", formatMoney(-ownerStayCleaning || 0))}
     ${receiptLine("Expenses/Adjustments/credits (see account ledger)", formatMoney(-listedExpenseTotal || 0))}
   </dl><dl>
-    ${receiptLine(isDraft ? "Calculated net payout / draft" : "Calculated owner payout", formatMoney(ownerPayout))}
+    <div data-calculated-owner-payout><dt>${isDraft ? "Calculated net payout / draft" : "Calculated owner payout"}</dt><dd>${formatMoney(ownerPayout)}</dd></div>
     <!-- annual-ach-summary -->
   </dl></section>
   ${expenseList}`;
@@ -1685,7 +1686,7 @@ export function buildOwnerReport(
       summary: annualSummary,
       html: reportShell(`${recipient} — Annual Owner Summary`, reportPeriod,
         `${projectedCards ? `<section class="property-performance annual-payout-receipt annual-performance-summary"><h2>Property Performance</h2>${projectedCards}</section>` : ""}${body.replace("<!-- annual-ach-summary -->", paymentReceipt)}`, {}, headerDetails, "Annual Owner Summary")
-        + (entries ? annualAchHistoryHtml(entries, year, annualSummary) : "")
+        + (entries ? annualAchHistoryHtml(entries, year, annualSummary, recipient) : "")
     };
   }
 

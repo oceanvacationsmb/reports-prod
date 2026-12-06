@@ -14,13 +14,13 @@ export function annualPaymentReceiptHtml(
   const line = (label: string, value: string) => `<div data-annual-ach-receipt-row><dt>${label}</dt><dd>${value}</dd></div>`;
   const deposit = summary.directVrboDeposit;
   return [
-    hasVerifiedAch && payment.decemberPending && typeof payment.december === "number" && payment.december !== 0
+    !payment.reconciled && hasVerifiedAch && payment.decemberPending && typeof payment.december === "number" && payment.december !== 0
       ? line("Pending December excluded", money(-payment.december)) : "",
-    payment.difference ? line("ACH reconciliation adjustment", money(payment.difference / 100)) : "",
-    payment.reconciled ? line("Remaining ACH balance", money(0)) : "",
+    !payment.reconciled && payment.difference ? line("ACH reconciliation adjustment", money(payment.difference / 100)) : "",
     line("Net ACH received", hasVerifiedAch ? money(payment.processedNet / 100) : "—"),
     line("Vrbo direct deposit received", typeof deposit === "number" ? money(deposit) : "—"),
     line("Total received", hasVerifiedAch && typeof deposit === "number"
-      ? money(payment.processedNet / 100 + deposit) : "—")
+      ? money(payment.processedNet / 100 + deposit) : "—"),
+    payment.reconciled ? `<div data-annual-ach-receipt-row data-ach-reconciled><dt>Remaining ACH balance</dt><dd>${money(0)}</dd></div>` : ""
   ].join("");
 }
