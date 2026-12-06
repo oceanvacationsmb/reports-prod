@@ -9,8 +9,9 @@ export const ownerW9Fields = {
 };
 
 function encryptionKey() {
-  const key = process.env.OWNER_W9_ENCRYPTION_KEY || "";
-  if (!/^[a-f\d]{64}$/i.test(key)) throw new Error("Owner W-9 encryption key is not configured.");
+  const key = process.env.OWNER_W9_ENCRYPTION_KEY?.trim();
+  if (!key) throw new Error("OWNER_W9_ENCRYPTION_KEY is missing from this deployment.");
+  if (!/^[a-f\d]{64}$/i.test(key)) throw new Error("OWNER_W9_ENCRYPTION_KEY must contain exactly 64 hexadecimal characters.");
   return Buffer.from(key, "hex");
 }
 
@@ -33,10 +34,16 @@ export function readOwnerTin(record?: { w9TinType?: string; w9TinEncrypted?: str
   const type = record?.w9TinType;
   if ((type !== "EIN" && type !== "SSN") || !record?.w9TinEncrypted) return null;
   const [iv, tag, ciphertext] = record.w9TinEncrypted.split(".").map((value) => Buffer.from(value, "base64url"));
-  const decipher = createDecipheriv("aes-256-gcm", encryptionKey(), iv);
-  decipher.setAAD(Buffer.from(type));
-  decipher.setAuthTag(tag);
-  const digits = Buffer.concat([decipher.update(ciphertext), decipher.final()]).toString("utf8");
+  const key = encryptionKey();
+  let digits: string;
+  try {
+    const decipher = createDecipheriv("aes-256-gcm", key, iv);
+    decipher.setAAD(Buffer.from(type));
+    decipher.setAuthTag(tag);
+    digits = Buffer.concat([decipher.update(ciphertext), decipher.final()]).toString("utf8");
+  } catch {
+    throw new Error("The saved owner tax ID could not be decrypted with this deployment’s W-9 key.");
+  }
   if (!/^\d{9}$/.test(digits)) throw new Error("Stored owner tax ID is invalid.");
   const value = type === "EIN" ? digits.replace(/^(\d{2})(\d{7})$/, "$1-$2")
     : digits.replace(/^(\d{3})(\d{2})(\d{4})$/, "$1-$2-$3");

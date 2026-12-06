@@ -529,7 +529,9 @@ export function DashboardApp({ user }: { user: SessionUser }) {
     let active = true;
     void readTaxId(selectedOwnerId).then((value) => {
       if (active) setTaxIdDisplay(value);
-    }).catch(() => { if (active) setTaxIdError("The owner tax ID could not be loaded."); });
+    }).catch((error: unknown) => {
+      if (active) setTaxIdError(error instanceof Error ? error.message : "The owner tax ID could not be loaded.");
+    });
     return () => { active = false; };
   }, [adminAnnual, selectedOwnerId, readTaxId]);
   const [generatedSelection, setGeneratedSelection] = useState("");
@@ -2885,7 +2887,7 @@ export function DashboardApp({ user }: { user: SessionUser }) {
                   {selectedOwner?.w9TinLast4 && <button type="button" className="secondary-action"
                     onClick={() => {
                       if (taxIdDisplay?.ownerId === ownerEditingId) setTaxIdDisplay(null);
-                      else void readTaxId(ownerEditingId).then(setTaxIdDisplay).catch(() => setTaxIdError("The owner tax ID could not be loaded."));
+                      else void readTaxId(ownerEditingId).then(setTaxIdDisplay).catch((error: unknown) => setTaxIdError(error instanceof Error ? error.message : "The owner tax ID could not be loaded."));
                     }}>{taxIdDisplay?.ownerId === ownerEditingId ? "Hide tax ID" : "Show saved tax ID"}</button>}
                   {taxIdDisplay?.ownerId === ownerEditingId && <span>{taxIdDisplay.type} {taxIdDisplay.value}</span>}
                 </div>}
