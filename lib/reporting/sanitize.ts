@@ -9,7 +9,9 @@ export function ownerAnnualReportHtml(html: string, detailed: boolean, progress:
   const gross = /<!-- annual-gross-start -->[\s\S]*?<!-- annual-gross-end -->/;
   const performance = /<!-- annual-progress-start -->[\s\S]*?<!-- annual-progress-end -->/;
   if (!gross.test(html) || !performance.test(html)) return null;
-  const result = detailed ? html : html.replace(gross, "");
+  // Also remove the unmarked reservation sections in previously approved HTML snapshots.
+  const ownerCopy = html.replace(/<section class="property-section"><h2>[^<]* Reservations<\/h2>\s*<div class="table-wrap">\s*<table[\s\S]*?<\/section>/gi, "");
+  const result = detailed ? ownerCopy : ownerCopy.replace(gross, "");
   return detailed && progress ? result : result.replace(performance, "");
 }
 

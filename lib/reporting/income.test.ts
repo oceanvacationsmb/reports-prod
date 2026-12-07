@@ -484,11 +484,13 @@ it("keeps the approved annual statement figures while independently controlling 
     year: 2026, reportKey: "1099", current1099: true, annualRecipientCopy: true,
     annualAchEntries: [{ date: "09/05/2026", kind: "payout", amount: 58600, pending: false }]
   });
+  assert.match(report.html, /Cottage Reservations/);
   const before = { ...report.summary };
   for (const detailed of [false, true]) {
     for (const progress of [false, true]) {
       const copy = ownerAnnualReportHtml(report.html, detailed, progress);
       assert.ok(copy);
+      assert.doesNotMatch(copy, /Cottage Reservations|Guest Name/);
       assert.equal(copy.includes("Gross Payout"), detailed);
       assert.equal(copy.includes("Guest cleaning fees"), detailed);
       assert.equal(copy.includes("Property Performance"), detailed && progress);
