@@ -5815,3 +5815,58 @@ a.closeout-document {
   justify-content: flex-end;
   flex-wrap: wrap;
 }
+
+.payout-statement, .payout-statement :is(h1, h2, h3, p, span, address, table, dl) {
+  font-family: Arial, "Segoe UI", sans-serif;
+  font-style: normal;
+}
+.payout-statement .annual-report-hero > p {
+  color: #000;
+  font-size: 1.2em;
+}
+.payout-statement .annual-report-hero > span {
+  color: #000;
+  font-weight: 700;
+}
+.payout-statement .annual-report-hero[data-annual-summary-in-header] > .statement-year-to-date {
+  border-left: 1px solid var(--line-strong);
+  padding-left: 1rem;
+  text-align: left;
+}
+.payout-statement .annual-report-hero[data-annual-summary-in-header] > span,
+.payout-statement .annual-report-hero > .statement-year-to-date > h2 {
+  text-align: center;
+}
+.payout-statement .annual-report-hero > .statement-year-to-date .payout-statement-lines > div {
+  justify-content: space-between;
+  flex-wrap: nowrap;
+}
+.payout-statement .annual-report-hero > .admin-year-gross {
+  grid-column: 1 / -1;
+  grid-row: 1;
+  justify-self: center;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.payout-statement .annual-report-hero:has(> .admin-year-gross) > h1 { grid-area: 2 / 1 / 3 / -1; }
+.payout-statement .annual-report-hero:has(> .admin-year-gross) > p { grid-area: 3 / 1; }
+.payout-statement .annual-report-hero:has(> .admin-year-gross) > span { grid-area: 3 / 2; }
+.payout-statement .annual-report-hero:has(> .admin-year-gross) > .annual-company-details { grid-area: 4 / 1; }
+.payout-statement .annual-report-hero:has(> .admin-year-gross) > .annual-owner-details { grid-area: 5 / 1; }
+.payout-statement .annual-report-hero:has(> .admin-year-gross) > .statement-year-to-date { grid-area: 4 / 2 / 6 / 3; }
+.payout-statement .statement-month-summary,
+.payout-statement table thead :is(th, td) {
+  background: #fff;
+  color: #000;
+}
+.payout-statement table tbody tr:nth-child(odd) :is(th, td),
+.payout-statement table:has(tbody > tr:nth-child(odd):last-child) tfoot :is(th, td) {
+  background: #f0f0f0;
+}
+.payout-statement table:has(tbody > tr:nth-child(odd):last-child) tfoot :is(th, td) {
+  background: #fff;
+}
+.payout-statement table:has(tbody > tr:nth-child(even):last-child) tfoot :is(th, td) {
+  background: #f0f0f0;
+}
