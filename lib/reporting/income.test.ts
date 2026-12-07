@@ -379,12 +379,12 @@ it("splits Eran's cleaning from January 2027 and reduces the draft only by confi
 });
 
 
-it("includes a property expense action on empty admin tables for payout owners", () => {
+it("keeps the property expenses table without an inline add button", () => {
   const owner: OwnerLike = { _id: "owner", name: "Payout Owner", type: "payout", percent: 0, properties: ["NMB - 1501"] };
   const request = { reportKey: "statement" as const, year: 2027, month: 2 };
   const admin = buildOwnerReport(owner, [], [], settings, request);
   const portal = buildOwnerReport(owner, [], [], settings, { ...request, readOnly: true });
-  assert.match(admin.html, /data-report-action="add-expense" data-report-property="NMB - 1501"/);
+  assert.doesNotMatch(admin.html, /data-report-action="add-expense"/);
   assert.doesNotMatch(stripReportEditControls(admin.html), /Add Property Expense/);
   assert.match(portal.html, /No reservations found/);
   assert.match(portal.html, /Property Expenses/);
@@ -418,9 +418,11 @@ it("groups the annual booking deductions without changing recorded amounts or ex
   assert.match(pdf.html, /Guest cleaning fees<\/dt><dd>-\$100\.00/);
   assert.match(pdf.html, /Booking fees, taxes, linens, channel commission, credit card processing fees, insurance<\/dt><dd>-\$200\.00/);
   assert.doesNotMatch(pdf.html, /annual-fee-review|Was -\$20\.00/);
-  if (process.env.VERCEL_ENV !== "production") {
-    assert.match(screen.html, /Was -\$20\.00 · \+\$180\.00 in grouped deductions/);
-  }
+  assert.match(screen.html, /insurance<\/dt><dd><span data-owner-booking-fees="-\$200\.00">-\$20\.00/);
+  assert.match(screen.html, /<strong>PAF<\/strong> \$180\.00/);
+  assert.doesNotMatch(ownerAnnualReportHtml(screen.html, true, true) || "", /annual-admin-paf|\$180\.00/);
+  assert.match(ownerAnnualReportHtml(screen.html, true, true) || "", /insurance<\/dt><dd>-\$200\.00/);
+  assert.doesNotMatch(pdf.html, /annual-admin-paf/);
   const excluded = buildOwnerReport({ ...owner, name: "GHO REVOCABLE TRUST" }, rows, [], settings, request);
   assert.doesNotMatch(excluded.html, /annual-fee-review|Booking fees, taxes, linens/);
 });
@@ -444,6 +446,10 @@ it("includes Carl's direct Vrbo payment in 2026 property performance without cha
   assert.match(report.performanceHtml || "", /Year to date with direct Vrbo \$82,567\.08/);
   assert.equal(portal.performanceHtml, report.performanceHtml);
   assert.deepEqual(report.summary, baseline.summary);
+  const overview = { ...request, statementYearOverview: "admin" as const };
+  const annualLines = buildOwnerReport(owner, rows, expenses, settings, overview).yearToDateHtml || "";
+  assert.match(annualLines, /Vrbo Payout Paid To Owner<\/dt><dd>\$2,527\.87/);
+  assert.doesNotMatch(buildOwnerReport(owner, rows, expenses, settings, { ...overview, year: 2027 }).yearToDateHtml || "", /Vrbo Payout Paid To Owner/);
   for (const unadjusted of [
     buildOwnerReport(owner, rows, expenses, settings, { ...request, month: 7 }),
     buildOwnerReport(owner, rows, expenses, settings, { ...request, year: 2027 }),

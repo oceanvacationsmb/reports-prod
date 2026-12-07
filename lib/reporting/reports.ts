@@ -599,7 +599,7 @@ export function layoutSavedStatement(html: string, month: number, performance?: 
     const date = currentStatementHtml?.match(period)?.[1] ?? header.match(headerPeriod)?.[2] ?? html.match(period)?.[1];
     return insertOverview(header.replace(headerPeriod, "$1")) + intro + statementSummaryHeading(month, date);
   };
-  let body = html.replace(performanceSection, "").replace(ytdSection, "").replace(summaryHeading, "")
+  let body = html.replace(/<button\b[^>]*data-report-action="add-expense"[^>]*>[\s\S]*?<\/button>/gi, "").replace(performanceSection, "").replace(ytdSection, "").replace(summaryHeading, "")
     .replace(/(<header class="report-hero[^"]*"[^>]*>[\s\S]*?<h1[^>]*>)[^<]*(<\/h1>)/,
       (_match, start: string, end: string) => `${start}Statement${end}`);
   if (monthlyLines || /<div class="metric"><span>Owner Payout<\/span>/i.test(body)) {
@@ -902,7 +902,7 @@ function payoutStatementLines(summary: Record<string, number | string>, percent:
     grossPayout: "Gross Payout", cleaning: "Cleaning Fee", websiteVrboFee: "VRBO/Website Fee",
     netAccommodation: "Net Accommodation", pmc: `Property Management Commission (PMC) ${rate}`, recurringCharges: "Recurring Charges",
     expenses: "Management Reimbursements", ownerStay: "Owner Stay Cleaning", ownerPayout: "Net To Owner", draftDue: "Draft Due",
-    bookedNights: "Booked Nights"
+    bookedNights: "Booked Nights", directVrboDeposit: "Vrbo Payout Paid To Owner"
   };
   return `<dl class="payout-statement-lines">${Object.entries(labels).flatMap(([key, label]) => {
     const value = summary[key];
@@ -1369,17 +1369,15 @@ function current1099Receipt(owner: OwnerLike, rows: CalculatedReservation[], exp
     .reduce((sum, value) => sum + Math.round(value * 100), 0);
   const groupedBookingFeeCents = grossCents - cleaningCents - netAccommodationCents;
   const bookingFeeDifference = groupedBookingFeeCents - previousBookingFeeCents;
-  const bookingFeeReview = !recipientCopy && process.env.VERCEL_ENV !== "production" && bookingFeeDifference
-    ? `Was ${formatMoney(-previousBookingFeeCents / 100)} · ${bookingFeeDifference > 0 ? "+" : ""}${formatMoney(bookingFeeDifference / 100)} in grouped deductions`
-    : "";
-  const receiptLine = (label: string, value: string, divider = false, review = "") => {
+  const internalFee = usesGroupedBookingFees && !recipientCopy && bookingFeeDifference !== 0;
+  const receiptLine = (label: string, value: string, divider = false) => {
     const classes = [
       divider ? "annual-receipt-divider" : "",
       label === "Net accommodation" ? "annual-net-accommodation" : "",
       label === "Total Gross payout" || label === "Gross Payout" ? "annual-total-gross-payout" : ""
     ].filter(Boolean);
     const emphasize = label === "Total Gross payout" || label === "Gross Payout" || label === "Net accommodation";
-    return `<div${classes.length ? ` class="${classes.join(" ")}"` : ""}><dt>${emphasize ? `<strong>${escapeHtml(label)}</strong>` : escapeHtml(label)}</dt><dd>${emphasize ? `<strong>${value}</strong>` : value}${review ? ` <small class="annual-fee-review">${escapeHtml(review)}</small>` : ""}</dd></div>`;
+    return `<div${classes.length ? ` class="${classes.join(" ")}"` : ""}><dt>${emphasize ? `<strong>${escapeHtml(label)}</strong>` : escapeHtml(label)}</dt><dd>${emphasize ? `<strong>${value}</strong>` : value}</dd></div>`;
   };
   const pmcLabel = `PMC (${new Intl.NumberFormat("en-US", { style: "percent", maximumFractionDigits: 4 }).format(pmcPercent(owner))})`;
   expenseItems.sort((a, b) => a.year - b.year || a.month - b.month);
@@ -1400,7 +1398,9 @@ function current1099Receipt(owner: OwnerLike, rows: CalculatedReservation[], exp
       ${receiptLine("Gross Payout", formatMoney(total.grossPayout), true)}
       ${receiptLine("Guest cleaning fees", formatMoney(-cleaningCents / 100))}
       ${receiptLine("Booking fees, taxes, linens, channel commission, credit card processing fees, insurance",
-        formatMoney(-groupedBookingFeeCents / 100), false, bookingFeeReview)}
+        internalFee
+          ? `<span data-owner-booking-fees="${formatMoney(-groupedBookingFeeCents / 100)}">${formatMoney(-previousBookingFeeCents / 100)}</span>`
+          : formatMoney(-groupedBookingFeeCents / 100))}
     ` : `
     ${receiptLine("Gross Rentals", formatMoney(total.grossPayout))}
     ${showDirectVrbo ? receiptLine("Vrbo direct deposit to owner", directVrboDeposit === null ? "—" : formatMoney(directVrboDeposit)) : ""}
@@ -1426,7 +1426,7 @@ function current1099Receipt(owner: OwnerLike, rows: CalculatedReservation[], exp
   </dl><dl>
     ${receiptLine(isDraft ? "Owner net payout / draft" : "Owner net", formatMoney(ownerPayout), true)}
     <!-- annual-ach-summary -->
-  </dl></section>
+  </dl>${internalFee ? `<!-- annual-admin-paf-start --><div class="annual-admin-paf"><strong>PAF</strong> ${formatMoney(bookingFeeDifference / 100)}</div><!-- annual-admin-paf-end -->` : ""}</section>
   ${expenseList}`;
   return { body, directVrboDeposit, summary: { ownerPayout, pmc, grossPayout: total.grossPayout, combinedGrossPayout } };
 }
@@ -1579,8 +1579,6 @@ function byProperty(
           <h3 class="statement-subhead">Reservations</h3>
           ${statementReservationTable(guestRows, owner, readOnly, detailed)}
           ${ownerStayRows.length ? `<h3 class="statement-subhead">Owner Stays</h3>${ownerStayTable(ownerStayRows, readOnly)}` : ""}
-          ${!readOnly && property !== "Unassigned" ? `<button type="button" class="secondary-action small property-add-expense"
-            data-report-action="add-expense" data-report-property="${escapeHtml(property)}">Add Property Expense</button>` : ""}
           ${expensesTable(propertyExpenses, "Property Expenses", { includeProperty: false, readOnly })}
         </section>
       `;
@@ -2011,7 +2009,7 @@ export function buildOwnerReport(
           ? `<!-- admin-year-gross-start --><div class="admin-year-gross">${owner.type === "payout" ? payoutStatementLines({ grossPayout: propertyPerformanceTotals(figures).gross }, pmcPercent(owner)) : `<section class="metric-grid">${reportSummaryMetrics({ grossPayout: propertyPerformanceTotals(figures).gross })}</section>`}</div><!-- admin-year-gross-end -->` : "";
         yearToDateHtml = `<div class="statement-year-to-date"><h2>${request.statementYearOverview && owner.type === "payout" ? "Annual Summary" : request.statementYearOverview ? `${year} Full-Year Summary` : "Year-to-Date Summary"}</h2>
           ${request.statementYearOverview && owner.type === "payout"
-            ? payoutStatementLines(yearToDate, pmcPercent(owner))
+            ? payoutStatementLines({ ...yearToDate, directVrboDeposit: figures[0].directVrboDeposit ?? "" }, pmcPercent(owner))
             : `<section class="metric-grid">${reportSummaryMetrics(displaySummary(yearToDate))}</section>`}
           ${grossOverview}</div>`;
       }

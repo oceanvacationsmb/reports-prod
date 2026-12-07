@@ -5904,20 +5904,34 @@ a.closeout-document {
     font-weight: 700;
   }
 
-  :is(.report-document:has(.annual-payout-receipt), .annual-ach-section) table :is(th, td),
-  .report-document:has(.annual-payout-receipt) .annual-payout-receipt dl > div {
-    background: #fff;
-    color: #000;
-  }
+}
 
-  :is(.report-document:has(.annual-payout-receipt), .annual-ach-section) table tbody tr:nth-child(odd) :is(th, td),
-  :is(.report-document:has(.annual-payout-receipt), .annual-ach-section) table:has(tbody > tr:nth-child(even):last-child) tfoot :is(th, td),
-  .report-document:has(.annual-payout-receipt) .annual-payout-receipt dl > div:nth-child(odd) {
-    background: #f0f0f0;
-  }
+:is(.report-document:has(.annual-payout-receipt), .annual-ach-section) table :is(th, td),
+.report-document:has(.annual-payout-receipt) .annual-payout-receipt dl > div {
+  background: #fff;
+  color: #000;
+}
 
-  :is(.report-document:has(.annual-payout-receipt), .annual-ach-section) table tfoot :is(th, td) {
-    border-top: 1px solid var(--line-strong);
-    font-weight: 700;
-  }
+:is(.report-document:has(.annual-payout-receipt), .annual-ach-section) table tbody tr:nth-child(odd) :is(th, td),
+:is(.report-document:has(.annual-payout-receipt), .annual-ach-section) table:has(tbody > tr:nth-child(even):last-child) tfoot :is(th, td),
+.report-document:has(.annual-payout-receipt) .annual-payout-receipt dl > div:nth-child(odd) {
+  background: #f0f0f0;
+}
+
+:is(.report-document:has(.annual-payout-receipt), .annual-ach-section) table tfoot :is(th, td) {
+  border-top: 1px solid var(--line-strong);
+  font-weight: 700;
+}
+
+.annual-admin-paf {
+  width: fit-content;
+  margin: 1rem auto 0;
+  padding: 0.55rem 1rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  text-align: center;
+}
+
+@media print {
+  .annual-admin-paf { display: none !important; }
 }

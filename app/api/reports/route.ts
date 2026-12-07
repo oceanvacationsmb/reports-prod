@@ -147,7 +147,7 @@ export async function POST(req: NextRequest) {
           ]);
           const report = buildOwnerReport(owner, rows, expenses.filter((expense) => String(expense.ownerId) === ownerId),
             settings, { reportKey: "1099", year, current1099: true, lockedMonths,
-              annualRecipientCopy: req.nextUrl.searchParams.get("format") === "pdf",
+              annualRecipientCopy: ownerCopy || req.nextUrl.searchParams.get("format") === "pdf",
               annualAchEntries: req.nextUrl.searchParams.get("format") === "pdf" ? body.achEntries?.[ownerId] ?? [] : undefined,
               annualAchWaiver: body.achWaivers?.[ownerId],
               annualOwnerTaxId: includeAnnualTaxId ? readOwnerTin(owner) : null }, properties);
@@ -258,7 +258,7 @@ export async function POST(req: NextRequest) {
       : undefined;
     const report = buildOwnerReport(owner, rows, expenses, settings, { ...body, current1099, lockedMonths, showAccommodationProgress: body.reportKey === "statement",
       statementYearOverview: body.reportKey === "statement" ? "admin" : undefined,
-      annualRecipientCopy: body.publishAnnual || req.nextUrl.searchParams.get("format") === "pdf",
+      annualRecipientCopy: ownerCopy || body.publishAnnual || req.nextUrl.searchParams.get("format") === "pdf",
       annualAchEntries: current1099 && (body.publishAnnual || req.nextUrl.searchParams.get("format") === "pdf") ? body.achEntries?.[ownerId] ?? [] : undefined,
       annualAchWaiver: current1099 ? body.achWaivers?.[ownerId] : undefined,
       annualOwnerTaxId: includeAnnualTaxId ? readOwnerTin(await Owner.findById(ownerId).select("+w9TinType +w9TinEncrypted").lean()) : null,

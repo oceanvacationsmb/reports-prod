@@ -1,3 +1,4 @@
+import { stripAnnualInternalFees } from "./sanitize";
 import chromium from "@sparticuz/chromium";
 import { readFile } from "fs/promises";
 import path from "path";
@@ -183,7 +184,7 @@ export async function renderPdf(html: string, title: string) {
   </head>
   <body>
     <main class="pdf-shell">
-      ${html}
+      ${stripAnnualInternalFees(html)}
     </main>
   </body>
 </html>`;

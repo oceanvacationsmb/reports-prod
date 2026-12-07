@@ -1,3 +1,9 @@
+export function stripAnnualInternalFees(html: string) {
+  return html.replace(/<!-- annual-admin-paf-start -->[\s\S]*?<!-- annual-admin-paf-end -->/g, "")
+    .replace(/<span data-owner-booking-fees="(-?\$[\d,.]+)">[^<]*<\/span>/g, "$1")
+    .replace(/<small class="annual-fee-review">[\s\S]*?<\/small>/gi, "");
+}
+
 export function stripReportEditControls(html: string) {
   return html
     .replace(/<table\b[^>]*>[\s\S]*?<\/table>/gi, (table) => {
@@ -17,7 +23,7 @@ export function ownerAnnualReportHtml(html: string, detailed: boolean, progress:
   const performance = /<!-- annual-progress-start -->[\s\S]*?<!-- annual-progress-end -->/;
   if (!gross.test(html) || !performance.test(html)) return null;
   // Also remove the unmarked reservation sections in previously approved HTML snapshots.
-  const ownerCopy = html.replace(/<section class="property-section"><h2>[^<]* Reservations<\/h2>\s*<div class="table-wrap">\s*<table[\s\S]*?<\/section>/gi, "");
+  const ownerCopy = stripAnnualInternalFees(html).replace(/<section class="property-section"><h2>[^<]* Reservations<\/h2>\s*<div class="table-wrap">\s*<table[\s\S]*?<\/section>/gi, "");
   const result = detailed ? ownerCopy : ownerCopy.replace(gross, "");
   return detailed && progress ? result : result.replace(performance, "");
 }
