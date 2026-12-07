@@ -5709,42 +5709,63 @@ a.closeout-document {
   margin-top: 1rem;
 }
 .payout-statement-lines > div,
-.payout-statement .annual-payout-receipt dl > div,
-.payout-statement .property-metric-grid > .property-metric {
+.payout-statement .annual-payout-receipt dl > div {
   display: flex;
+  justify-content: space-between;
   align-items: baseline;
-  gap: 0.65rem;
-  background: transparent;
-  box-shadow: none;
-}
-.payout-statement-lines > div::before,
-.payout-statement .annual-payout-receipt dl > div::before,
-.payout-statement .property-metric-grid > .property-metric::before {
-  content: "";
-  order: 1;
-  flex: 1 1 1rem;
-  border-bottom: 1px dotted var(--muted);
+  gap: 1rem;
+  padding: 0.45rem 0.65rem;
+  background: #fff;
 }
 .payout-statement-lines dd,
-.payout-statement .annual-payout-receipt dd,
-.payout-statement .property-metric-grid > .property-metric > strong {
-  order: 2;
+.payout-statement .annual-payout-receipt dd {
   margin: 0;
   font-weight: 700;
   text-align: right;
 }
-.payout-statement .property-metric-grid {
-  display: grid;
-  grid-template-columns: 1fr;
-  gap: 0.25rem;
+.payout-statement .statement-year-to-date .payout-statement-lines {
+  gap: 0;
+  margin-bottom: 0.5rem;
 }
-.payout-statement .property-metric-grid > .property-metric {
+.payout-statement .statement-year-to-date .payout-statement-lines > div {
+  justify-content: flex-start;
   padding: 0.2rem 0;
-  border: 0;
+  gap: 0.4rem;
+  background: transparent;
+}
+.payout-statement .statement-year-to-date .payout-statement-lines dt::after {
+  content: ":";
+}
+.payout-statement .payout-monthly-lines {
+  gap: 0;
+}
+.payout-statement .payout-monthly-lines > div:nth-child(odd),
+.payout-statement .annual-payout-receipt dl > div:nth-child(odd) {
+  background: #f0f0f0;
+}
+.payout-statement .property-section > .property-metric-grid,
+.payout-statement .property-section > .property-header span,
+.payout-statement .property-section > .property-header .property-address,
+.payout-statement:has(.payout-property-details > div:only-child) .property-section > .property-header {
+  display: none;
+}
+.payout-statement table :is(th, td) {
+  background: #fff;
+}
+.payout-statement table tfoot :is(th, td) {
+  background: #f0f0f0;
+  font-weight: 700;
+  border-top: 1px solid var(--line-strong);
 }
 .payout-statement .annual-payout-receipt[aria-label="Annual payout receipt"] {
   padding: 0;
   border: 0;
   background: transparent;
   box-shadow: none;
+}
+
+.payout-statement:has(> .statement-year-to-date) > .annual-report-hero > span {
+  grid-area: 5 / 1 / 6 / -1;
+  text-align: left;
+  margin-top: 0.75rem;
 }
