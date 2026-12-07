@@ -1491,7 +1491,7 @@ export function DashboardApp({ user }: { user: SessionUser }) {
     }
   }
 
-  async function export1099Review(ownerId: string, print = false, includeTaxId = true, publish = false, ownerCopy = false) {
+  async function export1099Review(ownerId: string, print = false, includeTaxId = true, publish = false, ownerCopy = true, annualEmailDraft?: { subject: string; message: string }) {
     const viewer = print ? window.open("about:blank", "_blank") : null;
     if (print && !viewer) {
       setError("Allow pop-ups to open the annual report for printing.");
@@ -1514,14 +1514,14 @@ export function DashboardApp({ user }: { user: SessionUser }) {
       const response = await fetch(publish ? "/api/reports" : `/api/reports?format=pdf${includeTaxId ? "&taxId=full" : ""}${ownerCopy ? "&ownerCopy=1" : ""}`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ reportKey: "1099", current1099: true, year: Number(year), ownerId, achEntries, achWaivers, includeArchived: showArchivedAnnual, publishAnnual: publish || undefined })
+        body: JSON.stringify({ reportKey: "1099", current1099: true, year: Number(year), ownerId, achEntries, achWaivers, includeArchived: showArchivedAnnual, publishAnnual: publish || undefined, annualEmailDraft })
       });
       if (!response.ok) {
         const failure = await response.json().catch(() => null);
-        const message = publish || failure?.code === "OWNER_W9_UNAVAILABLE" ? failure?.error : undefined;
+        const message = publish || annualEmailDraft || failure?.code === "OWNER_W9_UNAVAILABLE" ? failure?.error : undefined;
         throw new Error(message || (publish ? "Unable to publish the annual summary." : "Unable to prepare the annual review PDF."));
       }
-      if (publish) return true;
+      if (publish || annualEmailDraft) return true;
       const url = URL.createObjectURL(await response.blob());
       if (viewer) {
         viewer.location.replace(url);
@@ -1541,12 +1541,18 @@ export function DashboardApp({ user }: { user: SessionUser }) {
     }
   }
 
+  function annualEmailMessage(owner?: Owner) {
+    const firstName = (owner?.portalGreetingName?.trim() || (owner && annualOwnerDisplayName(owner).trim().split(/\s+/)[0])) || "";
+    return `Hi${firstName ? ` ${firstName}` : ""},\n\nPlease see your ${reportForm.year} Annual Owner Summary attached.\n\nThank you,\nOcean Vacations`;
+  }
+
   function open1099Email() {
+    setError("");
     setEmailDraft({
       annualOwnerId: selectedOwnerId,
       to: selectedOwner?.email || "",
       subject: `Ocean Vacations annual report for ${reportForm.year}`,
-      message: "Hi,\n\nPlease see your annual report attached.\n\nThank you,\nOcean Vacations.",
+      message: annualEmailMessage(selectedOwner),
       reportLink: ""
     });
   }
@@ -1621,8 +1627,18 @@ export function DashboardApp({ user }: { user: SessionUser }) {
 
   const batchMonth = Number(closeoutMonthChoice || closeoutPeriod.month) || 0;
   const batchYear = Number(closeoutPeriod.year);
-  function sendEmailDraft() {
+  async function sendEmailDraft() {
     if (!emailDraft) return;
+    if (!emailDraft.reportLink) {
+      if (!annualEmailOwner || !emailDraft.subject.trim() || !emailDraft.message.trim()) return;
+      const created = await export1099Review(annualEmailOwner._id, false, false, false, true,
+        { subject: emailDraft.subject, message: emailDraft.message });
+      if (created) {
+        setEmailDraft(null);
+        window.location.assign("https://mail.google.com/mail/?authuser=oceanvacationsmb%40gmail.com#drafts");
+      }
+      return;
+    }
     const body = emailDraft.reportLink ? `${emailDraft.message}\n\nReport link:\n${emailDraft.reportLink}` : emailDraft.message;
     const params = new URLSearchParams({
       view: "cm",
@@ -1632,7 +1648,6 @@ export function DashboardApp({ user }: { user: SessionUser }) {
       body
     });
     const gmailUrl = `https://mail.google.com/mail/?${params.toString()}`;
-    if (!emailDraft.reportLink) { window.open(gmailUrl, "_blank", "noopener,noreferrer"); return; }
     window.location.assign(gmailUrl);
     setEmailDraft(null);
   }
@@ -3476,17 +3491,18 @@ export function DashboardApp({ user }: { user: SessionUser }) {
                 Owner
                 <select value={emailDraft.annualOwnerId || ""} onChange={(event) => {
                   const owner = annualRecipients.find((item) => item._id === event.target.value);
-                  setEmailDraft({ ...emailDraft, annualOwnerId: owner?._id, to: owner?.email || "" });
+                  setEmailDraft({ ...emailDraft, annualOwnerId: owner?._id, to: owner?.email || "", message: annualEmailMessage(owner) });
                 }}>
                   <option value="" disabled>Choose a recipient</option>
                   {reportOwners.map((owner) => <option key={owner._id} value={owner._id}>{annualOwnerPickerLabel(owner)}</option>)}
                 </select>
               </label>
             )}
-            {!emailDraft.reportLink && <p>Attach only this recipient’s PDF in Gmail. Open a separate draft for each owner.</p>}
+            {!emailDraft.reportLink && <p>Annual-Owner-Summary-{reportForm.year}.pdf will be attached.</p>}
+            {!emailDraft.reportLink && error && <p role="alert">{error}</p>}
             <label>
               Email to
-              <input value={emailDraft.to} onChange={(event) => setEmailDraft({ ...emailDraft, to: event.target.value })} type="email" required={!emailDraft.reportLink} />
+              <input value={emailDraft.to} onChange={(event) => setEmailDraft({ ...emailDraft, to: event.target.value })} type="email" readOnly={!emailDraft.reportLink} required={!emailDraft.reportLink} />
             </label>
             <label>
               Subject
@@ -3501,15 +3517,12 @@ export function DashboardApp({ user }: { user: SessionUser }) {
               <input value={emailDraft.reportLink} onChange={(event) => setEmailDraft({ ...emailDraft, reportLink: event.target.value })} />
             </label>}
             <div className="button-row">
-              {annualEmailOwner && <button type="button" className="secondary-action" disabled={!!busy} onClick={() => void export1099Review(annualEmailOwner._id, false, false, false, true)}>
-                Download recipient PDF
-              </button>}
               <button type="button" className="secondary-action" onClick={() => setEmailDraft(null)}>
                 Close
               </button>
-              <button className="primary-action">
+              <button className="primary-action" disabled={!!busy || (!emailDraft.reportLink && !annualEmailOwner)}>
                 <Send size={18} />
-                Open Gmail
+                {emailDraft.reportLink ? "Open Gmail" : busy ? "Creating draft…" : "Create Gmail draft"}
               </button>
             </div>
           </form>
