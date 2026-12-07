@@ -448,8 +448,9 @@ it("includes Carl's direct Vrbo payment in 2026 property performance without cha
   assert.deepEqual(report.summary, baseline.summary);
   const overview = { ...request, statementYearOverview: "admin" as const };
   const annualLines = buildOwnerReport(owner, rows, expenses, settings, overview).yearToDateHtml || "";
-  assert.match(annualLines, /Net Accommodation \(Vrbo\)<\/dt><dd>\$2,527\.87/);
-  assert.match(annualLines, /Net Accommodation \(Incl\. Vrbo\)<\/dt><dd>\$82,967\.08/);
+  assert.match(annualLines, /Vrbo Direct Deposit Paid To Owner<\/dt><dd>\$2,527\.87/);
+  assert.match(annualLines, /Vrbo Cleaning<\/dt><dd>-\$400\.00[\s\S]*Net Accommodation \(Vrbo\)<\/dt><dd>\$2,127\.87/);
+  assert.match(annualLines, /Net Accommodation \(Incl\. Vrbo\)<\/dt><dd>\$82,567\.08/);
   assert.match(annualLines, /Property Management Commission \(PMC\) 12%<\/dt><dd>-\$9,652\.71/);
   assert.match(annualLines, /Vrbo Property Management Commission \(PMC\) 12%<\/dt><dd>-\$255\.34/);
   const managementNet = Number(buildOwnerReport(owner, rows, expenses, settings, { ...request, month: 8 }).summary.ownerPayout);
