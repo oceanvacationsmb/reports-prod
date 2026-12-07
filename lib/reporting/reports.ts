@@ -33,6 +33,7 @@ export type ReportRequest = {
   hideZeroReservations?: boolean;
   showAccommodationProgress?: boolean;
   ownerDetailedStatement?: boolean;
+  statementYearOverview?: "admin" | "owner";
   recurringOverride?: { label: string; amount: number }[];
   lockedMonths?: FinalMonthInput[];
   tenNinetyNineBasis?: TenNinetyNineBasis;
@@ -571,11 +572,11 @@ export function layoutSavedStatement(html: string, month: number, performance?: 
   const performanceSection = /<section id="property-performance" class="property-performance"[\s\S]*?<\/section>/;
   const summaryHeading = /<h2 class="statement-month-summary">[^<]*<\/h2>/;
   const savedPerformance = html.match(performanceSection)?.[0] ?? "";
-  const ytdSection = /<div class="statement-year-to-date">[\s\S]*?<\/section><\/div>/;
+  const ytdSection = /<div class="statement-year-to-date">[\s\S]*?(?:<!-- statement-year-overview-end -->|<\/section><\/div>)/;
   const savedYearToDate = html.match(ytdSection)?.[0] ?? "";
   const hero = /<header class="report-hero[^"]*"[^>]*>[\s\S]*?<\/header>/;
   const currentHeader = currentStatementHtml?.match(hero)?.[0];
-  const intro = (performance || savedPerformance) + (yearToDate || savedYearToDate) + statementSummaryHeading(month);
+  const intro = (performance ?? savedPerformance) + (yearToDate || savedYearToDate) + statementSummaryHeading(month);
   let body = html.replace(performanceSection, "").replace(ytdSection, "").replace(summaryHeading, "")
     .replace(/(<header class="report-hero[^"]*"[^>]*>[\s\S]*?<h1[^>]*>)[^<]*(<\/h1>)/,
       (_match, start: string, end: string) => `${start}Statement${end}`);
@@ -1834,7 +1835,7 @@ export function buildOwnerReport(
     const management = ownerManagementWindow(owner, year);
     const assigned = performanceListings(owner, [...rows.map((row) => row.property), ...rawExpenses.map((expense) => expense.property)]);
     const fullYearProgress = hasFullYearPropertyProgress(owner);
-    const performanceEndDate = fullYearProgress ? management.endDate : endDate;
+    const performanceEndDate = fullYearProgress || request.statementYearOverview ? management.endDate : endDate;
     const guests = cleanCanceledRows(calculateRows(filterRows(rows, request, management.startDate, performanceEndDate), owner, settings, request))
       .filter((row) => !row.isOwnerStay);
     const gross = (property?: string) => guests.reduce((sum, row) =>
@@ -1845,7 +1846,7 @@ export function buildOwnerReport(
       : [];
     if (!figures.length) figures.push({ gross: gross(), projected: owner.projectedRevenue || 0 });
     if (year === 2026 && assigned.length <= 1 && (showsAnnualDirectVrbo(owner.name) || showsAnnualDirectVrbo(annualOwnerDisplayName(owner)))) {
-      const throughMonth = request.month ?? 12;
+      const throughMonth = request.statementYearOverview ? 12 : request.month ?? 12;
       const directVrbo = rawExpenses.filter((expense) =>
         expense.year === year && expense.month <= throughMonth && Boolean(receiptExpenseCategory(expense)?.startsWith("Direct Vrbo ")));
       const deposit = recordedDirectVrboDeposit(directVrbo);
@@ -1862,16 +1863,16 @@ export function buildOwnerReport(
     }
     if (request.showAccommodationProgress) {
       const selectedMonth = request.month;
-      const throughMonth = Math.min(selectedMonth ?? 12, management.lastMonth);
+      const throughMonth = request.statementYearOverview ? management.lastMonth : Math.min(selectedMonth ?? 12, management.lastMonth);
       const months = Array.from({ length: Math.max(0, throughMonth - management.firstMonth + 1) }, (_, index) => management.firstMonth + index);
       const locks = new Map(request.lockedMonths.filter((lock) => lock.year === year).map((lock) => [lock.month, lock]));
-      if (selectedMonth) {
+      if (selectedMonth || request.statementYearOverview) {
         const summaryKeys = owner.type === "draft"
           ? ["netAccommodation", "pmc", "expenses", "recurringCharges", "draftDue", "ownerStay"]
           : ["netAccommodation", "pmc", "expenses", "recurringCharges", "ownerPayout", "bookedNights", "ownerStay"];
         const monthSummaries = months.map((month) => {
-          const monthly = month === selectedMonth ? summary : buildOwnerReport(owner, rows, rawExpenses, settings, {
-            ...request, month, lockedMonths: undefined, recurringOverride: undefined, showAccommodationProgress: false
+          const monthly = month === selectedMonth && !request.statementYearOverview ? summary : buildOwnerReport(owner, rows, rawExpenses, settings, {
+            ...request, month, lockedMonths: undefined, recurringOverride: undefined, showAccommodationProgress: false, statementYearOverview: undefined
           }, properties).summary;
           const locked = locks.get(month);
           if (!locked) return monthly;
@@ -1882,7 +1883,10 @@ export function buildOwnerReport(
         });
         const yearToDate = Object.fromEntries(summaryKeys.map((key) => [key, monthSummaries.reduce((sum, monthly) =>
           sum + Math.round(Number((monthly as Record<string, string | number>)[key] || 0) * 100), 0) / 100]));
-        yearToDateHtml = `<div class="statement-year-to-date"><h2>Year-to-Date Summary</h2>
+        const grossOverview = request.statementYearOverview === "admin"
+          ? `<!-- admin-year-gross-start --><section class="metric-grid">${reportSummaryMetrics({ grossPayout: propertyPerformanceTotals(figures).gross })}</section><!-- admin-year-gross-end -->` : "";
+        yearToDateHtml = `<div class="statement-year-to-date"><h2>${request.statementYearOverview ? `${year} Full-Year Summary` : "Year-to-Date Summary"}</h2>
+          ${grossOverview}
           <section class="metric-grid">${reportSummaryMetrics(displaySummary(yearToDate))}</section></div>`;
       }
       const splits = new Map([...locks].map(([month, lock]) => [month, propertySplitsFromSnapshot(lock.htmlSnapshot || "")]));
@@ -1908,7 +1912,15 @@ export function buildOwnerReport(
     }
     const listing = assigned.length === 1 ? assigned[0] : undefined;
     const address = listing ? statementPropertyAddress(listing, properties, reportRows) : "";
-    performance = propertyPerformanceHtml(figures, request.month ? monthLabels[request.month - 1] : undefined,
+    if (request.statementYearOverview) {
+      const table = figures.some((figure) => figure.property) ? `<div class="table-wrap"><table>
+        <thead><tr><th>Property</th><th>Net Accommodation</th>${request.statementYearOverview === "admin" ? '<th data-admin-year-gross> Gross Payout</th>' : ""}</tr></thead>
+        <tbody>${figures.map((figure) => `<tr><th scope="row">${escapeHtml(figure.property)}</th>
+          <td>${figure.accommodation?.yearToDate == null ? "—" : formatMoney(figure.accommodation.yearToDate)}</td>
+          ${request.statementYearOverview === "admin" ? `<td data-admin-year-gross>${formatMoney(figure.gross)}</td>` : ""}</tr>`).join("")}</tbody>
+        </table></div>` : "";
+      yearToDateHtml = yearToDateHtml.replace(/<\/div>$/, () => `${table}</div><!-- statement-year-overview-end -->`);
+    } else performance = propertyPerformanceHtml(figures, request.month ? monthLabels[request.month - 1] : undefined,
       address === listing ? undefined : address, fullYearProgress);
   }
   const dba = owner.w9BusinessName?.trim();

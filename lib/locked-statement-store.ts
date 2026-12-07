@@ -230,6 +230,7 @@ async function computeStatement(ownerId: string, year: number, month: number, re
       readOnly: true,
       hideZeroReservations,
       showAccommodationProgress: true,
+      statementYearOverview: "admin",
       lockedMonths,
       ...(recurringOverride ? { recurringOverride } : {})
     },

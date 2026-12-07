@@ -554,3 +554,20 @@ it("keeps Eran and GHO gross progress fixed across statement months without chan
     assert.equal(november.summary.netAccommodation, 4000);
   }
 });
+
+it("shows future bookings in the full-year overview while keeping the statement month separate", () => {
+  const owner: OwnerLike = { name: "Example Owner", type: "payout", percent: 0.1, properties: ["Cottage A", "Cottage B"] };
+  const rows = [reservation("Cottage A", 4000, "2027-07-10", 1), reservation("Cottage B", 3000, "2027-08-10", 2)];
+  const request = { reportKey: "statement" as const, year: 2027, lockedMonths: [], showAccommodationProgress: true };
+  const january = buildOwnerReport(owner, rows, [], settings, { ...request, month: 1, statementYearOverview: "owner" });
+  const july = buildOwnerReport(owner, rows, [], settings, { ...request, month: 7, statementYearOverview: "owner" });
+  const admin = buildOwnerReport(owner, rows, [], settings, { ...request, month: 1, statementYearOverview: "admin" });
+  assert.equal(january.yearToDateHtml, july.yearToDateHtml);
+  assert.match(january.yearToDateHtml || "", /2027 Full-Year Summary[\s\S]*?\$7,000\.00/);
+  assert.match(january.yearToDateHtml || "", /Cottage A<\/th>[\s\S]*?\$4,000\.00/);
+  assert.doesNotMatch(january.yearToDateHtml || "", /Gross Payout|Projected/);
+  assert.match(admin.yearToDateHtml || "", /Gross Payout/);
+  assert.doesNotMatch(ownerStatementHtml(admin.html, false), /Gross Payout/);
+  assert.equal(january.summary.netAccommodation, 0);
+  assert.equal(july.summary.netAccommodation, 4000);
+});

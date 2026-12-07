@@ -222,7 +222,7 @@ export async function POST(req: NextRequest) {
         const expenses = asPlain(await Expense.find({ ownerId }).lean()) as ExpenseLike[];
         const properties = asPlain(await Property.find().lean()) as PropertyLike[];
         const lockedMonths = await listFinalMonths(ownerId, body.year);
-        const report = buildOwnerReport(owner, rows, expenses, settings, { ...body, readOnly: false, lockedMonths, showAccommodationProgress: true }, properties);
+        const report = buildOwnerReport(owner, rows, expenses, settings, { ...body, readOnly: false, lockedMonths, showAccommodationProgress: true, statementYearOverview: "admin" }, properties);
         const history = await statementHistory(ownerId, body.year, body.month);
         return ok({
           report,
@@ -245,6 +245,7 @@ export async function POST(req: NextRequest) {
       ? await listFinalMonths(ownerId, body.year || new Date().getUTCFullYear())
       : undefined;
     const report = buildOwnerReport(owner, rows, expenses, settings, { ...body, current1099, lockedMonths, showAccommodationProgress: body.reportKey === "statement",
+      statementYearOverview: body.reportKey === "statement" ? "admin" : undefined,
       annualRecipientCopy: body.publishAnnual || req.nextUrl.searchParams.get("format") === "pdf",
       annualAchEntries: current1099 && (body.publishAnnual || req.nextUrl.searchParams.get("format") === "pdf") ? body.achEntries?.[ownerId] ?? [] : undefined,
       annualAchWaiver: current1099 ? body.achWaivers?.[ownerId] : undefined,

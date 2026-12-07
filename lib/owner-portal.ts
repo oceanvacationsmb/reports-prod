@@ -163,6 +163,7 @@ export async function loadOwnerPortal(ownerId: string, year: number, month?: num
       readOnly: true,
       hideZeroReservations: true,
       showAccommodationProgress: true,
+      statementYearOverview: "owner",
       ownerDetailedStatement: visibility.detailedStatement,
       lockedMonths
     },
