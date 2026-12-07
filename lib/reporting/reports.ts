@@ -568,6 +568,8 @@ function ownerMailingAddressHtml(owner: Pick<OwnerLike, "mailingAddress">) {
   return address ? `<address class="annual-owner-mailing-address" aria-label="Owner mailing address">${address.split(/\r?\n/).map(escapeHtml).join("<br>")}</address>` : "";
 }
 
+const netAccommodationNote = '<div class="net-accommodation-note"><strong>Important:</strong> Net Accommodation excludes cleaning fees, taxes, channel fees, credit card processing fees, damage insurance, and booking fees.</div>';
+
 const adminYearGrossSection = /<!-- admin-year-gross-start -->[\s\S]*?<!-- admin-year-gross-end -->/;
 
 function statementHeaderOverview(header: string, overview: string) {
@@ -597,7 +599,9 @@ export function layoutSavedStatement(html: string, month: number, performance?: 
   const headerAndSummary = (header: string) => {
     const headerPeriod = /(<p>[^<]*<\/p>\s*)<span>([^<]*)<\/span>/;
     const date = currentStatementHtml?.match(period)?.[1] ?? header.match(headerPeriod)?.[2] ?? html.match(period)?.[1];
-    return insertOverview(header.replace(headerPeriod, "$1")) + intro + statementSummaryHeading(month, date);
+    const statementHeader = header.replace(headerPeriod, "$1").replace(netAccommodationNote, "");
+    const withOverview = insertOverview(statementHeader);
+    return withOverview.replace("</header>", () => netAccommodationNote + "</header>") + intro + statementSummaryHeading(month, date);
   };
   let body = html.replace(/<button\b[^>]*data-report-action="add-expense"[^>]*>[\s\S]*?<\/button>/gi, "").replace(performanceSection, "").replace(ytdSection, "").replace(summaryHeading, "")
     .replace(/(<header class="report-hero[^"]*"[^>]*>[\s\S]*?<h1[^>]*>)[^<]*(<\/h1>)/,
@@ -949,6 +953,7 @@ function reportShell(title: string, period: string, body: string, summary: Recor
         ${headerDetails}
         ${gross}
         ${headerOverview.replace(adminYearGrossSection, "")}
+        ${monthlyStatement ? netAccommodationNote : ""}
       </header>
       ${monthlyStatement ? summaryIntro.replace(/(<h2 class="statement-month-summary">[^<]*)(<\/h2>)/,
         (_heading, title: string, close: string) => `${title}<span class="statement-period">${escapeHtml(periodDisplay)}</span>${close}`) : summaryIntro}
@@ -1866,7 +1871,8 @@ export function buildOwnerReport(
               ${statementReservationTable(reservations, owner, true)}</details>` : "";
           }).join("") : ""}
           <dl class="annual-booking-activity"><div><dt>Booked nights</dt><dd>${reportRows.reduce((sum, row) => sum + (row.isOwnerStay ? 0 : row.nights), 0)}</dd></div>
-          <div><dt>Owner stays</dt><dd>${reportRows.filter((row) => row.isOwnerStay).length}</dd></div></dl>`, {}, headerDetails, "Annual Owner Summary", "", owner.type === "payout" ? "" : undefined)
+          <div><dt>Owner stays</dt><dd>${reportRows.filter((row) => row.isOwnerStay).length}</dd></div></dl>
+          ${netAccommodationNote}`, {}, headerDetails, "Annual Owner Summary", "", owner.type === "payout" ? "" : undefined)
         + (entries ? annualAchHistoryHtml(entries, year, annualSummary, recipient) : "")
     };
   }

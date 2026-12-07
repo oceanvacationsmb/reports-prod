@@ -5977,3 +5977,10 @@ a.closeout-document {
 .annual-reservations > summary { font-weight: 700; cursor: pointer; }
 .statement-details > .table-wrap,
 .annual-reservations > .table-wrap { margin-top: 0.45rem; }
+
+.net-accommodation-note {
+  grid-column: 1 / -1;
+  margin-top: 0.55rem;
+  font-size: 0.85em;
+  line-height: 1.35;
+}
