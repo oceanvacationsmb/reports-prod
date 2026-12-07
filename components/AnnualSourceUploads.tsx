@@ -348,7 +348,9 @@ function OwnerPaymentCheck({ owner, check, waived = false, children }: { owner: 
     <summary className={`annual-payment-label ${waived || check.reconciled || (difference !== null && difference <= 0) ? "matched" : "review"}`}>{owner} · {label}</summary>
     <p>Portal payout {typeof annual === "number" ? money(Math.round(annual * 100)) : "—"} · ACH processed net {money(processedNet)}</p>
     {decemberPending && typeof december === "number" && december !== 0 && <p>December pending {money(Math.round(december * 100))}</p>}
-    {check.reconciled && difference !== null && <p>Approved ACH reconciliation adjustment {money(difference)}</p>}
+    {check.decemberCredit > 0
+      ? <p>Adjustment/Credit (ACH already paid) {money(check.decemberCredit)} · December payout remaining {money(Math.round(Number(december) * 100) - check.decemberCredit)}</p>
+      : check.reconciled && difference !== null && <p>Approved ACH reconciliation adjustment {money(difference)}</p>}
     <ul>{months.filter(({ statement, net }, index) => index + 1 >= firstMonth && index + 1 <= lastMonth && (index !== 11 || !decemberPending) &&
       typeof statement === "number" && Math.round(statement * 100) !== net).map(({ label, statement, net, transactions, landscaping }) =>
       <li key={label}>{label} · Statement {money(Math.round(Number(statement) * 100))} · {

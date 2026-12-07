@@ -5978,7 +5978,8 @@ a.closeout-document {
 .statement-details > .table-wrap,
 .annual-reservations > .table-wrap { margin-top: 0.45rem; }
 
-.net-accommodation-note {
+.net-accommodation-note,
+.vrbo-cleaning-payment-note {
   grid-column: 1 / -1;
   text-align: center;
   margin-top: 0.55rem;
