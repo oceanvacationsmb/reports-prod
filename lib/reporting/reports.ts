@@ -55,17 +55,17 @@ export function annualAchHistoryHtml(
     const pending = monthly.some((entry) => entry.pending) || (month === 12 && payment.decemberPending);
     const status = pending ? "Pending" : monthly.length ? "Processed" : "—";
     return `<tr><td>${new Date(year, month, 0).toLocaleDateString("en-US")}</td>
-      ${payment.reconciled ? "" : `<td>${typeof statement === "number" ? formatMoney(statement) : "—"}</td>`}
+      ${payment.reconciled ? "" : `<td data-annual-statement-comparison>${typeof statement === "number" ? formatMoney(statement) : "—"}</td>`}
       <td>${monthly.map((entry) => `${formatMoney(signedAmount(entry) / 100)} ${entry.kind}${entry.pending ? " (pending)" : ""}`).join("<br>") || "—"}</td>
       <td>${monthly.map((entry) => escapeHtml(entry.date)).join("<br>") || "—"}</td>
       <td>${status}</td></tr>`;
   }).join("");
   const annual = summary.ownerPayout;
   return `<section class="report-document annual-ach-section"><h3>ACH transactions - ${formatMoney(completedNet / 100)}</h3><div class="table-wrap"><table>
-    <thead><tr><th>Statement date</th>${payment.reconciled ? "" : "<th>Statement amount</th>"}<th>ACH activity</th><th>Date</th><th>Status</th></tr></thead>
+    <thead><tr><th>Statement date</th>${payment.reconciled ? "" : "<th data-annual-statement-comparison>Statement amount</th>"}<th>ACH activity</th><th>Date</th><th>Status</th></tr></thead>
     <tbody>${rows}</tbody>
-    <tfoot>${payment.reconciled ? "" : `<tr><th>Full-year statement total</th><td>${typeof annual === "number" ? formatMoney(annual) : "—"}</td><td colspan="3"></td></tr>`}
-    <tr><th>Net ACH received</th>${payment.reconciled ? "" : "<td>—</td>"}<td>${formatMoney(completedNet / 100)}</td><td colspan="2"></td></tr></tfoot></table></div></section>`;
+    <tfoot>${payment.reconciled ? "" : `<tr data-annual-statement-comparison><th>Full-year statement total</th><td>${typeof annual === "number" ? formatMoney(annual) : "—"}</td><td colspan="3"></td></tr>`}
+    <tr><th>Net ACH received</th>${payment.reconciled ? "" : "<td data-annual-statement-comparison>—</td>"}<td>${formatMoney(completedNet / 100)}</td><td colspan="2"></td></tr></tfoot></table></div></section>`;
 }
 
 type ReportResult = {
@@ -1383,23 +1383,29 @@ function current1099Receipt(owner: OwnerLike, rows: CalculatedReservation[], exp
     return `<div${classes.length ? ` class="${classes.join(" ")}"` : ""}><dt>${emphasize ? `<strong>${escapeHtml(label)}</strong>` : escapeHtml(label)}</dt><dd>${emphasize ? `<strong>${value}</strong>` : value}</dd></div>`;
   };
   const pmcLabel = `PMC (${new Intl.NumberFormat("en-US", { style: "percent", maximumFractionDigits: 4 }).format(pmcPercent(owner))})`;
-  expenseItems.sort((a, b) => a.year - b.year || a.month - b.month);
-  const listedExpenseTotal = expenseItems.reduce((sum, item) => sum + item.amount, 0);
-  const recurringTotal = statementTotals.recurringCharges;
-  const ledgerReimbursements = expenseItems.reduce((sum, item) =>
-    recurring.includes(item) ? sum : sum + Math.round(item.amount * 100), 0) / 100;
-  const directVrboCleaning = directVrbo.filter((item) => receiptExpenseCategory(item) === "Direct Vrbo cleaning")
-    .reduce((sum, item) => sum + Math.round(item.amount * 100), 0);
+  const repairsAndExpenses = expenseItems.filter((item) => !recurring.includes(item));
+  const recurringItems = expenseItems.filter((item) => recurring.includes(item));
+  const ledgerTotal = (items: ExpenseLike[]) => items.reduce((sum, item) => sum + Math.round(item.amount * 100), 0) / 100;
+  const ledgerReimbursements = ledgerTotal(repairsAndExpenses);
+  const recurringTotal = ledgerTotal(recurringItems);
+  const directVrboCleaning = ledgerTotal(directVrbo.filter((item) => receiptExpenseCategory(item) === "Direct Vrbo cleaning"));
   const directVrboOwnerNet = year === 2026 && showDirectVrbo && directVrboDeposit !== null
-    ? (Math.round(directVrboDeposit * 100) - directVrboCleaning) / 100 : null;
-  const expenseHeading = `Expenses/Adjustments/credits - ${formatMoney(listedExpenseTotal)}`;
-  const expenseList = expenseItems.length ? `${recipientCopy
-    ? `<section class="property-section annual-expense-list"><h3>${expenseHeading}</h3>`
-    : `<details class="property-section"><summary><strong>${expenseHeading}</strong></summary>`}
-    <div class="table-wrap"><table><thead><tr><th>Month</th><th>Expense</th><th>Amount</th></tr></thead>
-    <tbody>${expenseItems.map((item) => `<tr><td>${escapeHtml(monthLabels[item.month - 1] || String(item.month))}</td>
-      <td>${escapeHtml([item.type, item.vendor, item.notes].map((part) => part?.trim()).filter(Boolean).join(" · ") || "Expense")}</td><td>${formatMoney(item.amount)}</td></tr>`).join("")}</tbody>
-    <tfoot><tr><th scope="row">Totals</th><td></td><td>${formatMoney(listedExpenseTotal)}</td></tr></tfoot></table></div>${recipientCopy ? "</section>" : "</details>"}` : "";
+    ? (Math.round(directVrboDeposit * 100) - Math.round(directVrboCleaning * 100)) / 100 : null;
+  const recordedVrboPmc = ledgerTotal(directVrbo.filter((item) => receiptExpenseCategory(item) === "Direct Vrbo management commission"));
+  const annualVrboPmc = directVrboOwnerNet === null ? recordedVrboPmc : Math.round(directVrboOwnerNet * pmcPercent(owner) * 100) / 100;
+  const annualLedger = (label: string, items: ExpenseLike[]) => {
+    if (!items.length) return "";
+    items.sort((a, b) => a.year - b.year || a.month - b.month);
+    const total = ledgerTotal(items);
+    const heading = `${label} - ${formatMoney(total)}`;
+    return `${recipientCopy
+      ? `<section class="property-section annual-expense-list"><h3>${heading}</h3>`
+      : `<details class="property-section"><summary><strong>${heading}</strong></summary>`}
+      <div class="table-wrap"><table><thead><tr><th>Month</th><th>Expense</th><th>Amount</th></tr></thead>
+      <tbody>${items.map((item) => `<tr><td>${escapeHtml(monthLabels[item.month - 1] || String(item.month))}</td>
+        <td>${escapeHtml([item.type, item.vendor, item.notes].map((part) => part?.trim()).filter(Boolean).join(" · ") || "Expense")}</td><td>${formatMoney(item.amount)}</td></tr>`).join("")}</tbody>
+      <tfoot><tr><th scope="row">Totals</th><td></td><td>${formatMoney(total)}</td></tr></tfoot></table></div>${recipientCopy ? "</section>" : "</details>"}`;
+  };
   const body = `<section class="annual-payout-receipt" aria-label="Annual payout receipt"><dl>
     <!-- annual-gross-start -->
     ${usesGroupedBookingFees ? `
@@ -1422,11 +1428,10 @@ function current1099Receipt(owner: OwnerLike, rows: CalculatedReservation[], exp
     `}
     <!-- annual-gross-end -->
     ${receiptLine("Net accommodation", formatMoney(netAccommodation), true)}
-    ${showDirectVrbo ? receiptLine(`Direct Vrbo ${pmcLabel}`, formatMoney(-directVrbo.filter((item) =>
-      receiptExpenseCategory(item) === "Direct Vrbo management commission").reduce((sum, item) => sum + item.amount, 0))) : ""}
+    ${showDirectVrbo ? receiptLine("Direct Vrbo cleaning", formatMoney(-directVrboCleaning || 0)) : ""}
+    ${directVrboOwnerNet === null ? "" : receiptLine("Net accommodation (Vrbo)", formatMoney(directVrboOwnerNet))}
+    ${showDirectVrbo ? receiptLine(`Direct Vrbo ${pmcLabel}`, formatMoney(-annualVrboPmc || 0)) : ""}
     ${receiptLine(pmcLabel, formatMoney(-pmc || 0))}
-    ${showDirectVrbo ? receiptLine("Direct Vrbo cleaning", formatMoney(-directVrbo.filter((item) =>
-      receiptExpenseCategory(item) === "Direct Vrbo cleaning").reduce((sum, item) => sum + item.amount, 0))) : ""}
     ${receiptLine("Owner-stay cleaning", formatMoney(-statementTotals.ownerStay || 0))}
     ${owner.type === "payout" ? `${receiptLine("Recurring charges", formatMoney(-recurringTotal))}
       ${receiptLine("Management Reimbursements", formatMoney(-ledgerReimbursements || 0))}`
@@ -1435,12 +1440,14 @@ function current1099Receipt(owner: OwnerLike, rows: CalculatedReservation[], exp
     ${receiptLine(isDraft ? "Owner net payout / draft" : "Owner net", formatMoney(ownerPayout), true)}
     ${directVrboOwnerNet === null ? "" : `
       ${receiptLine("Net To Owner From VRBO (After Cleaning)", formatMoney(directVrboOwnerNet))}
-      ${receiptLine("Total Net To Owner (incl. VRBO)", formatMoney((Math.round(ownerPayout * 100) + Math.round(directVrboOwnerNet * 100)) / 100), true)}
+      ${receiptLine("Total Net To Owner (incl. VRBO)", formatMoney((Math.round(ownerPayout * 100) + Math.round(directVrboOwnerNet * 100) + Math.round((recordedVrboPmc - annualVrboPmc) * 100)) / 100), true)}
     `}
     <!-- annual-ach-summary -->
   </dl>${internalFee ? `<!-- annual-admin-paf-start --><div class="annual-admin-paf"><strong>PAF</strong> ${formatMoney(bookingFeeDifference / 100)}</div><!-- annual-admin-paf-end -->` : ""}</section>
-  ${expenseList}`;
-  return { body, directVrboDeposit, summary: { ownerPayout, pmc, grossPayout: total.grossPayout, combinedGrossPayout } };
+  ${annualLedger("Expenses/Adjustments/credits", repairsAndExpenses)}
+  ${annualLedger("Recurring Charges", recurringItems)}`;
+  return { body, directVrboDeposit, summary: { ownerPayout, pmc, grossPayout: total.grossPayout, combinedGrossPayout,
+    ...(directVrboOwnerNet === null ? {} : { directVrboCleaning }) } };
 }
 
 function monthly1099Table(rows: CalculatedReservation[], expenses: ExpenseLike[], year: number) {

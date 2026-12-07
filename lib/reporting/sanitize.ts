@@ -24,7 +24,15 @@ export function ownerAnnualReportHtml(html: string, detailed: boolean, progress:
   if (!gross.test(html) || !performance.test(html)) return null;
   // Also remove the unmarked reservation sections in previously approved HTML snapshots.
   const ownerCopy = stripAnnualInternalFees(html).replace(/<section class="property-section"><h2>[^<]* Reservations<\/h2>\s*<div class="table-wrap">\s*<table[\s\S]*?<\/section>/gi, "");
-  const ownerWithoutReservations = ownerCopy.replace(/<details class="property-section annual-reservations">[\s\S]*?<\/details>/gi, "");
+  const ownerWithoutComparisons = ownerCopy
+    .replace(/<(tr|th|td) data-annual-statement-comparison>[\s\S]*?<\/\1>/gi, "")
+    .replace(/<div data-annual-ach-receipt-row><dt>Remaining ACH balance<\/dt>[\s\S]*?<\/div>/gi, "")
+    .replace(/<section class="report-document annual-ach-section">[\s\S]*?<\/section>/gi, (history) => {
+      if (!/<th>Statement amount<\/th>/i.test(history)) return history;
+      return history.replace(/<tr><th>Full-year statement total<\/th>[\s\S]*?<\/tr>/i, "")
+        .replace(/(<tr>\s*<(td|th)>[\s\S]*?<\/\2>\s*)<(?:td|th)>[^<]*<\/(?:td|th)>/gi, "$1");
+    });
+  const ownerWithoutReservations = ownerWithoutComparisons.replace(/<details class="property-section annual-reservations">[\s\S]*?<\/details>/gi, "");
   const result = detailed ? ownerWithoutReservations : ownerWithoutReservations.replace(gross, "");
   return detailed && progress ? result : result.replace(performance, "");
 }

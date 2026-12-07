@@ -464,6 +464,7 @@ it("includes Carl's direct Vrbo payment in 2026 property performance without cha
   assert.match(annualLines, /Management Reimbursements<\/dt><dd>\$0\.00/);
   assert.match(annualReport.html, /Management Reimbursements<\/dt><dd>\$0\.00/);
   assert.doesNotMatch(annualReport.html, /included in reimbursements/);
+  assert.match(annualReport.html, /Direct Vrbo cleaning<\/dt><dd>-\$400\.00[\s\S]*Net accommodation \(Vrbo\)<\/dt><dd>\$2,127\.87[\s\S]*Direct Vrbo PMC \(12%\)<\/dt><dd>-\$255\.34/);
   assert.ok(annualReport.html.includes(`<dt>Total Net To Owner (incl. VRBO)</dt><dd>${money.format(managementNet + 2127.87)}</dd>`));
   assert.match(annualReport.html, /<details class="property-section annual-reservations">/);
   assert.doesNotMatch(buildOwnerReport(owner, rows, expenses, settings, { ...overview, year: 2027 }).yearToDateHtml || "", /Net Accommodation \(Vrbo\)/);
@@ -517,7 +518,9 @@ it("keeps the approved annual statement figures while independently controlling 
       assert.equal(copy.includes("Gross Payout"), detailed);
       assert.equal(copy.includes("Guest cleaning fees"), detailed);
       assert.equal(copy.includes("Property Performance"), detailed && progress);
-      assert.match(copy, /Net accommodation[\s\S]*PMC[\s\S]*Owner net[\s\S]*ACH processed[\s\S]*Remaining ACH balance/);
+      assert.match(copy, /Net accommodation[\s\S]*PMC[\s\S]*Owner net[\s\S]*ACH processed/);
+      assert.doesNotMatch(copy, /Remaining ACH balance|Statement amount|Full-year statement total/);
+      assert.match(copy, /Net ACH received/);
       assert.match(copy, /Repairs[\s\S]*Booked nights[\s\S]*Owner stays/);
       assert.doesNotMatch(copy, /annual-fee-review/);
     }
