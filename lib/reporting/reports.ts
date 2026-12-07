@@ -568,7 +568,7 @@ function ownerMailingAddressHtml(owner: Pick<OwnerLike, "mailingAddress">) {
   return address ? `<address class="annual-owner-mailing-address" aria-label="Owner mailing address">${address.split(/\r?\n/).map(escapeHtml).join("<br>")}</address>` : "";
 }
 
-const netAccommodationNote = '<div class="net-accommodation-note"><strong>Important:</strong> Net Accommodation excludes cleaning fees, taxes, channel fees, credit card processing fees, damage insurance, and booking fees.</div>';
+const netAccommodationNote = '<div class="net-accommodation-note"><strong>Note:</strong> Net Accommodation represents rental revenue after the exclusion of cleaning fees, taxes, channel fees, credit card processing fees, damage insurance, and booking fees.</div>';
 
 const adminYearGrossSection = /<!-- admin-year-gross-start -->[\s\S]*?<!-- admin-year-gross-end -->/;
 
@@ -599,7 +599,7 @@ export function layoutSavedStatement(html: string, month: number, performance?: 
   const headerAndSummary = (header: string) => {
     const headerPeriod = /(<p>[^<]*<\/p>\s*)<span>([^<]*)<\/span>/;
     const date = currentStatementHtml?.match(period)?.[1] ?? header.match(headerPeriod)?.[2] ?? html.match(period)?.[1];
-    const statementHeader = header.replace(headerPeriod, "$1").replace(netAccommodationNote, "");
+    const statementHeader = header.replace(headerPeriod, "$1").replace(/<div class="net-accommodation-note">[\s\S]*?<\/div>/g, "");
     const withOverview = insertOverview(statementHeader);
     return withOverview.replace("</header>", () => netAccommodationNote + "</header>") + intro + statementSummaryHeading(month, date);
   };
