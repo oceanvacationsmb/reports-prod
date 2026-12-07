@@ -175,6 +175,7 @@ const invoiceFileSchema = new Schema(
 
 const propertySchema = new Schema(
   {
+    cleaningCost: { type: Number, min: 0 },
     excludeFromTaxReport: { type: Boolean, default: false },
     name: { type: String, required: true, unique: true, trim: true },
     reportAddress: { type: String, default: "", trim: true },

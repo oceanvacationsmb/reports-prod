@@ -15,8 +15,6 @@ export function annualPaymentReceiptHtml(
   const deposit = summary.directVrboDeposit;
   const showDirectVrbo = showsAnnualDirectVrbo(ownerName ?? "");
   return [
-    !payment.reconciled && hasVerifiedAch && payment.decemberPending && typeof payment.december === "number" && payment.december !== 0
-      ? line("Pending December excluded", money(-payment.december)) : "",
     line("ACH processed", hasVerifiedAch ? money(payment.processedNet / 100) : "—"),
     payment.decemberCredit ? line("December statement payout", money(Number(payment.december))) : "",
     payment.decemberCredit ? line("Adjustment/Credit (ACH already paid)", money(-payment.decemberCredit / 100)) : "",

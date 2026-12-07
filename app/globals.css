@@ -5994,3 +5994,11 @@ a.closeout-document {
 .payout-statement .annual-report-hero:has(> .admin-year-gross) > .net-accommodation-note {
   grid-row: 6;
 }
+
+.payout-statement .statement-year-to-date > .table-wrap table {
+  width: 100%;
+  min-width: 0;
+}
+.payout-statement .statement-year-to-date > .table-wrap th {
+  overflow-wrap: anywhere;
+}

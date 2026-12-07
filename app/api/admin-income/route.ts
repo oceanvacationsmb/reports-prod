@@ -8,7 +8,8 @@ import { Expense, Owner, Property } from "@/lib/models";
 import { annualOwnerPickerLabel, isFormer11315Owner } from "@/lib/reporting/annual-source-import";
 import { griAssignedProperties, sameProperty } from "@/lib/reporting/report-options";
 import { ownerReportReservationQuery } from "@/lib/reporting/reservation-query";
-import { buildAdminIncomeData } from "@/lib/reporting/reports";
+import { listFinalMonths } from "@/lib/locked-statement-store";
+import { buildAdminIncomeData, buildOwnerReport } from "@/lib/reporting/reports";
 import { getSettings } from "@/lib/settings";
 import type { ExpenseLike, NormalizedReservation, OwnerLike, PropertyLike } from "@/lib/types";
 
@@ -72,6 +73,7 @@ export async function GET(req: NextRequest) {
     const allOwners = (asPlain(ownerDocuments) as OwnerLike[]).filter((owner) => !isAggregateOwner(owner));
     const ownerOptions = allOwners.map((owner) => ({ id: String(owner._id || owner.id), name: annualOwnerPickerLabel(owner), formerOwner: isFormer11315Owner(owner.name), archived: Boolean(owner.archived) }));
     const expenses = asPlain(expenseDocuments) as ExpenseLike[];
+    const pafByOwner: { owner: string; amount: number }[] = [];
     const inactiveNames = ["MB - Tuscan C", ...(process.env.INCOME_INACTIVE_PROPERTIES || "").split("|").map((name) => name.trim()).filter(Boolean)];
     const isActive = (property: string) => !inactiveNames.some((name) => sameProperty(name, property));
     const owners = allOwners
@@ -104,7 +106,14 @@ export async function GET(req: NextRequest) {
       }
 
       try {
-        reservationsByOwner.set(ownerId, (await loadIncomeReservations(owner, query.year)).filter((row) => isAssigned(row.property)));
+        const rows = await loadIncomeReservations(owner, query.year);
+        reservationsByOwner.set(ownerId, rows.filter((row) => isAssigned(row.property)));
+        if (!query.month && query.year === 2026) {
+          const lockedMonths = await listFinalMonths(ownerId, query.year);
+          const report = buildOwnerReport(owner, rows, expenses.filter((expense) => String(expense.ownerId) === ownerId),
+            settings, { reportKey: "1099", current1099: true, year: query.year, lockedMonths }, properties);
+          if (typeof report.internalPaf === "number") pafByOwner.push({ owner: annualOwnerPickerLabel(owner), amount: report.internalPaf });
+        }
       } catch (error) {
         reservationsByOwner.set(ownerId, []);
         warnings.push(`${owner.name}: ${error instanceof Error ? error.message : "Reservation data could not be loaded."}`);
@@ -112,7 +121,22 @@ export async function GET(req: NextRequest) {
     });
 
     const income = buildAdminIncomeData(owners, reservationsByOwner, expensesByOwner, settings, query, properties);
-    return ok({ income, warnings, ownerOptions });
+    return ok({ income, warnings, ownerOptions, pafByOwner: pafByOwner.sort((a, b) => a.owner.localeCompare(b.owner)) });
+  } catch (error) {
+    return fail(error);
+  }
+}
+
+export async function PATCH(req: NextRequest) {
+  try {
+    assertAdmin(req);
+    await connectDb();
+    const { property, cleaningCost } = z.object({
+      property: z.string().trim().min(1).max(200),
+      cleaningCost: z.number().finite().min(0).max(100000)
+    }).parse(await req.json());
+    await Property.updateOne({ name: property }, { $set: { cleaningCost } }, { upsert: true });
+    return ok({ saved: true });
   } catch (error) {
     return fail(error);
   }

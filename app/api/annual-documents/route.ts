@@ -49,7 +49,10 @@ export async function GET(req: NextRequest) {
           const taxRecord = await Owner.findOne({ _id: ownerId, w9TinType: "EIN" }).select("+w9TinType +w9TinEncrypted").lean();
           const ein = readOwnerTin(taxRecord);
           if (ein?.type === "EIN" && /^\d{2}-\d{7}$/.test(ein.value)) {
-            html = html.replace('<div class="annual-owner-details">', `<div class="annual-owner-details"><div class="annual-owner-tax-id">EIN ${ein.value}</div>`);
+            const line = `<div class="annual-owner-tax-id">EIN ${ein.value}</div>`;
+            html = html.includes('<address class="annual-owner-mailing-address"')
+              ? html.replace(/(<address class="annual-owner-mailing-address"[^>]*>[\s\S]*?<\/address>)/, `$1${line}`)
+              : html.replace(/(<div class="annual-owner-details">\s*<strong>[^<]*<\/strong>(?:\s*<div class="annual-owner-dba">[^<]*<\/div>)?)/, `$1${line}`);
           }
         }
         pdf = Buffer.from(await renderPdf(html, `Annual Owner Summary ${year}`));

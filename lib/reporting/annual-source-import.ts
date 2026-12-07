@@ -304,7 +304,7 @@ export function buildOwnerPaymentCheck(year: number, summary: Record<string, num
   const processedDraft = completed.filter((entry) => entry.kind === "draft").reduce((sum, entry) => sum + entry.amount, 0);
   const processedNet = processedPayout - processedDraft;
   const payable = typeof annual === "number" && (!decemberPending || typeof december === "number")
-    ? Math.round(annual * 100) - (decemberPending ? Math.round(Number(december) * 100) : 0) : null;
+    ? Math.round(annual * 100) - (decemberPending && summary?.agreedAnnualPayout !== 1 ? Math.round(Number(december) * 100) : 0) : null;
   const difference = payable === null || !completed.length
     ? null : processedNet - payable;
   const approval = year === 2026 ? approved2026AchAdjustments[normalize(ownerName)] : undefined;

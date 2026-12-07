@@ -32,7 +32,7 @@ export function ownerAnnualReportHtml(html: string, detailed: boolean, progress:
       return history.replace(/<tr><th>Full-year statement total<\/th>[\s\S]*?<\/tr>/i, "")
         .replace(/(<tr>\s*<(td|th)>[\s\S]*?<\/\2>\s*)<(?:td|th)>[^<]*<\/(?:td|th)>/gi, "$1");
     });
-  const ownerWithoutReservations = ownerWithoutComparisons.replace(/<details class="property-section annual-reservations">[\s\S]*?<\/details>/gi, "");
+  const ownerWithoutReservations = ownerWithoutComparisons.replace(/<details class="property-section annual-reservations"(?: open)?>[\s\S]*?<\/details>/gi, "");
   const result = detailed ? ownerWithoutReservations : ownerWithoutReservations.replace(gross, "");
   return detailed && progress ? result : result.replace(performance, "");
 }
@@ -52,7 +52,7 @@ export function ownerStatementHtml(html: string, progress: boolean, detailed = f
     .replace(/<table\b[^>]*>[\s\S]*?<\/table>/gi, (table) => {
       const headers = [...table.matchAll(/<th\b[^>]*>([\s\S]*?)<\/th>/gi)];
       const column = headers.findIndex((header) => cellText(header[1]).toLowerCase() === "gross payout");
-      if (column < 0) return table;
+      if (column < 0 || /<th data-owner-gross>/.test(table)) return table;
       return table.replace(/<tr\b[^>]*>[\s\S]*?<\/tr>/gi, (row) => {
         let index = 0;
         return row.replace(/<(th|td)\b[^>]*>[\s\S]*?<\/\1>/gi, (cell) => {

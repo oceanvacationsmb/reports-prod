@@ -12,6 +12,7 @@ import type {
 type IncomeResponse = {
   income: AdminIncomeData;
   warnings: string[];
+  pafByOwner: { owner: string; amount: number }[];
   ownerOptions: { id: string; name: string; formerOwner?: boolean; archived?: boolean }[];
 };
 
@@ -48,7 +49,7 @@ const propertyFields = [
   ["Owner net", (row: AdminIncomeTotals) => row.ownerPayout]
 ] as const;
 
-function PropertyRows({ rows }: { rows: AdminIncomePropertyRow[] }) {
+function PropertyRows({ rows, saveCost }: { rows: AdminIncomePropertyRow[]; saveCost: (property: string, value: string) => void }) {
   const rankedRows = rows.filter((row) => row.pmc > 0).sort((a, b) => b.pmc - a.pmc).slice(0, 5);
   const remainingRows = rows.filter((row) => !rankedRows.includes(row))
     .sort((a, b) => a.property.localeCompare(b.property, undefined, { numeric: true }));
@@ -60,6 +61,7 @@ function PropertyRows({ rows }: { rows: AdminIncomePropertyRow[] }) {
         <tr>
           <th scope="col">Property</th>
           {propertyFields.map(([label]) => <th scope="col" key={label}>{label}</th>)}
+          <th scope="col">Cleaning cost per stay</th><th scope="col">Cleaning gain</th>
         </tr>
       </thead>
         <tbody>
@@ -74,6 +76,14 @@ function PropertyRows({ rows }: { rows: AdminIncomePropertyRow[] }) {
                   </div>
                 </td>
                 {propertyFields.map(([label, amount]) => <td key={label}>{formatMoney(amount(row))}</td>)}
+                <td><input aria-label={`Cleaning cost for ${row.property}`} type="number" min="0" step="0.01"
+                  defaultValue={row.cleaningCost ?? ""} placeholder="Enter cost"
+                  onBlur={(event) => {
+                    const value = event.currentTarget.value;
+                    if (value !== "" && Number(value) !== row.cleaningCost && event.currentTarget.validity.valid) saveCost(row.property, value);
+                  }}
+                  onKeyDown={(event) => { if (event.key === "Enter") event.currentTarget.blur(); }} /></td>
+                <td>{row.cleaningCostMissing ? "Cost needed" : formatMoney(row.cleaningGain)}</td>
               </tr>
             );
           })}
@@ -86,10 +96,12 @@ export function AdminIncome() {
   const { years, defaultYear } = reportYearChoices();
   const [period, setPeriod] = useState("full-year");
   const [year, setYear] = useState(defaultYear);
-  const [includeArchived, setIncludeArchived] = useState(false);
+  const [includeArchived, setIncludeArchived] = useState(true);
   const [ownerId, setOwnerId] = useState("");
   const [ownerOptions, setOwnerOptions] = useState<IncomeResponse["ownerOptions"]>([]);
   const [data, setData] = useState<AdminIncomeData | null>(null);
+  const [pafByOwner, setPafByOwner] = useState<IncomeResponse["pafByOwner"]>([]);
+  const [revision, setRevision] = useState(0);
   const [warnings, setWarnings] = useState<string[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -115,6 +127,7 @@ export function AdminIncome() {
         if (controller.signal.aborted) return;
         setOwnerOptions(payload.ownerOptions);
         setData(payload.income);
+        setPafByOwner(payload.pafByOwner);
         setWarnings(payload.warnings || []);
       })
       .catch((requestError) => {
@@ -126,7 +139,18 @@ export function AdminIncome() {
       });
 
     return () => controller.abort();
-  }, [ownerId, period, year, includeArchived]);
+  }, [ownerId, period, year, includeArchived, revision]);
+
+  async function saveCost(property: string, value: string) {
+    try {
+      const response = await fetch("/api/admin-income", { method: "PATCH", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ property, cleaningCost: Number(value) }) });
+      if (!response.ok) throw new Error("Could not save the cleaning cost.");
+      setRevision((current) => current + 1);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not save the cleaning cost.");
+    }
+  }
 
   return (
     <section className="income-page">
@@ -183,15 +207,21 @@ export function AdminIncome() {
                   <dd>{formatMoney(amount(data.summary))}</dd>
                 </div>
               ))}
+              {period === "full-year" && year === "2026" && <div><dt>PAF</dt>
+                <dd>{formatMoney(pafByOwner.reduce((sum, row) => sum + Math.round(row.amount * 100), 0) / 100)}</dd></div>}
+              <div><dt>Cleaning Gain</dt><dd>{formatMoney(data.summary.cleaningGain)}</dd></div>
             </dl>
+            {!!data.summary.cleaningCostMissing && <p>{data.summary.cleaningCostMissing} stays are missing a cleaning cost and are excluded from cleaning gain.</p>}
+            {pafByOwner.length > 0 && <details><summary>PAF by owner</summary><dl>{pafByOwner.map((row) =>
+              <div key={row.owner}><dt>{row.owner}</dt><dd>{formatMoney(row.amount)}</dd></div>)}</dl></details>}
           </section>
-          {(!ownerId || data.properties.length > 1) && <section className="income-ledger-section">
+          {data.properties.length > 0 && <section className="income-ledger-section">
             <div className="income-section-heading">
               <Building2 size={20} />
               <h2>Totals by property</h2>
             </div>
             <div className="income-table-wrap">
-              <PropertyRows rows={data.properties} />
+              <PropertyRows rows={data.properties} saveCost={(property, value) => void saveCost(property, value)} />
             </div>
           </section>}
         </>

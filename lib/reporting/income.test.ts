@@ -477,7 +477,7 @@ it("includes Carl's direct Vrbo payment in 2026 property performance without cha
   assert.doesNotMatch(annualReport.html, /included in reimbursements/);
   assert.match(annualReport.html, /Vrbo Cleaning<\/dt><dd>-\$400\.00[\s\S]*Net Accommodation \(Vrbo\)<\/dt><dd>\$2,127\.87[\s\S]*Vrbo Property Management Commission \(PMC\) 12%<\/dt><dd>-\$255\.34/);
   assert.ok(annualReport.html.includes(`<dt>Total Net To Owner (incl. VRBO)</dt><dd>${money.format(managementNet + 2527.87)}</dd>`));
-  assert.match(annualReport.html, /<details class="property-section annual-reservations">/);
+  assert.match(annualReport.html, /<details class="property-section annual-reservations" open>/);
   assert.doesNotMatch(buildOwnerReport(owner, rows, expenses, settings, { ...overview, year: 2027 }).yearToDateHtml || "", /Net Accommodation \(Vrbo\)/);
   for (const unadjusted of [
     buildOwnerReport(owner, rows, expenses, settings, { ...request, month: 7 }),
@@ -486,7 +486,20 @@ it("includes Carl's direct Vrbo payment in 2026 property performance without cha
   ]) assert.doesNotMatch(unadjusted.performanceHtml || "", /Vrbo paid to owner/);
 });
 
-it("uses Yen's statement totals and reports the actual ACH difference", () => {
+it("uses the guest cleaning charge and property cost for PMC cleaning gain", () => {
+  const owner: OwnerLike = { _id: "cleaning", name: "Example", type: "payout", percent: 0.12, properties: ["A", "B"] };
+  const rows = [
+    { ...reservation("A", 1000, "2026-07-01", 0), cleaningFare: 500 },
+    { ...reservation("B", 1000, "2026-07-02", 1), cleaningFare: 300 }
+  ];
+  const data = buildAdminIncomeData([owner], new Map([["cleaning", rows]]), new Map(), settings, { year: 2026 },
+    [{ name: "A", cleaningCost: 400 }, { name: "B" }]);
+  assert.equal(data.summary.cleaningGain, 100);
+  assert.equal(data.summary.cleaningCostMissing, 1);
+  assert.equal(data.monthly[6].cleaningGain, 100);
+});
+
+it("applies Yen's agreed 2026 terms without changing the December expense", () => {
   const owner: OwnerLike = { _id: "yen", name: "1552 - YEN", w9LegalName: "Yen C. French",
     properties: ["Cottage"], type: "payout", percent: 0.15 };
   const rows = [{ ...reservation("Cottage", 19964.92, "2026-08-04", 1), totalPayout: 26310.20,
@@ -500,13 +513,19 @@ it("uses Yen's statement totals and reports the actual ACH difference", () => {
   const report = buildOwnerReport(owner, rows, expenses, settings, request);
   assert.equal(report.summary.grossPayout, 26310.20);
   assert.equal(report.summary.pmc, 2994.74);
-  assert.equal(report.summary.ownerPayout, 16040.18);
+  assert.equal(report.summary.ownerPayout, 15085.19);
   assert.equal(report.summary.statementMonth12, -45);
-  assert.match(report.html, /insurance<\/dt><dd>-\$549\.28/);
-  assert.match(report.html, /Net accommodation<\/strong><\/dt><dd><strong>\$19,964\.92/);
-  assert.match(report.html, /Remaining ACH balance<\/dt><dd>\$999\.99/);
+  assert.match(report.html, /insurance<\/dt><dd>-\$1,549\.58/);
+  assert.match(report.html, /Net accommodation<\/strong><\/dt><dd><strong>\$18,964\.62/);
+  assert.match(report.html, /Remaining ACH balance<\/dt><dd>\$0\.00/);
   const december = buildOwnerReport(owner, rows, expenses, settings, { reportKey: "statement", year: 2026, month: 12 });
   assert.equal(december.summary.ownerPayout, -45);
+  const statement = buildOwnerReport(owner, rows, expenses, settings, {
+    reportKey: "statement", year: 2026, month: 12, lockedMonths: [], showAccommodationProgress: true,
+    statementYearOverview: "admin"
+  });
+  assert.match(statement.yearToDateHtml || "", /\$18,964\.62[\s\S]*\$15,085\.19/);
+  assert.doesNotMatch(report.html, /Pending December excluded/);
   const changed = buildOwnerReport(owner, rows, [{ ...expenses[0], amount: 886 }, expenses[1]], settings, request);
   assert.equal(Math.round(Number(changed.summary.ownerPayout) * 100), 1603918);
 });
@@ -610,7 +629,7 @@ it("shows future bookings in the full-year overview while keeping the statement 
   assert.match(january.yearToDateHtml || "", /Annual Summary[\s\S]*?\$7,000\.00/);
   assert.match(january.yearToDateHtml || "", /Cottage A<\/th>[\s\S]*?\$4,000\.00/);
   assert.doesNotMatch(january.yearToDateHtml || "", /Gross Payout|Projected/);
-  assert.match(admin.yearToDateHtml || "", /Gross Payout/);
+  assert.doesNotMatch(admin.yearToDateHtml || "", /Gross Payout/);
   assert.doesNotMatch(ownerStatementHtml(admin.html, false), /Gross Payout/);
   assert.equal(january.summary.netAccommodation, 0);
   assert.equal(july.summary.netAccommodation, 4000);
