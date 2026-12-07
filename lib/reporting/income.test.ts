@@ -464,12 +464,14 @@ it("includes Carl's direct Vrbo payment in 2026 property performance without cha
   const managementNet = Number(buildOwnerReport(owner, rows, expenses, settings, { ...request, month: 8 }).summary.ownerPayout);
   const money = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" });
   assert.ok(annualLines.includes(`<dt>Net To Owner From Ocean Vacations</dt><dd>${money.format(managementNet)}</dd>`));
-  assert.ok(annualLines.includes("<dt>Net To Owner From VRBO (After Cleaning)</dt><dd>$2,127.87</dd>"));
+  assert.match(annualLines, /Net To Owner From Ocean Vacations<\/dt><dd>[^<]+<\/dd><\/div><div><dt>Vrbo Direct Deposit Paid To Owner<\/dt><dd>\$2,527\.87/);
   assert.ok(annualLines.includes(`<dt>Total Net To Owner (incl. VRBO)</dt><dd>${money.format(managementNet + 2527.87)}</dd>`));
   const annualReport = buildOwnerReport(owner, rows, expenses, settings, {
     reportKey: "1099", year: 2026, current1099: true, annualAchEntries: []
   });
   assert.equal(annualReport.summary.ownerPayout, Math.round(managementNet * 100) / 100);
+  assert.match(annualReport.html, /Net To Owner From Ocean Vacations[\s\S]*?<dt>Vrbo Direct Deposit Paid To Owner<\/dt><dd>\$2,527\.87<\/dd><\/div>\s*<div[^>]*><dt>Total Net To Owner/);
+  assert.doesNotMatch(annualReport.html, /Net To Owner From VRBO \(After Cleaning\)/);
   assert.match(annualLines, /Management Reimbursements<\/dt><dd>\$0\.00/);
   assert.match(annualReport.html, /Management Reimbursements<\/dt><dd>\$0\.00/);
   assert.doesNotMatch(annualReport.html, /included in reimbursements/);

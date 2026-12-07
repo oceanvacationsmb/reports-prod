@@ -920,8 +920,8 @@ function payoutStatementLines(summary: Record<string, number | string>, percent:
     pmc: `Property Management Commission (PMC) ${rate}`, directVrboPmc: `Vrbo Property Management Commission (PMC) ${rate}`,
     recurringCharges: "Recurring Charges",
     expenses: "Management Reimbursements", ownerStay: "Owner Stay Cleaning",
-    ownerPayout: typeof summary.directVrboOwnerNet === "number" ? "Net To Owner From Ocean Vacations" : "Net To Owner",
-    directVrboOwnerNet: "Net To Owner From VRBO (After Cleaning)",
+    ownerPayout: typeof summary.directVrboPayment === "number" ? "Net To Owner From Ocean Vacations" : "Net To Owner",
+    directVrboPayment: "Vrbo Direct Deposit Paid To Owner",
     combinedOwnerNet: "Total Net To Owner (incl. VRBO)",
     achCredit: "Adjustment/Credit (ACH Already Paid)", payoutRemaining: "Payout Remaining",
     draftDue: "Draft Due",
@@ -931,7 +931,7 @@ function payoutStatementLines(summary: Record<string, number | string>, percent:
   return `<dl class="payout-statement-lines">${Object.entries(labels).flatMap(([key, label]) => {
     const value = summary[key];
     const divider = key === "combinedNetAccommodation" || key === "combinedOwnerNet" ||
-      (key === "ownerPayout" && typeof summary.directVrboOwnerNet === "number");
+      (key === "ownerPayout" && typeof summary.directVrboPayment === "number");
     return typeof value === "number" ? [`<div${divider ? ' class="statement-vrbo-total"' : ""}><dt>${label}</dt><dd>${key === "bookedNights" ? value : formatMoney(deductions.has(key) && value !== 0 ? -value : value)}</dd></div>`] : [];
   }).join("")}</dl>`;
 }
@@ -1457,7 +1457,7 @@ function current1099Receipt(owner: OwnerLike, rows: CalculatedReservation[], exp
   </dl><dl>
     ${receiptLine(isDraft ? "Owner net payout / draft" : directVrboOwnerNet === null ? "Owner net" : "Net To Owner From Ocean Vacations", formatMoney(ownerPayout), true)}
     ${directVrboOwnerNet === null ? "" : `
-      ${receiptLine("Net To Owner From VRBO (After Cleaning)", formatMoney(directVrboOwnerNet))}
+      ${receiptLine("Vrbo Direct Deposit Paid To Owner", formatMoney(directVrboDeposit!))}
       ${receiptLine("Total Net To Owner (incl. VRBO)", formatMoney(totalWithDirectVrbo(ownerPayout, directVrboDeposit!)), true)}
     `}
     <!-- annual-ach-summary -->
@@ -2068,7 +2068,7 @@ export function buildOwnerReport(
                   directVrboCleaning: (Math.round(figures[0].directVrboDeposit * 100) - Math.round(directVrboOwnerNet * 100)) / 100,
                   directVrboAccommodation: directVrboOwnerNet,
                   combinedNetAccommodation: (Math.round(yearToDate.netAccommodation * 100) + Math.round(directVrboOwnerNet * 100)) / 100,
-                  directVrboOwnerNet,
+                  directVrboPayment: figures[0].directVrboDeposit,
                   combinedOwnerNet: totalWithDirectVrbo(yearToDate.ownerPayout, figures[0].directVrboDeposit)
                 } : {})
               } : {})
