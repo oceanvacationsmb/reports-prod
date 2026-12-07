@@ -24,7 +24,8 @@ export function ownerAnnualReportHtml(html: string, detailed: boolean, progress:
   if (!gross.test(html) || !performance.test(html)) return null;
   // Also remove the unmarked reservation sections in previously approved HTML snapshots.
   const ownerCopy = stripAnnualInternalFees(html).replace(/<section class="property-section"><h2>[^<]* Reservations<\/h2>\s*<div class="table-wrap">\s*<table[\s\S]*?<\/section>/gi, "");
-  const result = detailed ? ownerCopy : ownerCopy.replace(gross, "");
+  const ownerWithoutReservations = ownerCopy.replace(/<details class="property-section annual-reservations">[\s\S]*?<\/details>/gi, "");
+  const result = detailed ? ownerWithoutReservations : ownerWithoutReservations.replace(gross, "");
   return detailed && progress ? result : result.replace(performance, "");
 }
 

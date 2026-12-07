@@ -5971,3 +5971,9 @@ a.closeout-document {
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
 }
+
+.statement-details { margin: 0.9rem 0; }
+.statement-details > summary,
+.annual-reservations > summary { font-weight: 700; cursor: pointer; }
+.statement-details > .table-wrap,
+.annual-reservations > .table-wrap { margin-top: 0.45rem; }

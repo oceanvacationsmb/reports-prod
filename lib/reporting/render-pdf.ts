@@ -200,6 +200,9 @@ export async function renderPdf(html: string, title: string) {
   try {
     const page = await browser.newPage();
     await page.setContent(document, { waitUntil: "load" });
+    await page.$$eval("details.statement-details, details.annual-reservations", (sections) => {
+      for (const section of sections) if (section instanceof HTMLDetailsElement) section.open = true;
+    });
     const pdf = await page.pdf({
       displayHeaderFooter: false,
       format: "letter",

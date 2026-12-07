@@ -19,7 +19,7 @@ export function annualPaymentReceiptHtml(
       ? line("Pending December excluded", money(-payment.december)) : "",
     line("ACH processed", hasVerifiedAch ? money(payment.processedNet / 100) : "—"),
     showDirectVrbo ? line("Vrbo direct deposit received", typeof deposit === "number" ? money(deposit) : "—") : "",
-    showDirectVrbo ? line("Total received", hasVerifiedAch && typeof deposit === "number"
+    showDirectVrbo ? line("Total received (before Vrbo cleaning)", hasVerifiedAch && typeof deposit === "number"
       ? money(payment.processedNet / 100 + deposit) : "—") : "",
     payment.difference === null ? "" : line("Remaining ACH balance",
       money(payment.reconciled ? 0 : Math.max(0, -payment.difference) / 100))

@@ -1307,7 +1307,20 @@ function recordedDirectVrboDeposit(expenses: ExpenseLike[]) {
   return deposits.length === 1 ? deposits[0] : expenses.length ? null : 0;
 }
 
-function current1099Receipt(owner: OwnerLike, rows: CalculatedReservation[], expenses: ExpenseLike[], year: number, lockedMonths: FinalMonthInput[], firstMonth: number, lastMonth: number, recipientCopy = false) {
+function statementMonthTotals(owner: OwnerLike, monthly: Record<string, number | string>, locked?: FinalMonthInput) {
+  if (!locked) return monthly;
+  const { ownerPayout, ...costs } = locked.totals;
+  return locked.depositRecorded
+    ? { ...monthly, ...costs, ...(owner.type === "draft" ? { draftDue: ownerPayout } : { ownerPayout }) }
+    : { ...monthly, ...costs };
+}
+
+function sumStatementMonths(months: Record<string, number | string>[], keys: string[]) {
+  return Object.fromEntries(keys.map((key) => [key, months.reduce((sum, monthly) =>
+    sum + Math.round(Number(monthly[key] || 0) * 100), 0) / 100]));
+}
+
+function current1099Receipt(owner: OwnerLike, rows: CalculatedReservation[], expenses: ExpenseLike[], year: number, statementTotals: Record<string, number>, firstMonth: number, lastMonth: number, recipientCopy = false) {
   const guests = rows.filter((row) => !row.isOwnerStay);
   const ownerStays = rows.filter((row) => row.isOwnerStay).reduce((sum, row) => sum + ownerStayCharge(row), 0);
   const period = periodFromRequest({ reportKey: "1099", year });
@@ -1315,23 +1328,8 @@ function current1099Receipt(owner: OwnerLike, rows: CalculatedReservation[], exp
     .filter((charge) => charge.month >= firstMonth && charge.month <= lastMonth);
   const total = totals(guests, expenses, recurring, ownerStays);
   const isDraft = owner.type === "draft";
-  let ownerPayout = isDraft ? -total.draftDue : total.ownerPayout;
-  let pmc = total.pmc;
-  let netAccommodation = total.netAccommodation;
-  const lockedByMonth = new Map(lockedMonths.filter((entry) => entry.year === year).map((entry) => [entry.month, entry]));
-  for (const [month, locked] of lockedByMonth) {
-    const period = periodFromRequest({ reportKey: "statement", month, year });
-    const monthRows = rows.filter((row) => inPeriod(row, period.startDate, period.endDate));
-    const monthExpenses = expenses.filter((expense) => expense.month === month && expense.year === year);
-    const monthRecurring = recurringExpenses(owner, period.startDate, period.endDate, true);
-    const stayCharges = monthRows.filter((row) => row.isOwnerStay).reduce((sum, row) => sum + ownerStayCharge(row), 0);
-    const current = totals(monthRows.filter((row) => !row.isOwnerStay), monthExpenses, monthRecurring, stayCharges);
-    netAccommodation += locked.totals.netAccommodation - current.netAccommodation;
-    pmc += locked.totals.pmc - current.pmc;
-    ownerPayout += isDraft ? current.draftDue - locked.totals.ownerPayout : locked.totals.ownerPayout - current.ownerPayout;
-  }
-  let ownerStayCleaning = ownerStays;
-  const listOwnerStayLedgerCharges = year === 2026 && /^113-13\s*-\s*carl$/i.test(owner.name.trim());
+  const ownerPayout = isDraft ? -statementTotals.draftDue : statementTotals.ownerPayout;
+  const { pmc, netAccommodation } = statementTotals;
   const showDirectVrbo = showsAnnualDirectVrbo(owner.name) || showsAnnualDirectVrbo(annualOwnerDisplayName(owner));
   const directVrbo: ExpenseLike[] = [];
   const expenseItems: ExpenseLike[] = [];
@@ -1342,8 +1340,7 @@ function current1099Receipt(owner: OwnerLike, rows: CalculatedReservation[], exp
       directVrbo.push(expense);
       continue;
     }
-    if (category === "Owner stay cleaning" && !listOwnerStayLedgerCharges) ownerStayCleaning += expense.amount;
-    else expenseItems.push(expense);
+    expenseItems.push(expense);
   }
   const directVrboDeposit = recordedDirectVrboDeposit(directVrbo);
   const combinedGrossPayout = total.grossPayout + (directVrboDeposit ?? 0);
@@ -1363,15 +1360,6 @@ function current1099Receipt(owner: OwnerLike, rows: CalculatedReservation[], exp
   }, { vrbo: 0, website: 0, other: 0, card: 0 });
   const usesGroupedBookingFees = year === 2026 && guests.length > 0 && eligibleForAnnual1099(owner.name) &&
     !/^gho revocable trust$/i.test(annualOwnerDisplayName(owner).trim());
-  // The approved 2026 adjustment is specific to Yen's annual report.
-  const yenBookingFeeAdjustmentCents = usesGroupedBookingFees &&
-    /^yen c\. french$/i.test(annualOwnerDisplayName(owner).trim()) &&
-    Math.round(netAccommodation * 100) === 1996492 && Math.round(ownerPayout * 100) === 1604018
-    ? 99999 : 0;
-  if (yenBookingFeeAdjustmentCents) {
-    netAccommodation = (Math.round(netAccommodation * 100) - yenBookingFeeAdjustmentCents) / 100;
-    ownerPayout = (Math.round(ownerPayout * 100) - yenBookingFeeAdjustmentCents) / 100;
-  }
   const grossCents = Math.round(total.grossPayout * 100);
   const cleaningCents = Math.round(total.cleaning * 100);
   const netAccommodationCents = Math.round(netAccommodation * 100);
@@ -1392,8 +1380,11 @@ function current1099Receipt(owner: OwnerLike, rows: CalculatedReservation[], exp
   const pmcLabel = `PMC (${new Intl.NumberFormat("en-US", { style: "percent", maximumFractionDigits: 4 }).format(pmcPercent(owner))})`;
   expenseItems.sort((a, b) => a.year - b.year || a.month - b.month);
   const listedExpenseTotal = expenseItems.reduce((sum, item) => sum + item.amount, 0);
-  const recurringTotal = owner.type === "payout" ? expenseItems.reduce((sum, item) =>
-    recurring.includes(item) ? sum + Math.round(item.amount * 100) : sum, 0) / 100 : 0;
+  const recurringTotal = statementTotals.recurringCharges;
+  const directVrboCleaning = directVrbo.filter((item) => receiptExpenseCategory(item) === "Direct Vrbo cleaning")
+    .reduce((sum, item) => sum + Math.round(item.amount * 100), 0);
+  const directVrboOwnerNet = year === 2026 && showDirectVrbo && directVrboDeposit !== null
+    ? (Math.round(directVrboDeposit * 100) - directVrboCleaning) / 100 : null;
   const expenseHeading = `Expenses/Adjustments/credits - ${formatMoney(listedExpenseTotal)}`;
   const expenseList = expenseItems.length ? `${recipientCopy
     ? `<section class="property-section annual-expense-list"><h3>${expenseHeading}</h3>`
@@ -1424,17 +1415,21 @@ function current1099Receipt(owner: OwnerLike, rows: CalculatedReservation[], exp
     `}
     <!-- annual-gross-end -->
     ${receiptLine("Net accommodation", formatMoney(netAccommodation), true)}
-    ${showDirectVrbo ? receiptLine(`Direct Vrbo ${pmcLabel}`, formatMoney(-directVrbo.filter((item) =>
+    ${showDirectVrbo ? receiptLine(`Direct Vrbo ${pmcLabel} (included in reimbursements)`, formatMoney(-directVrbo.filter((item) =>
       receiptExpenseCategory(item) === "Direct Vrbo management commission").reduce((sum, item) => sum + item.amount, 0))) : ""}
     ${receiptLine(pmcLabel, formatMoney(-pmc || 0))}
-    ${showDirectVrbo ? receiptLine("Direct Vrbo cleaning", formatMoney(-directVrbo.filter((item) =>
+    ${showDirectVrbo ? receiptLine("Direct Vrbo cleaning (included in reimbursements)", formatMoney(-directVrbo.filter((item) =>
       receiptExpenseCategory(item) === "Direct Vrbo cleaning").reduce((sum, item) => sum + item.amount, 0))) : ""}
-    ${receiptLine("Owner-stay cleaning", formatMoney(-ownerStayCleaning || 0))}
+    ${receiptLine("Owner-stay cleaning", formatMoney(-statementTotals.ownerStay || 0))}
     ${owner.type === "payout" ? `${receiptLine("Recurring charges", formatMoney(-recurringTotal))}
-      ${receiptLine("Management Reimbursements", formatMoney(recurringTotal - listedExpenseTotal))}`
-      : receiptLine("Expenses/Adjustments/credits (see account ledger)", formatMoney(-listedExpenseTotal || 0))}
+      ${receiptLine("Management Reimbursements", formatMoney(-statementTotals.expenses || 0))}`
+      : receiptLine("Expenses/Adjustments/credits (see account ledger)", formatMoney(-(statementTotals.expenses + recurringTotal) || 0))}
   </dl><dl>
     ${receiptLine(isDraft ? "Owner net payout / draft" : "Owner net", formatMoney(ownerPayout), true)}
+    ${directVrboOwnerNet === null ? "" : `
+      ${receiptLine("Net To Owner From VRBO (After Cleaning)", formatMoney(directVrboOwnerNet))}
+      ${receiptLine("Total Net To Owner (incl. VRBO)", formatMoney((Math.round(ownerPayout * 100) + Math.round(directVrboOwnerNet * 100)) / 100), true)}
+    `}
     <!-- annual-ach-summary -->
   </dl>${internalFee ? `<!-- annual-admin-paf-start --><div class="annual-admin-paf"><strong>PAF</strong> ${formatMoney(bookingFeeDifference / 100)}</div><!-- annual-admin-paf-end -->` : ""}</section>
   ${expenseList}`;
@@ -1478,7 +1473,7 @@ function monthly1099Table(rows: CalculatedReservation[], expenses: ExpenseLike[]
 function expensesTable(
   expenses: ExpenseLike[],
   title = "Expenses",
-  options: { includeProperty?: boolean; readOnly?: boolean } = {}
+  options: { includeProperty?: boolean; readOnly?: boolean; hideHeading?: boolean } = {}
 ) {
   const includeProperty = options.includeProperty !== false;
   const columnCount = (includeProperty ? 6 : 5) + (options.readOnly ? 0 : 1);
@@ -1500,7 +1495,7 @@ function expensesTable(
     .join("");
 
   return `
-    <h2>${escapeHtml(title)}</h2>
+    ${options.hideHeading ? "" : `<h2>${escapeHtml(title)}</h2>`}
     <div class="table-wrap">
       <table>
         <thead><tr>${includeProperty ? "<th>Property</th>" : ""}<th>Type</th><th>Note</th><th>Vendor</th><th>Amount</th><th>Invoice</th>${options.readOnly ? "" : "<th>Actions</th>"}</tr></thead>
@@ -1548,6 +1543,10 @@ function propertyStatementSummary(owner: OwnerLike, rows: CalculatedReservation[
   `;
 }
 
+function statementDetails(title: string, body: string) {
+  return `<details class="statement-details"><summary>${title}</summary>${body}</details>`;
+}
+
 function byProperty(
   rows: CalculatedReservation[],
   owner: OwnerLike,
@@ -1586,10 +1585,9 @@ function byProperty(
             </div>
           </header>
           ${propertyStatementSummary(owner, propertyRows, propertyExpenses)}
-          <h3 class="statement-subhead">Reservations</h3>
-          ${statementReservationTable(guestRows, owner, readOnly, detailed)}
-          ${ownerStayRows.length ? `<h3 class="statement-subhead">Owner Stays</h3>${ownerStayTable(ownerStayRows, readOnly)}` : ""}
-          ${expensesTable(propertyExpenses, "Property Expenses", { includeProperty: false, readOnly })}
+          ${statementDetails("Reservations", statementReservationTable(guestRows, owner, readOnly, detailed))}
+          ${ownerStayRows.length ? statementDetails("Owner Stays", ownerStayTable(ownerStayRows, readOnly)) : ""}
+          ${statementDetails("Property Expenses", expensesTable(propertyExpenses, "Property Expenses", { includeProperty: false, readOnly, hideHeading: true }))}
         </section>
       `;
     })
@@ -1786,18 +1784,21 @@ export function buildOwnerReport(
     const lastPeriod = periodFromRequest({ reportKey: "statement", year, month: lastMonth });
     const inScopeExpenses = filteredExpenses.filter((expense) => inScope(expense.month));
     const inScopeLocks = (request.lockedMonths || []).filter((entry) => entry.year === year && inScope(entry.month));
-    const { body, summary, directVrboDeposit } = current1099Receipt(owner, reportRows, inScopeExpenses, year, inScopeLocks, firstMonth, lastMonth, request.annualRecipientCopy);
-    const monthlyNet = Array.from({ length: 12 }, (_, index) => {
+    const monthSummaries = Array.from({ length: 12 }, (_, index) => {
       const month = index + 1;
-      if (!inScope(month)) return 0;
-      const locked = inScopeLocks.find((entry) => entry.month === month);
-      const statement = locked ? null : buildOwnerReport(owner, rows, rawExpenses, settings, {
+      if (!inScope(month)) return {};
+      const statement = buildOwnerReport(owner, rows, rawExpenses, settings, {
         reportKey: "statement", year, month, calculationSource: request.calculationSource
       }, properties).summary;
-      return owner.type === "draft"
-        ? -Number(locked?.totals.ownerPayout ?? statement?.draftDue ?? 0)
-        : Number(locked?.totals.ownerPayout ?? statement?.ownerPayout ?? 0);
+      return statementMonthTotals(owner, statement, inScopeLocks.find((entry) => entry.month === month));
     });
+    const payoutKey = owner.type === "draft" ? "draftDue" : "ownerPayout";
+    const statementTotals = sumStatementMonths(monthSummaries, [
+      "netAccommodation", "pmc", "expenses", "recurringCharges", "ownerStay", payoutKey
+    ]);
+    const { body, summary, directVrboDeposit } = current1099Receipt(owner, reportRows, inScopeExpenses, year, statementTotals, firstMonth, lastMonth, request.annualRecipientCopy);
+    const monthlyNet = monthSummaries.map((statement) =>
+      (owner.type === "draft" ? -1 : 1) * Math.round(Number(statement[payoutKey] || 0) * 100) / 100);
     const monthDay = (date: string) => new Date(`${date}T00:00:00Z`).toLocaleDateString("en-US", { month: "long", day: "numeric", timeZone: "UTC" });
     const reportPeriod = `${monthDay(labelStart)} – ${monthDay(lastPeriod.endDate)}, ${period.label}`;
     const recipient = annualOwnerDisplayName(owner);
@@ -1861,8 +1862,8 @@ export function buildOwnerReport(
         `<!-- annual-progress-start -->${projectedCards ? `<section class="property-performance annual-payout-receipt annual-performance-summary"><h2>Property Performance</h2>${projectedCards}</section>` : ""}<!-- annual-progress-end -->${body.replace("<!-- annual-ach-summary -->", paymentReceipt)}
           ${owner.type === "payout" ? revenueProperties.map((property) => {
             const reservations = reportRows.filter((row) => !row.isOwnerStay && samePerformanceProperty(row.property, property));
-            return reservations.length ? `<section class="property-section"><h2>${escapeHtml(property)} Reservations</h2>
-              ${statementReservationTable(reservations, owner, true)}</section>` : "";
+            return reservations.length ? `<details class="property-section annual-reservations"><summary>${escapeHtml(property)} Reservations</summary>
+              ${statementReservationTable(reservations, owner, true)}</details>` : "";
           }).join("") : ""}
           <dl class="annual-booking-activity"><div><dt>Booked nights</dt><dd>${reportRows.reduce((sum, row) => sum + (row.isOwnerStay ? 0 : row.nights), 0)}</dd></div>
           <div><dt>Owner stays</dt><dd>${reportRows.filter((row) => row.isOwnerStay).length}</dd></div></dl>`, {}, headerDetails, "Annual Owner Summary", "", owner.type === "payout" ? "" : undefined)
@@ -1913,7 +1914,7 @@ export function buildOwnerReport(
   const ownerLevelExpenses = filteredExpenses.filter((expense) => ["", "owner", "recurring"].includes(lower(expense.property).trim()));
   const statementProperties = request.property && request.property !== "all" ? ownerProperties
     : [...ownerPortalProperties(owner), ...ownerProperties];
-  const body = `${byProperty(reportRows, owner, filteredExpenses, properties, Boolean(request.readOnly), statementProperties, request.ownerDetailedStatement)}${ownerLevelExpenses.length ? expensesTable(ownerLevelExpenses, "Owner Expenses", { readOnly: request.readOnly }) : ""}${recurring.length ? expensesTable(recurring, "Recurring Charges", { readOnly: request.readOnly }) : ""}`;
+  const body = `${byProperty(reportRows, owner, filteredExpenses, properties, Boolean(request.readOnly), statementProperties, request.ownerDetailedStatement)}${ownerLevelExpenses.length ? statementDetails("Owner Expenses", expensesTable(ownerLevelExpenses, "Owner Expenses", { readOnly: request.readOnly, hideHeading: true })) : ""}${recurring.length ? statementDetails("Recurring Charges", expensesTable(recurring, "Recurring Charges", { readOnly: request.readOnly, hideHeading: true })) : ""}`;
   const baseSummary: Record<string, string | number> = owner.type === "draft"
     ? {
         grossPayout: total.grossPayout,
@@ -2010,15 +2011,9 @@ export function buildOwnerReport(
           const monthly = month === selectedMonth && !request.statementYearOverview ? summary : buildOwnerReport(owner, rows, rawExpenses, settings, {
             ...request, month, lockedMonths: undefined, recurringOverride: undefined, showAccommodationProgress: false, statementYearOverview: undefined
           }, properties).summary;
-          const locked = locks.get(month);
-          if (!locked) return monthly;
-          const { ownerPayout, ...costs } = locked.totals;
-          return locked.depositRecorded
-            ? { ...monthly, ...costs, ...(owner.type === "draft" ? { draftDue: ownerPayout } : { ownerPayout }) }
-            : { ...monthly, ...costs };
+          return statementMonthTotals(owner, monthly, locks.get(month));
         });
-        const yearToDate = Object.fromEntries(summaryKeys.map((key) => [key, monthSummaries.reduce((sum, monthly) =>
-          sum + Math.round(Number((monthly as Record<string, string | number>)[key] || 0) * 100), 0) / 100]));
+        const yearToDate = sumStatementMonths(monthSummaries, summaryKeys);
         const directVrboOwnerNet = figures[0].directVrboNetAfterCleaning ?? figures[0].directVrboDeposit;
         const grossOverview = request.statementYearOverview === "admin"
           ? `<!-- admin-year-gross-start --><div class="admin-year-gross">${owner.type === "payout" ? payoutStatementLines({ grossPayout: propertyPerformanceTotals(figures).gross }, pmcPercent(owner)) : `<section class="metric-grid">${reportSummaryMetrics({ grossPayout: propertyPerformanceTotals(figures).gross })}</section>`}</div><!-- admin-year-gross-end -->` : "";
