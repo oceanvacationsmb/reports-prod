@@ -1,5 +1,12 @@
 export function stripReportEditControls(html: string) {
   return html
+    .replace(/<table\b[^>]*>[\s\S]*?<\/table>/gi, (table) => {
+      if (!/<th>\s*Actions\s*<\/th>/i.test(table)) return table;
+      return table
+        .replace(/(<tfoot>\s*<tr>\s*<th scope="row">Totals<\/th>[\s\S]*?)<td>\s*<\/td>(\s*<\/tr>\s*<\/tfoot>)/gi, "$1$2")
+        .replace(/(<tbody>\s*<tr>\s*<td colspan=")(\d+)(")/i,
+          (_cell, start: string, count: string, end: string) => `${start}${Math.max(1, Number(count) - 1)}${end}`);
+    })
     .replace(/<th>\s*Actions\s*<\/th>/gi, "")
     .replace(/<td\s+class=["']row-actions["'][^>]*>[\s\S]*?<\/td>/gi, "")
     .replace(/<button\b[^>]*data-report-action=["'](?:edit|delete|add-expense)["'][\s\S]*?<\/button>/gi, "");

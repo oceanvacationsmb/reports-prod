@@ -559,8 +559,8 @@ function eranCleaningSplitHtml(split: CleaningPaymentSplit) {
   </section>`;
 }
 
-export function statementSummaryHeading(month?: number) {
-  return `<h2 class="statement-month-summary">${monthLabels[(month ?? 0) - 1] || "Full Year"} Summary</h2>`;
+export function statementSummaryHeading(month?: number, period = "") {
+  return `<h2 class="statement-month-summary">${monthLabels[(month ?? 0) - 1] || "Full Year"} Summary${period ? `<span class="statement-period">${period}</span>` : ""}</h2>`;
 }
 
 function ownerMailingAddressHtml(owner: Pick<OwnerLike, "mailingAddress">) {
@@ -578,7 +578,8 @@ function statementHeaderOverview(header: string, overview: string) {
 
 export function layoutSavedStatement(html: string, month: number, performance?: string, yearToDate = "", currentStatementHtml?: string) {
   const performanceSection = /<section id="property-performance" class="property-performance"[\s\S]*?<\/section>/;
-  const summaryHeading = /<h2 class="statement-month-summary">[^<]*<\/h2>/;
+  const summaryHeading = /<h2 class="statement-month-summary">[\s\S]*?<\/h2>/;
+  const period = /<span class="statement-period">([^<]*)<\/span>/;
   const savedPerformance = html.match(performanceSection)?.[0] ?? "";
   const ytdSection = html.includes("<!-- statement-year-overview-end -->")
     ? /<div class="statement-year-to-date">[\s\S]*?<!-- statement-year-overview-end -->/
@@ -591,8 +592,13 @@ export function layoutSavedStatement(html: string, month: number, performance?: 
   );
   const overview = yearToDate || savedYearToDate;
   const overviewInHeader = Boolean(overview && (currentStatementHtml?.includes('data-annual-summary-in-header') || html.includes('data-annual-summary-in-header')));
-  const intro = (performance ?? savedPerformance) + (overviewInHeader ? "" : overview) + statementSummaryHeading(month);
+  const intro = (performance ?? savedPerformance) + (overviewInHeader ? "" : overview);
   const insertOverview = (header: string) => overviewInHeader ? statementHeaderOverview(header, overview) : header;
+  const headerAndSummary = (header: string) => {
+    const headerPeriod = /(<p>[^<]*<\/p>\s*)<span>([^<]*)<\/span>/;
+    const date = currentStatementHtml?.match(period)?.[1] ?? header.match(headerPeriod)?.[2] ?? html.match(period)?.[1];
+    return insertOverview(header.replace(headerPeriod, "$1")) + intro + statementSummaryHeading(month, date);
+  };
   let body = html.replace(performanceSection, "").replace(ytdSection, "").replace(summaryHeading, "")
     .replace(/(<header class="report-hero[^"]*"[^>]*>[\s\S]*?<h1[^>]*>)[^<]*(<\/h1>)/,
       (_match, start: string, end: string) => `${start}Statement${end}`);
@@ -645,10 +651,10 @@ export function layoutSavedStatement(html: string, month: number, performance?: 
   }
   const legacy = /<article class="report-sheet">\s*<h1>([^<]*) Statement<\/h1>\s*<p>([^<]*)<\/p>/;
   if (legacy.test(body)) return body.replace(legacy, (_match, owner: string, period: string) =>
-    `<article class="report-document${monthlyLines ? " payout-statement" : ""}">${insertOverview(currentHeader || `<header class="report-hero annual-report-hero"><h1>Statement</h1>
-      <p>Ocean Vacations Inc</p><span>${period}</span><div class="annual-owner-details"><strong>${owner}</strong></div></header>`)}${intro}`);
-  if (hero.test(body)) return body.replace(hero, (savedHeader) => insertOverview(currentHeader || savedHeader) + intro);
-  return body.includes("</header>") ? body.replace("</header>", () => `</header>${intro}`) : intro + body;
+    `<article class="report-document${monthlyLines ? " payout-statement" : ""}">${headerAndSummary(currentHeader || `<header class="report-hero annual-report-hero"><h1>Statement</h1>
+      <p>Ocean Vacations Inc</p><span>${period}</span><div class="annual-owner-details"><strong>${owner}</strong></div></header>`)}`);
+  if (hero.test(body)) return body.replace(hero, (savedHeader) => headerAndSummary(currentHeader || savedHeader));
+  return body.includes("</header>") ? body.replace("</header>", () => `</header>${intro}${statementSummaryHeading(month)}`) : intro + statementSummaryHeading(month) + body;
 }
 
 export function layoutSavedMonthlyReport(html: string, periodLabel: string) {
@@ -915,7 +921,8 @@ function payoutPropertyDetails(listings: string[], properties: PropertyLike[], r
 function reportShell(title: string, period: string, body: string, summary: Record<string, number | string>, headerDetails = "", heading?: string, summaryIntro = "", summaryLines?: string, headerOverview = "") {
   const summaryRows = reportSummaryMetrics(summary);
   const gross = headerOverview.match(adminYearGrossSection)?.[0] ?? "";
-  const periodDisplay = summaryLines !== undefined ? period.replace(
+  const monthlyStatement = heading === "Statement";
+  const periodDisplay = (monthlyStatement || summaryLines !== undefined) ? period.replace(
     /^([A-Za-z]+) (\d{1,2}) [-–] ([A-Za-z]+) (\d{1,2}), (\d{4})$/,
     (_label, firstMonth: string, firstDay: string, lastMonth: string, lastDay: string, year: string) => {
       const date = (month: string, day: string) => `${String(monthLabels.indexOf(month) + 1).padStart(2, "0")}/${day.padStart(2, "0")}/${year}`;
@@ -928,12 +935,13 @@ function reportShell(title: string, period: string, body: string, summary: Recor
         ${heading ? `<h1>${escapeHtml(heading)}</h1>` : ""}
         <p>${heading ? "Ocean Vacations Inc" : "Ocean Vacations"}</p>
         ${heading ? "" : `<h1>${escapeHtml(title)}</h1>`}
-        <span>${escapeHtml(periodDisplay)}</span>
+        ${monthlyStatement ? "" : `<span>${escapeHtml(periodDisplay)}</span>`}
         ${headerDetails}
         ${gross}
         ${headerOverview.replace(adminYearGrossSection, "")}
       </header>
-      ${summaryIntro}
+      ${monthlyStatement ? summaryIntro.replace(/(<h2 class="statement-month-summary">[^<]*)(<\/h2>)/,
+        (_heading, title: string, close: string) => `${title}<span class="statement-period">${escapeHtml(periodDisplay)}</span>${close}`) : summaryIntro}
       ${summaryLines ?? (summaryRows ? `<section class="metric-grid">${summaryRows}</section>` : "")}
       ${body}
     </article>

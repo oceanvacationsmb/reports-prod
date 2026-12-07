@@ -5806,9 +5806,9 @@ a.closeout-document {
   grid-area: 4 / 1;
 }
 .payout-statement .annual-report-hero[data-annual-summary-in-header] > .statement-year-to-date {
-  grid-area: 3 / 2 / 5 / 3;
+  grid-area: 2 / 2 / 5 / 3;
   width: 100%;
-  margin: 0.65rem 0 0;
+  margin: 0;
   text-align: right;
 }
 .payout-statement .annual-report-hero > .statement-year-to-date .payout-statement-lines > div {
@@ -5854,7 +5854,7 @@ a.closeout-document {
 .payout-statement .annual-report-hero:has(> .admin-year-gross) > span { grid-area: 3 / 2; }
 .payout-statement .annual-report-hero:has(> .admin-year-gross) > .annual-company-details { grid-area: 4 / 1; }
 .payout-statement .annual-report-hero:has(> .admin-year-gross) > .annual-owner-details { grid-area: 5 / 1; }
-.payout-statement .annual-report-hero:has(> .admin-year-gross) > .statement-year-to-date { grid-area: 4 / 2 / 6 / 3; }
+.payout-statement .annual-report-hero:has(> .admin-year-gross) > .statement-year-to-date { grid-area: 3 / 2 / 6 / 3; }
 .payout-statement .statement-month-summary,
 .payout-statement table thead :is(th, td) {
   background: #fff;
@@ -5868,5 +5868,21 @@ a.closeout-document {
   background: #fff;
 }
 .payout-statement table:has(tbody > tr:nth-child(even):last-child) tfoot :is(th, td) {
+  background: #f0f0f0;
+}
+
+.statement-month-summary > .statement-period {
+  display: block;
+  margin-top: 0.25rem;
+  font-size: 0.9rem;
+  font-weight: 700;
+}
+
+.payout-statement .table-wrap ~ :is(h2, h3),
+.payout-statement .property-section:has(.table-wrap) + h2 {
+  margin-top: 0.9rem;
+}
+
+.payout-statement table tbody tr:nth-child(odd) {
   background: #f0f0f0;
 }
