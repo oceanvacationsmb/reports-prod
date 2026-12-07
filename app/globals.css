@@ -5764,8 +5764,32 @@ a.closeout-document {
   box-shadow: none;
 }
 
-.payout-statement:has(> .statement-year-to-date) > .annual-report-hero > span {
-  grid-area: 5 / 1 / 6 / -1;
-  text-align: left;
-  margin-top: 0.75rem;
+
+.payout-statement .statement-year-to-date {
+  width: min(100%, 32rem);
+  margin: 0.85rem 0 1.5rem auto;
+}
+.payout-statement .statement-year-to-date > h2,
+.payout-statement .statement-month-summary {
+  font-weight: 800;
+}
+.payout-statement .statement-month-summary {
+  margin-bottom: 0;
+  padding: 0.65rem;
+  background: #e9e9e9;
+  border: 1px solid var(--line);
+  border-bottom: 0;
+}
+.payout-statement .payout-monthly-lines {
+  border: 1px solid var(--line);
+  border-top: 0;
+}
+.admin-year-gross {
+  margin-top: 0.45rem;
+  padding-top: 0.4rem;
+  border-top: 1px solid var(--line);
+}
+@media print {
+  .admin-year-gross,
+  [data-admin-year-gross] { display: none !important; }
 }

@@ -572,7 +572,9 @@ export function layoutSavedStatement(html: string, month: number, performance?: 
   const performanceSection = /<section id="property-performance" class="property-performance"[\s\S]*?<\/section>/;
   const summaryHeading = /<h2 class="statement-month-summary">[^<]*<\/h2>/;
   const savedPerformance = html.match(performanceSection)?.[0] ?? "";
-  const ytdSection = /<div class="statement-year-to-date">[\s\S]*?(?:<!-- statement-year-overview-end -->|<\/section><\/div>)/;
+  const ytdSection = html.includes("<!-- statement-year-overview-end -->")
+    ? /<div class="statement-year-to-date">[\s\S]*?<!-- statement-year-overview-end -->/
+    : /<div class="statement-year-to-date">[\s\S]*?<\/section><\/div>/;
   const savedYearToDate = html.match(ytdSection)?.[0] ?? "";
   const monthlyLines = currentStatementHtml?.match(/<dl class="payout-statement-lines payout-monthly-lines"[^>]*>[\s\S]*?<\/dl>/)?.[0];
   const hero = /<header class="report-hero[^"]*"[^>]*>[\s\S]*?<\/header>/;
@@ -588,7 +590,7 @@ export function layoutSavedStatement(html: string, month: number, performance?: 
       if (!saved.some(([, label]) => /^owner payout$/i.test(label)) && !monthlyLines?.includes("<dt>Draft Due</dt>")) return grid;
       const labels = new Map([
         ["gross payout", "Gross Payout"], ["cleaning", "Cleaning fees"], ["website vrbo fee", "VRBO/Website Fee"],
-        ["net accommodation", "Net Accommodation"], ["pmc", monthlyLines?.match(/<dt>(PMC \([^<]+\))<\/dt>/)?.[1] || "PMC"],
+        ["net accommodation", "Net Accommodation"], ["pmc", monthlyLines?.match(/<dt>(Property Management Commission \(PMC\) [^<]+)<\/dt>/)?.[1] || "PMC"],
         ["recurring charges", "Recurring charges"], ["expenses", "Management Reimbursements"],
         ["owner stay", "Owner stay cleaning"], ["owner payout", "Net To Owner"], ["draft due", "Draft Due"], ["booked nights", "Booked nights"]
       ]);
@@ -878,7 +880,7 @@ function payoutStatementLines(summary: Record<string, number | string>, percent:
   const rate = new Intl.NumberFormat("en-US", { style: "percent", maximumFractionDigits: 4 }).format(percent);
   const labels = {
     grossPayout: "Gross Payout", cleaning: "Cleaning fees", websiteVrboFee: "VRBO/Website Fee",
-    netAccommodation: "Net Accommodation", pmc: `PMC (${rate})`, recurringCharges: "Recurring charges",
+    netAccommodation: "Net Accommodation", pmc: `Property Management Commission (PMC) ${rate}`, recurringCharges: "Recurring charges",
     expenses: "Management Reimbursements", ownerStay: "Owner stay cleaning", ownerPayout: "Net To Owner", draftDue: "Draft Due",
     bookedNights: "Booked nights"
   };
@@ -1970,12 +1972,12 @@ export function buildOwnerReport(
         const yearToDate = Object.fromEntries(summaryKeys.map((key) => [key, monthSummaries.reduce((sum, monthly) =>
           sum + Math.round(Number((monthly as Record<string, string | number>)[key] || 0) * 100), 0) / 100]));
         const grossOverview = request.statementYearOverview === "admin"
-          ? `<!-- admin-year-gross-start -->${owner.type === "payout" ? payoutStatementLines({ grossPayout: propertyPerformanceTotals(figures).gross }, pmcPercent(owner)) : `<section class="metric-grid">${reportSummaryMetrics({ grossPayout: propertyPerformanceTotals(figures).gross })}</section>`}<!-- admin-year-gross-end -->` : "";
+          ? `<!-- admin-year-gross-start --><div class="admin-year-gross">${owner.type === "payout" ? payoutStatementLines({ grossPayout: propertyPerformanceTotals(figures).gross }, pmcPercent(owner)) : `<section class="metric-grid">${reportSummaryMetrics({ grossPayout: propertyPerformanceTotals(figures).gross })}</section>`}</div><!-- admin-year-gross-end -->` : "";
         yearToDateHtml = `<div class="statement-year-to-date"><h2>${request.statementYearOverview && owner.type === "payout" ? "Annual Summary" : request.statementYearOverview ? `${year} Full-Year Summary` : "Year-to-Date Summary"}</h2>
-          ${grossOverview}
           ${request.statementYearOverview && owner.type === "payout"
             ? payoutStatementLines(yearToDate, pmcPercent(owner))
-            : `<section class="metric-grid">${reportSummaryMetrics(displaySummary(yearToDate))}</section>`}</div>`;
+            : `<section class="metric-grid">${reportSummaryMetrics(displaySummary(yearToDate))}</section>`}
+          ${grossOverview}</div>`;
       }
       const splits = new Map([...locks].map(([month, lock]) => [month, propertySplitsFromSnapshot(lock.htmlSnapshot || "")]));
       const forMonth = (month: number, property?: string) => {
@@ -2030,7 +2032,7 @@ export function buildOwnerReport(
     <strong>${escapeHtml(legalName)}</strong>
     ${dba && dba !== legalName ? `<div>DBA ${escapeHtml(dba)}</div>` : ""}
     ${ownerMailingAddressHtml(owner)}
-    ${owner.type === "payout" && !/^eran maron$/i.test(owner.name.trim()) || owner.type === "draft" && /^eran maron$/i.test(owner.name.trim()) ? payoutPropertyDetails(statementProperties, properties, reportRows) : ""}
+    ${owner.type === "payout" && !/^eran maron$/i.test(owner.name.trim()) ? payoutPropertyDetails(statementProperties, properties, reportRows) : ""}
   </div>`;
 
   return {
