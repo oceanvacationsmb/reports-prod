@@ -20,7 +20,8 @@ export function removeOwnerPropertyProgress(html: string) {
 export function ownerStatementHtml(html: string, progress: boolean, detailed = false) {
   const visibleHtml = html.replace(/<!-- admin-year-gross-start -->[\s\S]*?<!-- admin-year-gross-end -->/g, "")
     .replace(/<(th|td) data-admin-year-gross>[\s\S]*?<\/\1>/g, "");
-  const statement = progress ? visibleHtml : removeOwnerPropertyProgress(visibleHtml);
+  const statement = progress ? visibleHtml : removeOwnerPropertyProgress(visibleHtml)
+    .replace(/<div class="statement-year-to-date"><!-- eran-year-gross-start -->[\s\S]*?<!-- eran-year-gross-end --><\/div><!-- statement-year-overview-end -->/g, "");
   if (detailed) return statement;
   return statement
     .replace(/<div class="(?:property-)?metric"><span>Gross payout<\/span>[\s\S]*?<\/div>/gi, "")

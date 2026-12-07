@@ -1861,7 +1861,9 @@ export function buildOwnerReport(
         }
       }
     }
-    if (request.showAccommodationProgress) {
+    const eranGrossOverview = request.statementYearOverview && /^eran maron$/i.test(owner.name.trim()) &&
+      (request.statementYearOverview === "admin" || request.ownerDetailedStatement);
+    if (request.showAccommodationProgress && !eranGrossOverview) {
       const selectedMonth = request.month;
       const throughMonth = request.statementYearOverview ? management.lastMonth : Math.min(selectedMonth ?? 12, management.lastMonth);
       const months = Array.from({ length: Math.max(0, throughMonth - management.firstMonth + 1) }, (_, index) => management.firstMonth + index);
@@ -1912,7 +1914,17 @@ export function buildOwnerReport(
     }
     const listing = assigned.length === 1 ? assigned[0] : undefined;
     const address = listing ? statementPropertyAddress(listing, properties, reportRows) : "";
-    if (request.statementYearOverview) {
+    if (eranGrossOverview) {
+      const properties = figures.filter((figure) => figure.property);
+      const grossTable = properties.length ? `<div class="table-wrap"><table>
+        <thead><tr><th>Property</th><th>Gross Payout</th></tr></thead>
+        <tbody>${properties.map((figure) => `<tr><th scope="row">${escapeHtml(figure.property)}</th>
+          <td>${formatMoney(figure.gross)}</td></tr>`).join("")}</tbody>
+        </table></div>` : "";
+      yearToDateHtml = `<div class="statement-year-to-date"><!-- eran-year-gross-start --><h2>${year} Full-Year Summary</h2>
+        <section class="metric-grid">${reportSummaryMetrics({ grossPayout: propertyPerformanceTotals(figures).gross })}</section>
+        ${grossTable}<!-- eran-year-gross-end --></div><!-- statement-year-overview-end -->`;
+    } else if (request.statementYearOverview) {
       const table = figures.some((figure) => figure.property) ? `<div class="table-wrap"><table>
         <thead><tr><th>Property</th><th>Net Accommodation</th>${request.statementYearOverview === "admin" ? '<th data-admin-year-gross> Gross Payout</th>' : ""}</tr></thead>
         <tbody>${figures.map((figure) => `<tr><th scope="row">${escapeHtml(figure.property)}</th>

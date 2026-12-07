@@ -571,3 +571,19 @@ it("shows future bookings in the full-year overview while keeping the statement 
   assert.equal(january.summary.netAccommodation, 0);
   assert.equal(july.summary.netAccommodation, 4000);
 });
+
+it("shows only gross payout in Eran's full-year summary", () => {
+  const owner: OwnerLike = { name: "Eran Maron", type: "draft", percent: 0.1, properties: ["Cottage A", "Cottage B"] };
+  const rows = [reservation("Cottage A", 4000, "2027-07-10", 1), reservation("Cottage B", 3000, "2027-08-10", 2)];
+  for (const view of ["admin", "owner"] as const) {
+    const report = buildOwnerReport(owner, rows, [], settings, {
+      reportKey: "statement", year: 2027, month: 1, lockedMonths: [], showAccommodationProgress: true,
+      statementYearOverview: view, ownerDetailedStatement: true
+    });
+    const overview = report.yearToDateHtml || "";
+    assert.match(overview, /Gross Payout[\s\S]*?\$7,000\.00/i);
+    assert.match(overview, /Cottage A<\/th>[\s\S]*?\$4,000\.00/);
+    assert.doesNotMatch(overview, /Net accommodation|PMC|Draft Due/i);
+    assert.doesNotMatch(ownerStatementHtml(overview, false), /\$7,000\.00/);
+  }
+});
