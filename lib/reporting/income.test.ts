@@ -503,7 +503,7 @@ it("applies Yen's agreed 2026 terms without changing the December expense", () =
   const owner: OwnerLike = { _id: "yen", name: "1552 - YEN", w9LegalName: "Yen C. French",
     properties: ["Cottage"], type: "payout", percent: 0.15 };
   const rows = [{ ...reservation("Cottage", 19964.92, "2026-08-04", 1), totalPayout: 26310.20,
-    cleaningFare: 5796, manualPmc: 2994.74 }];
+    cleaningFare: 5796, manualPmc: 2994.73 }];
   const expenses = [
     { ownerId: "yen", property: "Cottage", year: 2026, month: 8, type: "Service", amount: 885 },
     { ownerId: "yen", property: "Cottage", year: 2026, month: 12, type: "Service", amount: 45 }
@@ -512,11 +512,12 @@ it("applies Yen's agreed 2026 terms without changing the December expense", () =
     annualAchEntries: [{ date: "09/04/2026", kind: "payout" as const, amount: 1508519, pending: false }] };
   const report = buildOwnerReport(owner, rows, expenses, settings, request);
   assert.equal(report.summary.grossPayout, 26310.20);
-  assert.equal(report.summary.pmc, 2994.74);
+  assert.equal(report.summary.pmc, 2994.73);
   assert.equal(report.summary.ownerPayout, 15085.19);
   assert.equal(report.summary.statementMonth12, -45);
   assert.match(report.html, /insurance<\/dt><dd>-\$1,549\.58/);
   assert.match(report.html, /Net accommodation<\/strong><\/dt><dd><strong>\$18,964\.62/);
+  assert.match(report.html, /Agreed Payout Adjustment<\/dt><dd>\$45\.30/);
   assert.match(report.html, /Remaining ACH balance<\/dt><dd>\$0\.00/);
   const december = buildOwnerReport(owner, rows, expenses, settings, { reportKey: "statement", year: 2026, month: 12 });
   assert.equal(december.summary.ownerPayout, -45);
@@ -527,7 +528,7 @@ it("applies Yen's agreed 2026 terms without changing the December expense", () =
   assert.match(statement.yearToDateHtml || "", /\$18,964\.62[\s\S]*\$15,085\.19/);
   assert.doesNotMatch(report.html, /Pending December excluded/);
   const changed = buildOwnerReport(owner, rows, [{ ...expenses[0], amount: 886 }, expenses[1]], settings, request);
-  assert.equal(Math.round(Number(changed.summary.ownerPayout) * 100), 1603918);
+  assert.equal(Math.round(Number(changed.summary.ownerPayout) * 100), 1603919);
 });
 
 it("keeps the approved annual statement figures while independently controlling owner visibility", () => {

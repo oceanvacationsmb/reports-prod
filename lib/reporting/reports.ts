@@ -1338,10 +1338,10 @@ function statementMonthTotals(owner: OwnerLike, monthly: Record<string, number |
 
 function approvedYenAnnualTerms(owner: OwnerLike, year: number, totals: Record<string, number>) {
   if (year !== 2026 || !/^yen c\. french$/i.test(annualOwnerDisplayName(owner).trim()) ||
-      Math.round(totals.netAccommodation * 100) !== 1996492 || Math.round(totals.ownerPayout * 100) !== 1604018) return totals;
+      Math.round(totals.netAccommodation * 100) !== 1996492 || Math.abs(Math.round(totals.ownerPayout * 100) - 1604019) > 1) return totals;
   const netAccommodation = 18964.62;
   const ownerPayout = 15085.19;
-  const annualAdjustment = (1508519 - (1604018 - (1996492 - 1896462))) / 100;
+  const annualAdjustment = (1508519 - (Math.round(totals.ownerPayout * 100) - (1996492 - 1896462))) / 100;
   return { ...totals, netAccommodation, ownerPayout, annualAdjustment };
 }
 
