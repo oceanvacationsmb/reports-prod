@@ -23,7 +23,7 @@ export default async function PrintReportPage({
     ? layoutSavedMonthlyReport(savedReport.htmlSnapshot, savedReport.periodLabel) : savedReport.htmlSnapshot;
 
   const user = await userFromCookies();
-  const html = await sharedReportHtml(source, savedReport.reportKey, Boolean(user && isPrimaryAdmin(user)));
+  const html = await sharedReportHtml(source, savedReport.reportKey, Boolean(user && isPrimaryAdmin(user)), savedReport.ownerId ? String(savedReport.ownerId) : undefined);
   if (html === null) notFound();
 
   return (

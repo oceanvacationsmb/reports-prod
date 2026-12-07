@@ -1,3 +1,4 @@
+import { ownerReportVisibility } from "@/lib/owner-report-visibility";
 import { annualPaymentReceiptHtml } from "./annual-payment-receipt";
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
@@ -509,5 +510,47 @@ it("keeps gross figures out of owner statements except in the enabled progress s
     assert.equal(visible.includes("Property Performance"), progress);
     assert.doesNotMatch(visible, /Gross Payout|\$300|\$200/);
     assert.match(visible, /Net Acc\.[\s\S]*\$100/);
+  }
+});
+
+it("defaults detailed reports and full-year progress only for Eran and GHO and honors per-owner settings", () => {
+  assert.deepEqual(ownerReportVisibility({ name: "Carl" }), {
+    detailedStatement: false, detailedAnnual: false, propertyProgress: false
+  });
+  assert.deepEqual(ownerReportVisibility({ name: "Eran Maron" }), {
+    detailedStatement: true, detailedAnnual: true, propertyProgress: true
+  });
+  assert.deepEqual(ownerReportVisibility({ name: "Owner", w9LegalName: "GHO Revocable Trust", allowDetailedAnnualStatement: false }), {
+    detailedStatement: true, detailedAnnual: false, propertyProgress: true
+  });
+  assert.deepEqual(ownerReportVisibility({ name: "Eran Maron", allowDetailedStatement: false }), {
+    detailedStatement: false, detailedAnnual: true, propertyProgress: false
+  });
+  assert.deepEqual(ownerReportVisibility({ name: "Another owner", allowDetailedStatement: true }), {
+    detailedStatement: true, detailedAnnual: false, propertyProgress: false
+  });
+  const full = '<section id="property-performance" class="property-performance">$1,000</section><div class="metric"><span>Gross payout</span><strong>$500</strong></div>';
+  assert.match(ownerStatementHtml(full, false, true), /Gross payout/);
+  assert.doesNotMatch(ownerStatementHtml(full, false, true), /property-performance/);
+});
+
+it("keeps Eran and GHO gross progress fixed across statement months without changing monthly net", () => {
+  const rows = [
+    reservation("Cottage A", 1000, "2026-01-10", 0),
+    reservation("Cottage A", 4000, "2026-11-10", 1),
+    reservation("Cottage B", 3000, "2026-07-10", 2)
+  ];
+  for (const name of ["ERAN MARON", "GHO REVOCABLE TRUST"]) {
+    const owner: OwnerLike = { name, type: "payout", percent: 0.1, properties: ["Cottage A", "Cottage B"] };
+    const request = { reportKey: "statement" as const, year: 2026, lockedMonths: [], showAccommodationProgress: true };
+    const january = buildOwnerReport(owner, rows, [], settings, { ...request, month: 1 });
+    const november = buildOwnerReport(owner, rows, [], settings, { ...request, month: 11 });
+    for (const report of [january, november]) {
+      assert.match(report.performanceHtml || "", /Full-Year Gross Rental/);
+      assert.match(report.performanceHtml || "", /Cottage A<\/th>[\s\S]*?\$5,000\.00/);
+      assert.match(report.performanceHtml || "", /Cottage B<\/th>[\s\S]*?\$3,000\.00/);
+    }
+    assert.equal(january.summary.netAccommodation, 1000);
+    assert.equal(november.summary.netAccommodation, 4000);
   }
 });

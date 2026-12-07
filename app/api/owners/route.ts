@@ -20,6 +20,8 @@ const taxFlags = z.object({
 const ownerSchema = z.object({
   ...ownerW9Fields,
   portalGreetingName: z.string().trim().max(80).optional(),
+  allowDetailedStatement: z.boolean().optional(),
+  allowDetailedAnnualStatement: z.boolean().optional(),
   mailingAddress: z.string().trim().max(500).optional(),
   name: z.string().min(1),
   email: z.string().optional().default(""),

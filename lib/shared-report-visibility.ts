@@ -1,13 +1,15 @@
-import { getSettings } from "@/lib/settings";
+import { Owner } from "@/lib/models";
+import { ownerReportVisibility } from "@/lib/owner-report-visibility";
 import { ownerAnnualReportHtml, ownerStatementHtml } from "@/lib/reporting/sanitize";
+import type { OwnerLike } from "@/lib/types";
 
-export async function sharedReportHtml(html: string, reportKey: string, admin: boolean) {
+export async function sharedReportHtml(html: string, reportKey: string, admin: boolean, ownerId?: string) {
   if (admin) return html;
-  const settings = await getSettings();
-  const progress = settings.ownerPropertyProgress === true;
-  if (reportKey === "statement") return ownerStatementHtml(html, progress);
+  const owner = ownerId ? await Owner.findById(ownerId)
+    .select("name w9LegalName w9BusinessName allowDetailedStatement allowDetailedAnnualStatement").lean() as OwnerLike | null : null;
+  const visibility = ownerReportVisibility(owner ?? {});
+  if (reportKey === "statement") return ownerStatementHtml(html, visibility.propertyProgress, visibility.detailedStatement);
   if (reportKey !== "1099") return null;
-
-  const detailed = settings.ownerDetailedAnnualReport === true;
-  return ownerAnnualReportHtml(html, detailed, progress) ?? (detailed && progress ? html : null);
+  return ownerAnnualReportHtml(html, visibility.detailedAnnual, visibility.propertyProgress)
+    ?? (visibility.detailedAnnual && visibility.propertyProgress ? html : null);
 }

@@ -17,8 +17,9 @@ export function removeOwnerPropertyProgress(html: string) {
   return html.replace(/<section(?: id="property-performance")? class="property-performance\b[^"]*"[^>]*>[\s\S]*?<\/section>/gi, "");
 }
 
-export function ownerStatementHtml(html: string, progress: boolean) {
+export function ownerStatementHtml(html: string, progress: boolean, detailed = false) {
   const statement = progress ? html : removeOwnerPropertyProgress(html);
+  if (detailed) return statement;
   return statement
     .replace(/<div class="(?:property-)?metric"><span>Gross payout<\/span>[\s\S]*?<\/div>/gi, "")
     .replace(/<table\b[^>]*>[\s\S]*?<\/table>/gi, (table) => {

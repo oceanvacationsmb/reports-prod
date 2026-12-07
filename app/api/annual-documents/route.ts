@@ -1,4 +1,5 @@
-import { getSettings } from "@/lib/settings";
+import { ownerReportVisibility } from "@/lib/owner-report-visibility";
+import type { OwnerLike } from "@/lib/types";
 import { ownerAnnualReportHtml } from "@/lib/reporting/sanitize";
 import { renderPdf } from "@/lib/reporting/render-pdf";
 import { NextRequest } from "next/server";
@@ -28,9 +29,10 @@ function selection(req: NextRequest) {
 export async function GET(req: NextRequest) {
   try {
     const { admin, ownerId, year, kind } = selection(req);
-    const settings = admin ? undefined : await getSettings();
-    const detailed = settings?.ownerDetailedAnnualReport === true;
-    const progress = settings?.ownerPropertyProgress === true;
+    await connectDb();
+    const owner = admin ? null : await Owner.findById(ownerId)
+      .select("name w9LegalName w9BusinessName allowDetailedStatement allowDetailedAnnualStatement").lean() as OwnerLike | null;
+    const { detailedAnnual: detailed, propertyProgress: progress } = ownerReportVisibility(owner ?? {});
     const allowLegacySummary = admin || (detailed && progress);
     if (!kind) return ok(await annualDocumentStatus(ownerId, year, admin, allowLegacySummary), { headers: privateHeaders });
     if (!availableAnnualYear(year) || (kind !== "summary" && kind !== "1099")) throw problem("Document unavailable.", 404);

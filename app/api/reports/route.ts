@@ -1,3 +1,4 @@
+import { ownerReportVisibility } from "@/lib/owner-report-visibility";
 import { ownerAnnualReportHtml } from "@/lib/reporting/sanitize";
 import { loadOwnerPortal } from "@/lib/owner-portal";
 import { NextRequest } from "next/server";
@@ -256,7 +257,8 @@ export async function POST(req: NextRequest) {
     if (body.reportKey === "1099" && current1099) {
       if (req.nextUrl.searchParams.get("format") !== "pdf") Object.assign(report.summary, await historicalLandscaping(owner, ownerId, body.year || new Date().getUTCFullYear()));
       if (ownerCopy) {
-        const html = ownerAnnualReportHtml(report.html, settings.ownerDetailedAnnualReport === true, settings.ownerPropertyProgress === true);
+        const visibility = ownerReportVisibility(owner);
+        const html = ownerAnnualReportHtml(report.html, visibility.detailedAnnual, visibility.propertyProgress);
         if (html === null) throw new Error("Could not prepare the owner copy.");
         return await annualReviewResponse(req, { ...report, html });
       }

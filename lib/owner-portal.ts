@@ -1,3 +1,4 @@
+import { ownerReportVisibility } from "@/lib/owner-report-visibility";
 import { ownerStatementHtml } from "@/lib/reporting/sanitize";
 import { connectDb } from "@/lib/db";
 import { getGuestyReservations } from "@/lib/guesty";
@@ -148,6 +149,7 @@ export async function loadOwnerPortal(ownerId: string, year: number, month?: num
   const expenseList = (asPlain(expenses) as ExpenseLike[]).filter((expense) =>
     /^(?:owner|recurring)?$/i.test(expense.property?.trim() || "") || Boolean(assignedName(expense.property)));
   const rows = await addFirstSeenStatus(ownerId, year, fetchedRows.filter((row) => Boolean(assignedName(row.property))));
+  const visibility = ownerReportVisibility(owner);
   const report = buildOwnerReport(
     owner,
     rows,
@@ -161,6 +163,7 @@ export async function loadOwnerPortal(ownerId: string, year: number, month?: num
       readOnly: true,
       hideZeroReservations: true,
       showAccommodationProgress: true,
+      ownerDetailedStatement: visibility.detailedStatement,
       lockedMonths
     },
     propertyList
@@ -174,10 +177,9 @@ export async function loadOwnerPortal(ownerId: string, year: number, month?: num
     }
   }
 
-  const propertyProgress = settings.ownerPropertyProgress === true;
-  report.html = ownerStatementHtml(report.html, propertyProgress);
-  if (!propertyProgress) report.performanceHtml = undefined;
-  if ("grossPayout" in report.summary) delete report.summary.grossPayout;
+  report.html = ownerStatementHtml(report.html, visibility.propertyProgress, visibility.detailedStatement);
+  if (!visibility.propertyProgress) report.performanceHtml = undefined;
+  if (!visibility.detailedStatement && "grossPayout" in report.summary) delete report.summary.grossPayout;
 
   const calendarRows = rows
     .map((row) => calculateReservation(row, owner, settings, { calculationSource: "reports" }))

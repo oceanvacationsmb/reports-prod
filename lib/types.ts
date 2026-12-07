@@ -43,6 +43,8 @@ export type OwnerLike = {
   id?: string;
   name: string;
   portalGreetingName?: string;
+  allowDetailedStatement?: boolean;
+  allowDetailedAnnualStatement?: boolean;
   mailingAddress?: string;
   cleaningPaymentConfirmations?: Record<string, { amountCents: number; confirmedAt: string }>;
   w9LegalName?: string;
@@ -161,6 +163,4 @@ export type AppSettings = {
   guestyCacheTtlMinutes: number;
   defaultCleaningCaps: CleaningCap[];
   tenNinetyNineBasis?: TenNinetyNineBasis;
-  ownerDetailedAnnualReport?: boolean;
-  ownerPropertyProgress?: boolean;
 };

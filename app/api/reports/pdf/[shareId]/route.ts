@@ -19,7 +19,7 @@ export async function GET(_req: Request, { params }: { params: Promise<{ shareId
     const source = savedReport.reportKey === "statement"
       ? layoutSavedMonthlyReport(savedReport.htmlSnapshot, savedReport.periodLabel) : savedReport.htmlSnapshot;
     const user = await userFromCookies();
-    const html = await sharedReportHtml(source, savedReport.reportKey, Boolean(user && isPrimaryAdmin(user)));
+    const html = await sharedReportHtml(source, savedReport.reportKey, Boolean(user && isPrimaryAdmin(user)), savedReport.ownerId ? String(savedReport.ownerId) : undefined);
     if (html === null) return new Response("Saved report not found.", { status: 404 });
     const pdf = await renderPdf(stripReportEditControls(html), savedReport.reportTitle);
     const filename = `${String(savedReport.reportTitle || "ocean-vacations-report").replace(/[^a-z0-9]+/gi, "-").replace(/^-|-$/g, "")}.pdf`;

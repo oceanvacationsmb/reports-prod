@@ -90,6 +90,8 @@ const ownerSchema = new Schema(
     archived: { type: Boolean, default: false },
     ...ownerW9SchemaFields,
     portalGreetingName: portalGreetingNameField,
+    allowDetailedStatement: Boolean,
+    allowDetailedAnnualStatement: Boolean,
     mailingAddress: ownerMailingAddressField,
     cleaningPaymentConfirmations: { type: Schema.Types.Mixed, default: () => ({}) },
     email: { type: String, default: "", trim: true },

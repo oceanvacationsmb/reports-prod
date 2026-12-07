@@ -1,3 +1,4 @@
+import { hasFullYearPropertyProgress } from "@/lib/owner-report-visibility";
 import crypto from "crypto";
 import type { AppSettings, CalculatedReservation, ExpenseLike, NormalizedReservation, OwnerLike, PropertyLike, ReportKey } from "@/lib/types";
 import { calculateReservation, pmcPercent } from "@/lib/reporting/formulas";
@@ -31,6 +32,7 @@ export type ReportRequest = {
   readOnly?: boolean;
   hideZeroReservations?: boolean;
   showAccommodationProgress?: boolean;
+  ownerDetailedStatement?: boolean;
   recurringOverride?: { label: string; amount: number }[];
   lockedMonths?: FinalMonthInput[];
   tenNinetyNineBasis?: TenNinetyNineBasis;
@@ -465,8 +467,9 @@ function propertyPerformanceTotals(items: PropertyPerformance[]) {
   return { gross: sum("gross"), projected: sum("projected"), comparable: items.every((item) => item.projected > 0) };
 }
 
-function propertyPerformanceHtml(items: PropertyPerformance[], accommodationMonth?: string, address?: string) {
+function propertyPerformanceHtml(items: PropertyPerformance[], accommodationMonth?: string, address?: string, fullYear = false) {
   const total = propertyPerformanceTotals(items);
+  const grossLabel = fullYear ? "Full-Year Gross Rental" : "Gross Rental So Far";
   const showAccommodation = items.some((item) => item.accommodation);
   const accommodationAmounts = (amounts?: PropertyPerformance["accommodation"]) => {
     const value = (amount: number | null | undefined) => typeof amount === "number" ? formatMoney(amount) : "—";
@@ -511,7 +514,7 @@ function propertyPerformanceHtml(items: PropertyPerformance[], accommodationMont
     </div>`;
   };
   const content = items.some((item) => item.property) ? `<div class="table-wrap property-performance-table"><table>
-    <thead><tr><th>Property</th><th>Projected Gross</th><th>Gross Rental So Far</th>${showAccommodation ? "<th>Net Accommodation</th>" : ""}</tr></thead>
+    <thead><tr><th>Property</th><th>Projected Gross</th><th>${grossLabel}</th>${showAccommodation ? "<th>Net Accommodation</th>" : ""}</tr></thead>
     <tbody>${items.map(({ property, gross, projected, accommodation }) => `<tr>
       <th scope="row">${escapeHtml(property)}</th><td>${projected > 0 ? formatMoney(projected) : "—"}</td>
       <td><strong>${formatMoney(gross)}</strong>${target(gross, projected)}${progress(gross, projected)}</td>
@@ -528,7 +531,7 @@ function propertyPerformanceHtml(items: PropertyPerformance[], accommodationMont
     return `
     <div class="metric-grid">
       <div class="metric"><span>Projected Gross Revenue</span><strong>${projected > 0 ? formatMoney(projected) : "—"}</strong></div>
-      <div class="metric"><span>Gross Rental So Far</span><strong>${formatMoney(gross)}</strong>${target(gross, projected)}${directVrboDeposit ? `<small class="property-direct-vrbo-note">Includes ${formatMoney(directVrboDeposit)} Vrbo paid to owner</small>` : ""}</div>
+      <div class="metric"><span>${grossLabel}</span><strong>${formatMoney(gross)}</strong>${target(gross, projected)}${directVrboDeposit ? `<small class="property-direct-vrbo-note">Includes ${formatMoney(directVrboDeposit)} Vrbo paid to owner</small>` : ""}</div>
       ${showAccommodation ? `<div class="metric"><span>Net Accommodation</span>${accommodationAmounts(accommodation)}${directVrboNetNote}</div>` : ""}
     </div>
     ${progress(gross, projected)}`;
@@ -847,7 +850,7 @@ function reportShell(title: string, period: string, body: string, summary: Recor
   `;
 }
 
-function statementReservationTable(rows: CalculatedReservation[], owner: OwnerLike, readOnly = false) {
+function statementReservationTable(rows: CalculatedReservation[], owner: OwnerLike, readOnly = false, detailed = false) {
   const isDraft = owner.type === "draft";
   const body = rows
     .map(
@@ -872,6 +875,7 @@ function statementReservationTable(rows: CalculatedReservation[], owner: OwnerLi
           <td>${escapeHtml(formatShortDate(row.checkIn))}</td>
           <td>${escapeHtml(formatShortDate(row.checkOut))}</td>
           <td>${row.nights}</td>
+          ${detailed ? `<td>${formatMoney(row.grossPayout)}</td><td>${formatMoney(row.cleaning)}</td><td>${formatMoney(row.taxes)}</td>` : ""}
           <td>${formatMoney(row.netAccommodation)}</td>
           <td>${formatMoney(row.pmc)}</td>
           <td>${formatMoney(row.ownerPayoutBeforeExpenses)}</td>
@@ -883,8 +887,8 @@ function statementReservationTable(rows: CalculatedReservation[], owner: OwnerLi
 
   const header = isDraft
     ? `<th>Reservation Code</th><th>Check In</th><th>Check Out</th><th>Nights</th><th>Gross Payout</th><th>Cleaning Fee</th><th>Net Acc.</th><th>VRBO/Website Fee</th><th>PMC</th><th>Amount Due</th>${readOnly ? "" : "<th>Actions</th>"}`
-    : `<th>Guest Name</th><th>Check In</th><th>Check Out</th><th>Nights</th><th>Net Acc.</th><th>PMC</th><th>Owner Payout</th><th>Expected Payout</th>${readOnly ? "" : "<th>Actions</th>"}`;
-  const colspan = isDraft ? (readOnly ? 10 : 11) : (readOnly ? 8 : 9);
+    : `<th>Guest Name</th><th>Check In</th><th>Check Out</th><th>Nights</th>${detailed ? "<th>Gross Payout</th><th>Cleaning Fee</th><th>Accommodation taxes</th>" : ""}<th>Net Acc.</th><th>PMC</th><th>Owner Payout</th><th>Expected Payout</th>${readOnly ? "" : "<th>Actions</th>"}`;
+  const colspan = isDraft ? (readOnly ? 10 : 11) : (readOnly ? 8 : 9) + (detailed ? 3 : 0);
 
   return `
     <div class="table-wrap">
@@ -1423,7 +1427,8 @@ function byProperty(
   expenses: ExpenseLike[] = [],
   properties: PropertyLike[] = [],
   readOnly = false,
-  assignedProperties: string[] = []
+  assignedProperties: string[] = [],
+  detailed = false
 ) {
   const isOwnerLevel = (expense: ExpenseLike) => ["", "owner", "recurring"].includes(lower(expense.property).trim());
   const keys = [
@@ -1455,7 +1460,7 @@ function byProperty(
           </header>
           ${propertyStatementSummary(owner, propertyRows, propertyExpenses)}
           <h3 class="statement-subhead">Reservations</h3>
-          ${statementReservationTable(guestRows, owner, readOnly)}
+          ${statementReservationTable(guestRows, owner, readOnly, detailed)}
           ${ownerStayRows.length ? `<h3 class="statement-subhead">Owner Stays</h3>${ownerStayTable(ownerStayRows, readOnly)}` : ""}
           ${!readOnly && property !== "Unassigned" ? `<button type="button" class="secondary-action small property-add-expense"
             data-report-action="add-expense" data-report-property="${escapeHtml(property)}">Add Property Expense</button>` : ""}
@@ -1776,7 +1781,7 @@ export function buildOwnerReport(
   const ownerLevelExpenses = filteredExpenses.filter((expense) => ["", "owner", "recurring"].includes(lower(expense.property).trim()));
   const statementProperties = request.property && request.property !== "all" ? ownerProperties
     : [...ownerPortalProperties(owner), ...ownerProperties];
-  const body = `${byProperty(reportRows, owner, filteredExpenses, properties, Boolean(request.readOnly), statementProperties)}${ownerLevelExpenses.length ? expensesTable(ownerLevelExpenses, "Owner Expenses", { readOnly: request.readOnly }) : ""}${recurring.length ? expensesTable(recurring, "Recurring Charges", { readOnly: request.readOnly }) : ""}`;
+  const body = `${byProperty(reportRows, owner, filteredExpenses, properties, Boolean(request.readOnly), statementProperties, request.ownerDetailedStatement)}${ownerLevelExpenses.length ? expensesTable(ownerLevelExpenses, "Owner Expenses", { readOnly: request.readOnly }) : ""}${recurring.length ? expensesTable(recurring, "Recurring Charges", { readOnly: request.readOnly }) : ""}`;
   const baseSummary: Record<string, string | number> = owner.type === "draft"
     ? {
         grossPayout: total.grossPayout,
@@ -1828,7 +1833,9 @@ export function buildOwnerReport(
     const year = request.year ?? Number(period.startDate.slice(0, 4));
     const management = ownerManagementWindow(owner, year);
     const assigned = performanceListings(owner, [...rows.map((row) => row.property), ...rawExpenses.map((expense) => expense.property)]);
-    const guests = cleanCanceledRows(calculateRows(filterRows(rows, request, management.startDate, endDate), owner, settings, request))
+    const fullYearProgress = hasFullYearPropertyProgress(owner);
+    const performanceEndDate = fullYearProgress ? management.endDate : endDate;
+    const guests = cleanCanceledRows(calculateRows(filterRows(rows, request, management.startDate, performanceEndDate), owner, settings, request))
       .filter((row) => !row.isOwnerStay);
     const gross = (property?: string) => guests.reduce((sum, row) =>
       !property || samePerformanceProperty(row.property, property) ? sum + row.grossPayout : sum, 0);
@@ -1902,7 +1909,7 @@ export function buildOwnerReport(
     const listing = assigned.length === 1 ? assigned[0] : undefined;
     const address = listing ? statementPropertyAddress(listing, properties, reportRows) : "";
     performance = propertyPerformanceHtml(figures, request.month ? monthLabels[request.month - 1] : undefined,
-      address === listing ? undefined : address);
+      address === listing ? undefined : address, fullYearProgress);
   }
   const dba = owner.w9BusinessName?.trim();
   const statementHeader = `<address class="annual-company-details">

@@ -12,7 +12,7 @@ export default async function SharedReportPage({ params }: { params: Promise<{ s
   const savedReport = asPlain(await SavedReport.findOne({ shareId }).lean());
   if (!savedReport) notFound();
   const user = await userFromCookies();
-  const html = await sharedReportHtml(savedReport.htmlSnapshot, savedReport.reportKey, Boolean(user && isPrimaryAdmin(user)));
+  const html = await sharedReportHtml(savedReport.htmlSnapshot, savedReport.reportKey, Boolean(user && isPrimaryAdmin(user)), savedReport.ownerId ? String(savedReport.ownerId) : undefined);
   if (html === null) notFound();
   const updated = new Date(savedReport.updatedAt || savedReport.createdAt || Date.now());
   const updatedLabel = Number.isNaN(updated.getTime())
