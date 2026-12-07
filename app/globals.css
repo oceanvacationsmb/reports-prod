@@ -5953,3 +5953,21 @@ a.closeout-document {
   border-top: 1px solid var(--line-strong);
   font-weight: 700;
 }
+
+.payout-statement > .statement-year-to-date:has(> .table-wrap) {
+  width: 100%;
+  margin-inline: 0;
+}
+
+.payout-statement > .statement-year-to-date > .table-wrap table {
+  width: 100%;
+}
+
+.payout-statement > .statement-year-to-date > .table-wrap :is(thead th:not(:first-child), tbody td) {
+  text-align: right;
+}
+
+.payout-statement > .statement-year-to-date > .table-wrap tbody td {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
