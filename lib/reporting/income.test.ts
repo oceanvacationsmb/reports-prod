@@ -7,7 +7,7 @@ function close(actual: unknown, expected: number) {
   assert.equal(typeof actual, "number");
   assert.ok(Math.abs(Number(actual) - expected) < 0.001, `${actual} is not within 0.001 of ${expected}`);
 }
-import { buildAdminIncomeData, buildOwnerReport, buildSummaryReport, layoutSavedMonthlyReport } from "@/lib/reporting/reports";
+import { buildAdminIncomeData, buildOwnerReport, buildSummaryReport, layoutSavedStatement, layoutSavedMonthlyReport } from "@/lib/reporting/reports";
 import { ownerReportReservationQuery, reservationQueryForPeriod } from "@/lib/reporting/reservation-query";
 import { buildOwnerPaymentCheck, dateValue } from "@/lib/reporting/annual-source-import";
 import { ownerAnnualReportHtml, ownerStatementHtml, stripReportEditControls } from "@/lib/reporting/sanitize";
@@ -563,6 +563,9 @@ it("shows future bookings in the full-year overview while keeping the statement 
   const july = buildOwnerReport(owner, rows, [], settings, { ...request, month: 7, statementYearOverview: "owner" });
   const admin = buildOwnerReport(owner, rows, [], settings, { ...request, month: 1, statementYearOverview: "admin" });
   assert.equal(january.yearToDateHtml, july.yearToDateHtml);
+  assert.match(january.html, /<header[^>]+data-annual-summary-in-header[\s\S]*?<span>January[^<]*<\/span>[\s\S]*?Annual Summary[\s\S]*?<\/header>[\s\S]*?January Summary/);
+  const saved = layoutSavedStatement(january.html, 1, "", january.yearToDateHtml, january.html);
+  assert.equal(saved.match(/<h2>Annual Summary<\/h2>/g)?.length, 1);
   assert.match(january.yearToDateHtml || "", /Annual Summary[\s\S]*?\$7,000\.00/);
   assert.match(january.yearToDateHtml || "", /Cottage A<\/th>[\s\S]*?\$4,000\.00/);
   assert.doesNotMatch(january.yearToDateHtml || "", /Gross Payout|Projected/);

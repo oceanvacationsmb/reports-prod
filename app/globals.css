@@ -5793,3 +5793,25 @@ a.closeout-document {
   .admin-year-gross,
   [data-admin-year-gross] { display: none !important; }
 }
+
+.annual-report-hero[data-annual-summary-in-header] {
+  grid-template-columns: minmax(0, 1fr) minmax(0, min(50%, 32rem));
+  grid-template-rows: auto auto auto 1fr;
+  align-items: start;
+}
+.annual-report-hero[data-annual-summary-in-header] > .annual-company-details {
+  grid-area: 3 / 1;
+}
+.annual-report-hero[data-annual-summary-in-header] > .annual-owner-details {
+  grid-area: 4 / 1;
+}
+.payout-statement .annual-report-hero[data-annual-summary-in-header] > .statement-year-to-date {
+  grid-area: 3 / 2 / 5 / 3;
+  width: 100%;
+  margin: 0.65rem 0 0;
+  text-align: right;
+}
+.payout-statement .annual-report-hero > .statement-year-to-date .payout-statement-lines > div {
+  justify-content: flex-end;
+  flex-wrap: wrap;
+}
