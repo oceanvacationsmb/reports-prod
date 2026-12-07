@@ -5690,3 +5690,61 @@ a.closeout-document {
 }
 .annual-booking-activity dd { margin: 0; font-weight: 700; }
 .annual-booking-activity { margin: 1rem 0; }
+
+.payout-statement .statement-month-summary {
+  text-align: center;
+  margin: 1.5rem 0 1rem;
+}
+.payout-statement .statement-year-to-date {
+  margin: 1rem 0 1.5rem;
+}
+.payout-statement-lines {
+  display: grid;
+  gap: 0.4rem;
+  margin: 0 0 1rem;
+}
+.payout-property-details {
+  display: grid;
+  gap: 0.5rem;
+  margin-top: 1rem;
+}
+.payout-statement-lines > div,
+.payout-statement .annual-payout-receipt dl > div,
+.payout-statement .property-metric-grid > .property-metric {
+  display: flex;
+  align-items: baseline;
+  gap: 0.65rem;
+  background: transparent;
+  box-shadow: none;
+}
+.payout-statement-lines > div::before,
+.payout-statement .annual-payout-receipt dl > div::before,
+.payout-statement .property-metric-grid > .property-metric::before {
+  content: "";
+  order: 1;
+  flex: 1 1 1rem;
+  border-bottom: 1px dotted var(--muted);
+}
+.payout-statement-lines dd,
+.payout-statement .annual-payout-receipt dd,
+.payout-statement .property-metric-grid > .property-metric > strong {
+  order: 2;
+  margin: 0;
+  font-weight: 700;
+  text-align: right;
+}
+.payout-statement .property-metric-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 0.25rem;
+}
+.payout-statement .property-metric-grid > .property-metric {
+  padding: 0.2rem 0;
+  border: 0;
+}
+.payout-statement .annual-payout-receipt[aria-label="Annual payout receipt"] {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+}

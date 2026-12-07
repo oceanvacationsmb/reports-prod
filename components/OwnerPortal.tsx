@@ -256,8 +256,9 @@ export function OwnerPortal({ user }: { user: SessionUser }) {
   const selectedProperty = data?.calendarProperties.find((property) => property.name === calendarProperty);
 
   const report = data?.report;
-  const overview = (report?.performanceHtml || "") + (report?.yearToDateHtml || "");
-  const statementHtml = report?.html.replace(report.performanceHtml || "", "").replace(report.yearToDateHtml || "", "");
+  const inlineSummary = report?.html.includes('class="report-document payout-statement"');
+  const overview = inlineSummary ? "" : (report?.performanceHtml || "") + (report?.yearToDateHtml || "");
+  const statementHtml = inlineSummary ? report?.html : report?.html.replace(report.performanceHtml || "", "").replace(report.yearToDateHtml || "", "");
 
   return (
     <main className="owner-statement-shell">

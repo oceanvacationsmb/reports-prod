@@ -256,7 +256,7 @@ it("shows separate property targets above the December statement totals", () => 
   assert.match(portal.performanceHtml || "", /property-target-status reached">\+\$1,000\.00<\/small>/);
   assert.match(portal.performanceHtml || "", /property-target-status">-\$1,000\.00<\/small>/);
   assert.match(report.performanceHtml || "", /<tfoot><tr><th scope="row">Total<\/th><td>\$7,000\.00<\/td>\s*<td><strong>\$7,000\.00/);
-  assert.match(report.html, /<\/header>\s*<section id="property-performance"[\s\S]*<h2 class="statement-month-summary">December Summary<\/h2>\s*<section class="metric-grid">/);
+  assert.match(report.html, /<\/header>\s*<section id="property-performance"[\s\S]*<h2 class="statement-month-summary">December Summary<\/h2>\s*<dl class="payout-statement-lines payout-monthly-lines">/);
   assert.equal(report.summary.ownerPayout, 2000);
 });
 
@@ -563,7 +563,7 @@ it("shows future bookings in the full-year overview while keeping the statement 
   const july = buildOwnerReport(owner, rows, [], settings, { ...request, month: 7, statementYearOverview: "owner" });
   const admin = buildOwnerReport(owner, rows, [], settings, { ...request, month: 1, statementYearOverview: "admin" });
   assert.equal(january.yearToDateHtml, july.yearToDateHtml);
-  assert.match(january.yearToDateHtml || "", /2027 Full-Year Summary[\s\S]*?\$7,000\.00/);
+  assert.match(january.yearToDateHtml || "", /Annual Summary[\s\S]*?\$7,000\.00/);
   assert.match(january.yearToDateHtml || "", /Cottage A<\/th>[\s\S]*?\$4,000\.00/);
   assert.doesNotMatch(january.yearToDateHtml || "", /Gross Payout|Projected/);
   assert.match(admin.yearToDateHtml || "", /Gross Payout/);

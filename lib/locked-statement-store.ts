@@ -107,11 +107,12 @@ function sourceKindValue(value: unknown): FinalStatement["sourceKind"] {
 export function reportFromFinal(statement: FinalStatement, ownerName: string, presentation?: {
   performanceHtml?: string;
   yearToDateHtml?: string;
+  html?: string;
 }) {
   return {
     title: `${ownerName || "Owner"} Statement`,
     periodLabel: statement.periodLabel,
-    html: layoutSavedStatement(statement.htmlSnapshot, statement.month, presentation?.performanceHtml, presentation?.yearToDateHtml),
+    html: layoutSavedStatement(statement.htmlSnapshot, statement.month, presentation?.performanceHtml, presentation?.yearToDateHtml, presentation?.html),
     summary: statement.totals
   };
 }
