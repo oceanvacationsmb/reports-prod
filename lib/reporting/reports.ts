@@ -900,12 +900,13 @@ function payoutStatementLines(summary: Record<string, number | string>, percent:
   const rate = new Intl.NumberFormat("en-US", { style: "percent", maximumFractionDigits: 4 }).format(percent);
   const labels = {
     grossPayout: "Gross Payout", cleaning: "Cleaning Fee", websiteVrboFee: "VRBO/Website Fee",
-    netAccommodation: "Net Accommodation", directVrboDeposit: "Vrbo Payout Paid To Owner",
-    combinedNetAccommodation: "Net Accommodation (Incl VRBO Payout To Owner)",
+    netAccommodation: typeof summary.directVrboDeposit === "number" ? "Net Accommodation (Ocean Vacations)" : "Net Accommodation",
+    directVrboDeposit: "Net Accommodation (Vrbo)",
+    combinedNetAccommodation: "Net Accommodation (Incl. Vrbo)",
     pmc: `Property Management Commission (PMC) ${rate}`, directVrboPmc: `Vrbo Property Management Commission (PMC) ${rate}`,
     recurringCharges: "Recurring Charges",
     expenses: "Management Reimbursements", ownerStay: "Owner Stay Cleaning",
-    ownerPayout: typeof summary.directVrboOwnerNet === "number" ? "Net To Owner From Management" : "Net To Owner",
+    ownerPayout: typeof summary.directVrboOwnerNet === "number" ? "Net To Owner From Ocean Vacations" : "Net To Owner",
     directVrboOwnerNet: "Net To Owner From VRBO (After Cleaning)",
     combinedOwnerNet: "Total Net To Owner (incl. VRBO)", draftDue: "Draft Due",
     bookedNights: "Booked Nights"

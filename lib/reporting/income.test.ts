@@ -448,16 +448,16 @@ it("includes Carl's direct Vrbo payment in 2026 property performance without cha
   assert.deepEqual(report.summary, baseline.summary);
   const overview = { ...request, statementYearOverview: "admin" as const };
   const annualLines = buildOwnerReport(owner, rows, expenses, settings, overview).yearToDateHtml || "";
-  assert.match(annualLines, /Vrbo Payout Paid To Owner<\/dt><dd>\$2,527\.87/);
-  assert.match(annualLines, /Net Accommodation \(Incl VRBO Payout To Owner\)<\/dt><dd>\$82,967\.08/);
+  assert.match(annualLines, /Net Accommodation \(Vrbo\)<\/dt><dd>\$2,527\.87/);
+  assert.match(annualLines, /Net Accommodation \(Incl\. Vrbo\)<\/dt><dd>\$82,967\.08/);
   assert.match(annualLines, /Property Management Commission \(PMC\) 12%<\/dt><dd>-\$9,652\.71/);
   assert.match(annualLines, /Vrbo Property Management Commission \(PMC\) 12%<\/dt><dd>-\$255\.34/);
   const managementNet = Number(buildOwnerReport(owner, rows, expenses, settings, { ...request, month: 8 }).summary.ownerPayout);
   const money = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" });
-  assert.ok(annualLines.includes(`<dt>Net To Owner From Management</dt><dd>${money.format(managementNet)}</dd>`));
+  assert.ok(annualLines.includes(`<dt>Net To Owner From Ocean Vacations</dt><dd>${money.format(managementNet)}</dd>`));
   assert.ok(annualLines.includes("<dt>Net To Owner From VRBO (After Cleaning)</dt><dd>$2,127.87</dd>"));
   assert.ok(annualLines.includes(`<dt>Total Net To Owner (incl. VRBO)</dt><dd>${money.format(managementNet + 2127.87)}</dd>`));
-  assert.doesNotMatch(buildOwnerReport(owner, rows, expenses, settings, { ...overview, year: 2027 }).yearToDateHtml || "", /Vrbo Payout Paid To Owner/);
+  assert.doesNotMatch(buildOwnerReport(owner, rows, expenses, settings, { ...overview, year: 2027 }).yearToDateHtml || "", /Net Accommodation \(Vrbo\)/);
   for (const unadjusted of [
     buildOwnerReport(owner, rows, expenses, settings, { ...request, month: 7 }),
     buildOwnerReport(owner, rows, expenses, settings, { ...request, year: 2027 }),
