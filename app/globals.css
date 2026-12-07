@@ -5940,8 +5940,13 @@ a.closeout-document {
   align-self: stretch;
   display: flex;
   flex-direction: column;
-  justify-content: flex-end;
   margin-top: 0.65rem;
+  padding-bottom: 0.7rem;
+}
+
+.payout-statement .annual-report-hero[data-annual-summary-in-header] .payout-property-details {
+  margin-top: auto;
+  padding-top: 0.65rem;
 }
 
 .payout-statement .annual-report-hero .statement-vrbo-total {

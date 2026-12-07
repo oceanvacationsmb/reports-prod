@@ -904,13 +904,18 @@ function payoutStatementLines(summary: Record<string, number | string>, percent:
     combinedNetAccommodation: "Net Accommodation (Incl VRBO Payout To Owner)",
     pmc: `Property Management Commission (PMC) ${rate}`, directVrboPmc: `Vrbo Property Management Commission (PMC) ${rate}`,
     recurringCharges: "Recurring Charges",
-    expenses: "Management Reimbursements", ownerStay: "Owner Stay Cleaning", ownerPayout: "Net To Owner", draftDue: "Draft Due",
+    expenses: "Management Reimbursements", ownerStay: "Owner Stay Cleaning",
+    ownerPayout: typeof summary.directVrboOwnerNet === "number" ? "Net To Owner From Management" : "Net To Owner",
+    directVrboOwnerNet: "Net To Owner From VRBO (After Cleaning)",
+    combinedOwnerNet: "Total Net To Owner (incl. VRBO)", draftDue: "Draft Due",
     bookedNights: "Booked Nights"
   };
   const deductions = new Set(["cleaning", "websiteVrboFee", "pmc", "directVrboPmc", "recurringCharges", "expenses", "ownerStay"]);
   return `<dl class="payout-statement-lines">${Object.entries(labels).flatMap(([key, label]) => {
     const value = summary[key];
-    return typeof value === "number" ? [`<div${key === "combinedNetAccommodation" ? ' class="statement-vrbo-total"' : ""}><dt>${label}</dt><dd>${key === "bookedNights" ? value : formatMoney(deductions.has(key) && value !== 0 ? -value : value)}</dd></div>`] : [];
+    const divider = key === "combinedNetAccommodation" || key === "combinedOwnerNet" ||
+      (key === "ownerPayout" && typeof summary.directVrboOwnerNet === "number");
+    return typeof value === "number" ? [`<div${divider ? ' class="statement-vrbo-total"' : ""}><dt>${label}</dt><dd>${key === "bookedNights" ? value : formatMoney(deductions.has(key) && value !== 0 ? -value : value)}</dd></div>`] : [];
   }).join("")}</dl>`;
 }
 
@@ -2013,6 +2018,7 @@ export function buildOwnerReport(
         });
         const yearToDate = Object.fromEntries(summaryKeys.map((key) => [key, monthSummaries.reduce((sum, monthly) =>
           sum + Math.round(Number((monthly as Record<string, string | number>)[key] || 0) * 100), 0) / 100]));
+        const directVrboOwnerNet = figures[0].directVrboNetAfterCleaning ?? figures[0].directVrboDeposit;
         const grossOverview = request.statementYearOverview === "admin"
           ? `<!-- admin-year-gross-start --><div class="admin-year-gross">${owner.type === "payout" ? payoutStatementLines({ grossPayout: propertyPerformanceTotals(figures).gross }, pmcPercent(owner)) : `<section class="metric-grid">${reportSummaryMetrics({ grossPayout: propertyPerformanceTotals(figures).gross })}</section>`}</div><!-- admin-year-gross-end -->` : "";
         yearToDateHtml = `<div class="statement-year-to-date"><h2>${request.statementYearOverview && owner.type === "payout" ? "Annual Summary" : request.statementYearOverview ? `${year} Full-Year Summary` : "Year-to-Date Summary"}</h2>
@@ -2022,7 +2028,11 @@ export function buildOwnerReport(
               ...(typeof figures[0].directVrboDeposit === "number" ? {
                 directVrboDeposit: figures[0].directVrboDeposit,
                 combinedNetAccommodation: (Math.round(yearToDate.netAccommodation * 100) + Math.round(figures[0].directVrboDeposit * 100)) / 100,
-                directVrboPmc: directVrboPmc ?? 0
+                directVrboPmc: directVrboPmc ?? 0,
+                ...(typeof directVrboOwnerNet === "number" ? {
+                  directVrboOwnerNet,
+                  combinedOwnerNet: (Math.round(yearToDate.ownerPayout * 100) + Math.round(directVrboOwnerNet * 100)) / 100
+                } : {})
               } : {})
             }, pmcPercent(owner))
             : `<section class="metric-grid">${reportSummaryMetrics(displaySummary(yearToDate))}</section>`}
