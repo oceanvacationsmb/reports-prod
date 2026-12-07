@@ -5980,7 +5980,16 @@ a.closeout-document {
 
 .net-accommodation-note {
   grid-column: 1 / -1;
+  text-align: center;
   margin-top: 0.55rem;
   font-size: 0.85em;
   line-height: 1.35;
+}
+
+.annual-report-hero > .net-accommodation-note {
+  grid-row: 5;
+}
+
+.payout-statement .annual-report-hero:has(> .admin-year-gross) > .net-accommodation-note {
+  grid-row: 6;
 }

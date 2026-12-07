@@ -461,6 +461,9 @@ it("includes Carl's direct Vrbo payment in 2026 property performance without cha
     reportKey: "1099", year: 2026, current1099: true, annualAchEntries: []
   });
   assert.equal(annualReport.summary.ownerPayout, Math.round(managementNet * 100) / 100);
+  assert.match(annualLines, /Management Reimbursements<\/dt><dd>\$0\.00/);
+  assert.match(annualReport.html, /Management Reimbursements<\/dt><dd>\$0\.00/);
+  assert.doesNotMatch(annualReport.html, /included in reimbursements/);
   assert.ok(annualReport.html.includes(`<dt>Total Net To Owner (incl. VRBO)</dt><dd>${money.format(managementNet + 2127.87)}</dd>`));
   assert.match(annualReport.html, /<details class="property-section annual-reservations">/);
   assert.doesNotMatch(buildOwnerReport(owner, rows, expenses, settings, { ...overview, year: 2027 }).yearToDateHtml || "", /Net Accommodation \(Vrbo\)/);

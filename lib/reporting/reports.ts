@@ -1386,6 +1386,8 @@ function current1099Receipt(owner: OwnerLike, rows: CalculatedReservation[], exp
   expenseItems.sort((a, b) => a.year - b.year || a.month - b.month);
   const listedExpenseTotal = expenseItems.reduce((sum, item) => sum + item.amount, 0);
   const recurringTotal = statementTotals.recurringCharges;
+  const ledgerReimbursements = expenseItems.reduce((sum, item) =>
+    recurring.includes(item) ? sum : sum + Math.round(item.amount * 100), 0) / 100;
   const directVrboCleaning = directVrbo.filter((item) => receiptExpenseCategory(item) === "Direct Vrbo cleaning")
     .reduce((sum, item) => sum + Math.round(item.amount * 100), 0);
   const directVrboOwnerNet = year === 2026 && showDirectVrbo && directVrboDeposit !== null
@@ -1420,14 +1422,14 @@ function current1099Receipt(owner: OwnerLike, rows: CalculatedReservation[], exp
     `}
     <!-- annual-gross-end -->
     ${receiptLine("Net accommodation", formatMoney(netAccommodation), true)}
-    ${showDirectVrbo ? receiptLine(`Direct Vrbo ${pmcLabel} (included in reimbursements)`, formatMoney(-directVrbo.filter((item) =>
+    ${showDirectVrbo ? receiptLine(`Direct Vrbo ${pmcLabel}`, formatMoney(-directVrbo.filter((item) =>
       receiptExpenseCategory(item) === "Direct Vrbo management commission").reduce((sum, item) => sum + item.amount, 0))) : ""}
     ${receiptLine(pmcLabel, formatMoney(-pmc || 0))}
-    ${showDirectVrbo ? receiptLine("Direct Vrbo cleaning (included in reimbursements)", formatMoney(-directVrbo.filter((item) =>
+    ${showDirectVrbo ? receiptLine("Direct Vrbo cleaning", formatMoney(-directVrbo.filter((item) =>
       receiptExpenseCategory(item) === "Direct Vrbo cleaning").reduce((sum, item) => sum + item.amount, 0))) : ""}
     ${receiptLine("Owner-stay cleaning", formatMoney(-statementTotals.ownerStay || 0))}
     ${owner.type === "payout" ? `${receiptLine("Recurring charges", formatMoney(-recurringTotal))}
-      ${receiptLine("Management Reimbursements", formatMoney(-statementTotals.expenses || 0))}`
+      ${receiptLine("Management Reimbursements", formatMoney(-ledgerReimbursements || 0))}`
       : receiptLine("Expenses/Adjustments/credits (see account ledger)", formatMoney(-(statementTotals.expenses + recurringTotal) || 0))}
   </dl><dl>
     ${receiptLine(isDraft ? "Owner net payout / draft" : "Owner net", formatMoney(ownerPayout), true)}
@@ -2021,12 +2023,18 @@ export function buildOwnerReport(
         });
         const yearToDate = sumStatementMonths(monthSummaries, summaryKeys);
         const directVrboOwnerNet = figures[0].directVrboNetAfterCleaning ?? figures[0].directVrboDeposit;
+        const ledgerReimbursements = typeof directVrboOwnerNet === "number"
+          ? filterExpenses(rawExpenses, request, management.startDate, management.endDate)
+            .filter((expense) => !receiptExpenseCategory(expense)?.startsWith("Direct Vrbo "))
+            .reduce((sum, expense) => sum + Math.round(expense.amount * 100), 0) / 100
+          : yearToDate.expenses;
         const grossOverview = request.statementYearOverview === "admin"
           ? `<!-- admin-year-gross-start --><div class="admin-year-gross">${owner.type === "payout" ? payoutStatementLines({ grossPayout: propertyPerformanceTotals(figures).gross }, pmcPercent(owner)) : `<section class="metric-grid">${reportSummaryMetrics({ grossPayout: propertyPerformanceTotals(figures).gross })}</section>`}</div><!-- admin-year-gross-end -->` : "";
         yearToDateHtml = `<div class="statement-year-to-date"><h2>${request.statementYearOverview && owner.type === "payout" ? "Annual Summary" : request.statementYearOverview ? `${year} Full-Year Summary` : "Year-to-Date Summary"}</h2>
           ${request.statementYearOverview && owner.type === "payout"
             ? payoutStatementLines({
               ...yearToDate,
+              expenses: ledgerReimbursements,
               ...(typeof figures[0].directVrboDeposit === "number" ? {
                 directVrboDeposit: figures[0].directVrboDeposit,
                 combinedNetAccommodation: (Math.round(yearToDate.netAccommodation * 100) + Math.round(figures[0].directVrboDeposit * 100)) / 100,
