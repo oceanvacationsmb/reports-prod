@@ -73,8 +73,6 @@ export async function renderPdf(html: string, title: string) {
         .annual-expense-list thead { display: table-header-group; }
         .annual-expense-list tr { break-inside: avoid; }
         .annual-expense-list { break-before: page; }
-        :is(.annual-expense-list, .annual-ach-section) tbody tr:nth-child(odd) td { background: #fff; }
-        :is(.annual-expense-list, .annual-ach-section) tbody tr:nth-child(even) td { background: #f1f1f1; }
         .annual-ach-code { font-size: 0.9em; font-weight: 700; white-space: nowrap; }
         .annual-ach-code.ovp { color: #14613f; }
         .annual-ach-code.udp { color: #a12723; }

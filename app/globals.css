@@ -5886,3 +5886,38 @@ a.closeout-document {
 .payout-statement table tbody tr:nth-child(odd) {
   background: #f0f0f0;
 }
+
+@media print {
+  :is(.report-document:has(.annual-payout-receipt), .annual-ach-section),
+  :is(.report-document:has(.annual-payout-receipt), .annual-ach-section) :is(h1, h2, h3, p, span, address, table, dl) {
+    color: #000;
+    font-family: Arial, "Segoe UI", sans-serif;
+    font-style: normal;
+  }
+
+  .report-document:has(.annual-payout-receipt) .annual-report-hero > p {
+    color: #000;
+    font-size: 1.2em;
+  }
+
+  .report-document:has(.annual-payout-receipt) .annual-report-hero > span {
+    font-weight: 700;
+  }
+
+  :is(.report-document:has(.annual-payout-receipt), .annual-ach-section) table :is(th, td),
+  .report-document:has(.annual-payout-receipt) .annual-payout-receipt dl > div {
+    background: #fff;
+    color: #000;
+  }
+
+  :is(.report-document:has(.annual-payout-receipt), .annual-ach-section) table tbody tr:nth-child(odd) :is(th, td),
+  :is(.report-document:has(.annual-payout-receipt), .annual-ach-section) table:has(tbody > tr:nth-child(even):last-child) tfoot :is(th, td),
+  .report-document:has(.annual-payout-receipt) .annual-payout-receipt dl > div:nth-child(odd) {
+    background: #f0f0f0;
+  }
+
+  :is(.report-document:has(.annual-payout-receipt), .annual-ach-section) table tfoot :is(th, td) {
+    border-top: 1px solid var(--line-strong);
+    font-weight: 700;
+  }
+}
