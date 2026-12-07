@@ -126,13 +126,17 @@ export async function POST(req: NextRequest) {
       throw Object.assign(new Error("Select one owner and an eligible annual report year."), { status: 400 });
     }
     const ownerCopy = Boolean(body.annualEmailDraft) || req.nextUrl.searchParams.get("ownerCopy") === "1";
-    const includeAnnualTaxId = !ownerCopy && !body.publishAnnual && body.reportKey === "1099" && body.current1099 && isPrimaryAdmin(user)
-      && req.nextUrl.searchParams.get("format") === "pdf" && req.nextUrl.searchParams.get("taxId") === "full";
+    const includeAnnualEin = !body.publishAnnual && body.reportKey === "1099" && body.current1099 && isPrimaryAdmin(user)
+      && (req.nextUrl.searchParams.get("format") === "pdf" || Boolean(body.annualEmailDraft));
+    const includeAnnualSsn = includeAnnualEin && !ownerCopy && req.nextUrl.searchParams.get("taxId") === "full";
+    const annualTaxId = (owner: OwnerLike & NonNullable<Parameters<typeof readOwnerTin>[0]>) =>
+      includeAnnualEin && !/^eran maron$/i.test(owner.name.trim()) &&
+      (owner.w9TinType === "EIN" || includeAnnualSsn) ? readOwnerTin(owner) : null;
 
     if (body.reportKey === "1099" && body.current1099 && !body.ownerId && isPrimaryAdmin(user)) {
       const year = body.year || new Date().getUTCFullYear();
       const ownersQuery = Owner.find(body.includeArchived ? {} : { archived: { $ne: true } }).sort({ name: 1 });
-      if (includeAnnualTaxId) ownersQuery.select("+w9TinType +w9TinEncrypted");
+      if (includeAnnualEin) ownersQuery.select("+w9TinType +w9TinEncrypted");
       const owners = (asPlain(await ownersQuery.lean()) as (OwnerLike & Parameters<typeof readOwnerTin>[0] & object)[])
         .filter((owner) => eligibleForAnnual1099(owner.name));
       const expenses = asPlain(await Expense.find({ year, ownerId: { $in: owners.map((owner) => String(owner._id || owner.id)) } }).lean()) as ExpenseLike[];
@@ -150,7 +154,7 @@ export async function POST(req: NextRequest) {
               annualRecipientCopy: ownerCopy || req.nextUrl.searchParams.get("format") === "pdf",
               annualAchEntries: req.nextUrl.searchParams.get("format") === "pdf" ? body.achEntries?.[ownerId] ?? [] : undefined,
               annualAchWaiver: body.achWaivers?.[ownerId],
-              annualOwnerTaxId: includeAnnualTaxId ? readOwnerTin(owner) : null }, properties);
+              annualOwnerTaxId: annualTaxId(owner) }, properties);
           const visibility = ownerReportVisibility(owner);
           const html = ownerCopy ? ownerAnnualReportHtml(report.html, visibility.detailedAnnual, visibility.propertyProgress) : report.html;
           if (html === null) throw new Error("Could not prepare the owner copy.");
@@ -261,7 +265,9 @@ export async function POST(req: NextRequest) {
       annualRecipientCopy: ownerCopy || body.publishAnnual || req.nextUrl.searchParams.get("format") === "pdf",
       annualAchEntries: current1099 && (body.publishAnnual || req.nextUrl.searchParams.get("format") === "pdf") ? body.achEntries?.[ownerId] ?? [] : undefined,
       annualAchWaiver: current1099 ? body.achWaivers?.[ownerId] : undefined,
-      annualOwnerTaxId: includeAnnualTaxId ? readOwnerTin(await Owner.findById(ownerId).select("+w9TinType +w9TinEncrypted").lean()) : null,
+      annualOwnerTaxId: includeAnnualEin ? annualTaxId({
+        ...owner, ...(await Owner.findById(ownerId).select("+w9TinType +w9TinEncrypted").lean())
+      }) : null,
       tenNinetyNineBasis: normalizeBasis(settings.tenNinetyNineBasis) }, properties);
     if (body.publishAnnual) {
       await saveAnnualDocument(ownerId, body.year!, "summary", await renderPdf(report.html, report.title), report.html);

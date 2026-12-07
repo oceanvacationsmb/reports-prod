@@ -1,3 +1,4 @@
+import { readOwnerTin } from "@/lib/owner-w9";
 import { ownerReportVisibility } from "@/lib/owner-report-visibility";
 import type { OwnerLike } from "@/lib/types";
 import { ownerAnnualReportHtml } from "@/lib/reporting/sanitize";
@@ -42,8 +43,15 @@ export async function GET(req: NextRequest) {
     let pdf = Buffer.from(document.pdf, "base64");
     if (!admin && kind === "summary") {
       if (document.summaryHtml) {
-        const html = ownerAnnualReportHtml(document.summaryHtml, detailed, progress);
+        let html = ownerAnnualReportHtml(document.summaryHtml, detailed, progress);
         if (!html) throw problem("Document unavailable.", 404);
+        if (owner && !/^eran maron$/i.test(owner.name.trim()) && !html.includes('class="annual-owner-tax-id"')) {
+          const taxRecord = await Owner.findOne({ _id: ownerId, w9TinType: "EIN" }).select("+w9TinType +w9TinEncrypted").lean();
+          const ein = readOwnerTin(taxRecord);
+          if (ein?.type === "EIN" && /^\d{2}-\d{7}$/.test(ein.value)) {
+            html = html.replace('<div class="annual-owner-details">', `<div class="annual-owner-details"><div class="annual-owner-tax-id">EIN ${ein.value}</div>`);
+          }
+        }
         pdf = Buffer.from(await renderPdf(html, `Annual Owner Summary ${year}`));
       } else if (!allowLegacySummary) {
         throw problem("Document unavailable under the current visibility settings.", 404);

@@ -5935,3 +5935,16 @@ a.closeout-document {
 @media print {
   .annual-admin-paf { display: none !important; }
 }
+
+.payout-statement .annual-report-hero[data-annual-summary-in-header] > .annual-owner-details {
+  align-self: stretch;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  margin-top: 0.65rem;
+}
+
+.payout-statement .annual-report-hero .statement-vrbo-total {
+  border-top: 1px solid var(--line-strong);
+  font-weight: 700;
+}

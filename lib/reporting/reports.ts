@@ -900,13 +900,17 @@ function payoutStatementLines(summary: Record<string, number | string>, percent:
   const rate = new Intl.NumberFormat("en-US", { style: "percent", maximumFractionDigits: 4 }).format(percent);
   const labels = {
     grossPayout: "Gross Payout", cleaning: "Cleaning Fee", websiteVrboFee: "VRBO/Website Fee",
-    netAccommodation: "Net Accommodation", pmc: `Property Management Commission (PMC) ${rate}`, recurringCharges: "Recurring Charges",
+    netAccommodation: "Net Accommodation", directVrboDeposit: "Vrbo Payout Paid To Owner",
+    combinedNetAccommodation: "Net Accommodation (Incl VRBO Payout To Owner)",
+    pmc: `Property Management Commission (PMC) ${rate}`, directVrboPmc: `Vrbo Property Management Commission (PMC) ${rate}`,
+    recurringCharges: "Recurring Charges",
     expenses: "Management Reimbursements", ownerStay: "Owner Stay Cleaning", ownerPayout: "Net To Owner", draftDue: "Draft Due",
-    bookedNights: "Booked Nights", directVrboDeposit: "Vrbo Payout Paid To Owner"
+    bookedNights: "Booked Nights"
   };
+  const deductions = new Set(["cleaning", "websiteVrboFee", "pmc", "directVrboPmc", "recurringCharges", "expenses", "ownerStay"]);
   return `<dl class="payout-statement-lines">${Object.entries(labels).flatMap(([key, label]) => {
     const value = summary[key];
-    return typeof value === "number" ? [`<div><dt>${label}</dt><dd>${key === "bookedNights" ? value : formatMoney(value)}</dd></div>`] : [];
+    return typeof value === "number" ? [`<div${key === "combinedNetAccommodation" ? ' class="statement-vrbo-total"' : ""}><dt>${label}</dt><dd>${key === "bookedNights" ? value : formatMoney(deductions.has(key) && value !== 0 ? -value : value)}</dd></div>`] : [];
   }).join("")}</dl>`;
 }
 
@@ -1794,7 +1798,8 @@ export function buildOwnerReport(
     const dba = owner.w9BusinessName?.trim();
     const headerDetails = `<address class="annual-company-details">
       3721 Annandale Dr., Myrtle Beach, SC 29577<br>
-      843-222-6516 · oceanvacationsmb@gmail.com<br>EIN 88-3205697
+      843-222-6516 · oceanvacationsmb@gmail.com
+      ${/^eran maron$/i.test(owner.name.trim()) ? "" : "<br>EIN 88-3205697"}
     </address>
     <div class="annual-owner-details">
       <strong>${escapeHtml(recipient)}</strong>
@@ -1965,6 +1970,7 @@ export function buildOwnerReport(
         .map((property) => ({ property, gross: gross(property), projected: propertyRevenueTarget(owner, property) }))
       : [];
     if (!figures.length) figures.push({ gross: gross(), projected: owner.projectedRevenue || 0 });
+    let directVrboPmc: number | undefined;
     if (year === 2026 && assigned.length <= 1 && (showsAnnualDirectVrbo(owner.name) || showsAnnualDirectVrbo(annualOwnerDisplayName(owner)))) {
       const throughMonth = request.statementYearOverview ? 12 : request.month ?? 12;
       const directVrbo = rawExpenses.filter((expense) =>
@@ -1975,6 +1981,8 @@ export function buildOwnerReport(
         const cleaningCharges = directVrbo.filter((expense) => receiptExpenseCategory(expense) === "Direct Vrbo cleaning");
         figures[0].gross = (Math.round(figures[0].gross * 100) + depositCents) / 100;
         figures[0].directVrboDeposit = deposit;
+        directVrboPmc = directVrbo.filter((expense) => receiptExpenseCategory(expense) === "Direct Vrbo management commission")
+          .reduce((sum, expense) => sum + Math.round(expense.amount * 100), 0) / 100;
         if (cleaningCharges.length) {
           const cleaningCents = cleaningCharges.reduce((sum, expense) => sum + Math.round(expense.amount * 100), 0);
           figures[0].directVrboNetAfterCleaning = (depositCents - cleaningCents) / 100;
@@ -2009,7 +2017,14 @@ export function buildOwnerReport(
           ? `<!-- admin-year-gross-start --><div class="admin-year-gross">${owner.type === "payout" ? payoutStatementLines({ grossPayout: propertyPerformanceTotals(figures).gross }, pmcPercent(owner)) : `<section class="metric-grid">${reportSummaryMetrics({ grossPayout: propertyPerformanceTotals(figures).gross })}</section>`}</div><!-- admin-year-gross-end -->` : "";
         yearToDateHtml = `<div class="statement-year-to-date"><h2>${request.statementYearOverview && owner.type === "payout" ? "Annual Summary" : request.statementYearOverview ? `${year} Full-Year Summary` : "Year-to-Date Summary"}</h2>
           ${request.statementYearOverview && owner.type === "payout"
-            ? payoutStatementLines({ ...yearToDate, directVrboDeposit: figures[0].directVrboDeposit ?? "" }, pmcPercent(owner))
+            ? payoutStatementLines({
+              ...yearToDate,
+              ...(typeof figures[0].directVrboDeposit === "number" ? {
+                directVrboDeposit: figures[0].directVrboDeposit,
+                combinedNetAccommodation: (Math.round(yearToDate.netAccommodation * 100) + Math.round(figures[0].directVrboDeposit * 100)) / 100,
+                directVrboPmc: directVrboPmc ?? 0
+              } : {})
+            }, pmcPercent(owner))
             : `<section class="metric-grid">${reportSummaryMetrics(displaySummary(yearToDate))}</section>`}
           ${grossOverview}</div>`;
       }
