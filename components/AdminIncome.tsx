@@ -1,7 +1,7 @@
 "use client";
 import { reportYearChoices } from "@/lib/reporting/report-options";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Building2 } from "lucide-react";
 import type {
   AdminIncomeData,
@@ -49,7 +49,12 @@ const propertyFields = [
   ["Owner net", (row: AdminIncomeTotals) => row.ownerPayout]
 ] as const;
 
-function PropertyRows({ rows, saveCost }: { rows: AdminIncomePropertyRow[]; saveCost: (property: string, value: string) => void }) {
+function PropertyRows({ rows, edits, editCost, saving }: {
+  rows: AdminIncomePropertyRow[];
+  edits: Record<string, string>;
+  editCost: (property: string, value: string, current?: number) => void;
+  saving: boolean;
+}) {
   const rankedRows = rows.filter((row) => row.pmc > 0).sort((a, b) => b.pmc - a.pmc).slice(0, 5);
   const remainingRows = rows.filter((row) => !rankedRows.includes(row))
     .sort((a, b) => a.property.localeCompare(b.property, undefined, { numeric: true }));
@@ -77,12 +82,9 @@ function PropertyRows({ rows, saveCost }: { rows: AdminIncomePropertyRow[]; save
                 </td>
                 {propertyFields.map(([label, amount]) => <td key={label}>{formatMoney(amount(row))}</td>)}
                 <td><input aria-label={`Cleaning cost for ${row.property}`} type="number" min="0" step="0.01"
-                  defaultValue={row.cleaningCost ?? ""} placeholder="Enter cost"
-                  onBlur={(event) => {
-                    const value = event.currentTarget.value;
-                    if (value !== "" && Number(value) !== row.cleaningCost && event.currentTarget.validity.valid) saveCost(row.property, value);
-                  }}
-                  onKeyDown={(event) => { if (event.key === "Enter") event.currentTarget.blur(); }} /></td>
+                  max="100000" value={edits[row.property] ?? row.cleaningCost ?? ""} placeholder="Enter cost"
+                  disabled={saving}
+                  onChange={(event) => editCost(row.property, event.currentTarget.value, row.cleaningCost)} /></td>
                 <td>{row.cleaningCostMissing ? "Cost needed" : formatMoney(row.cleaningGain)}</td>
               </tr>
             );
@@ -102,6 +104,10 @@ export function AdminIncome() {
   const [data, setData] = useState<AdminIncomeData | null>(null);
   const [pafByOwner, setPafByOwner] = useState<IncomeResponse["pafByOwner"]>([]);
   const [revision, setRevision] = useState(0);
+  const [edits, setEdits] = useState<Record<string, string>>({});
+  const [saving, setSaving] = useState(false);
+  const [saveMessage, setSaveMessage] = useState("");
+  const previousQuery = useRef("");
   const [warnings, setWarnings] = useState<string[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -112,12 +118,16 @@ export function AdminIncome() {
     if (includeArchived) search.set("includeArchived", "true");
     if (period !== "full-year") search.set("month", period);
     if (ownerId) search.set("ownerId", ownerId);
-    setData(null);
-    setWarnings([]);
+    const query = search.toString();
+    if (previousQuery.current !== query) {
+      previousQuery.current = query;
+      setData(null);
+      setWarnings([]);
+    }
     setLoading(true);
     setError("");
 
-    fetch(`/api/admin-income?${search}`, { signal: controller.signal })
+    fetch(`/api/admin-income?${query}`, { signal: controller.signal })
       .then(async (response) => {
         const payload = await response.json();
         if (!response.ok) throw new Error(payload.error || "Income data could not be loaded.");
@@ -141,14 +151,44 @@ export function AdminIncome() {
     return () => controller.abort();
   }, [ownerId, period, year, includeArchived, revision]);
 
-  async function saveCost(property: string, value: string) {
+  function editCost(property: string, value: string, current?: number) {
+    setSaveMessage("");
+    setEdits((draft) => {
+      const next = { ...draft };
+      if (value === String(current ?? "")) delete next[property];
+      else next[property] = value;
+      return next;
+    });
+  }
+
+  const pendingCosts = Object.entries(edits).map(([property, value]) => ({ property, value, cleaningCost: Number(value) }));
+  const costsValid = pendingCosts.every(({ value, cleaningCost }) =>
+    /^\d+(?:\.\d{1,2})?$/.test(value) && cleaningCost <= 100000);
+
+  async function saveCosts() {
+    if (saving || !pendingCosts.length || !costsValid) return;
+    setSaving(true);
+    setError("");
+    setSaveMessage("");
     try {
+      const changes = pendingCosts.map(({ property, cleaningCost }) => ({ property, cleaningCost }));
       const response = await fetch("/api/admin-income", { method: "PATCH", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ property, cleaningCost: Number(value) }) });
-      if (!response.ok) throw new Error("Could not save the cleaning cost.");
+        body: JSON.stringify({ changes }) });
+      if (!response.ok) throw new Error("Could not save the cleaning costs. Your edits are still here.");
+      setData((current) => current && ({
+        ...current,
+        properties: current.properties.map((row) => {
+          const change = changes.find(({ property }) => property === row.property);
+          return change ? { ...row, cleaningCost: change.cleaningCost } : row;
+        })
+      }));
+      setEdits({});
+      setSaveMessage("Cleaning costs saved.");
       setRevision((current) => current + 1);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not save the cleaning cost.");
+      setError(err instanceof Error ? err.message : "Could not save the cleaning costs.");
+    } finally {
+      setSaving(false);
     }
   }
 
@@ -219,9 +259,13 @@ export function AdminIncome() {
             <div className="income-section-heading">
               <Building2 size={20} />
               <h2>Totals by property</h2>
+              <button type="button" className="secondary-action" disabled={saving || !pendingCosts.length || !costsValid}
+                onClick={() => void saveCosts()}>{saving ? "Saving…" : "Save Cleaning Costs"}</button>
             </div>
+            {saveMessage && <p role="status">{saveMessage}</p>}
+            {pendingCosts.length > 0 && !costsValid && <p role="status">Enter a valid cleaning cost with up to two decimal places.</p>}
             <div className="income-table-wrap">
-              <PropertyRows rows={data.properties} saveCost={(property, value) => void saveCost(property, value)} />
+              <PropertyRows rows={data.properties} edits={edits} editCost={editCost} saving={saving} />
             </div>
           </section>}
         </>

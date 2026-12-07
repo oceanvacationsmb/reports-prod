@@ -131,11 +131,15 @@ export async function PATCH(req: NextRequest) {
   try {
     assertAdmin(req);
     await connectDb();
-    const { property, cleaningCost } = z.object({
-      property: z.string().trim().min(1).max(200),
-      cleaningCost: z.number().finite().min(0).max(100000)
+    const { changes } = z.object({
+      changes: z.array(z.object({
+        property: z.string().trim().min(1).max(200),
+        cleaningCost: z.number().finite().min(0).max(100000)
+      })).min(1).max(500)
     }).parse(await req.json());
-    await Property.updateOne({ name: property }, { $set: { cleaningCost } }, { upsert: true });
+    await Property.bulkWrite(changes.map(({ property, cleaningCost }) => ({
+      updateOne: { filter: { name: property }, update: { $set: { cleaningCost } }, upsert: true }
+    })));
     return ok({ saved: true });
   } catch (error) {
     return fail(error);
