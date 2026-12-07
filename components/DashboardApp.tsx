@@ -1411,7 +1411,7 @@ export function DashboardApp({ user }: { user: SessionUser }) {
       const shareId = permanentShareId() || (await ensureSavedReport())?.shareId;
       if (!shareId) return;
       const link = document.createElement("a");
-      link.href = `/api/reports/pdf/${shareId}`;
+      link.href = `/api/reports/pdf/${shareId}${reportForm.reportKey === "statement" ? "?ownerCopy=1" : ""}`;
       link.download = `${currentReport?.title || "ocean-vacations-report"}.pdf`;
       document.body.appendChild(link);
       link.click();
@@ -1428,12 +1428,12 @@ export function DashboardApp({ user }: { user: SessionUser }) {
       setBusy("print");
       const shareId = permanentShareId();
       if (shareId) {
-        window.open(`${window.location.origin}/print/${shareId}?print=1`, "_blank", "noopener,noreferrer");
+        window.open(`${window.location.origin}/print/${shareId}?print=1&ownerCopy=1`, "_blank", "noopener,noreferrer");
         return;
       }
       const saved = await ensureSavedReport();
       if (!saved) return;
-      window.open(`${printLink(saved)}?print=1`, "_blank", "noopener,noreferrer");
+      window.open(`${printLink(saved)}?print=1${reportForm.reportKey === "statement" ? "&ownerCopy=1" : ""}`, "_blank", "noopener,noreferrer");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Unable to prepare print view.");
     } finally {
@@ -3262,7 +3262,7 @@ export function DashboardApp({ user }: { user: SessionUser }) {
                         <div className="card-actions">
                           <a className="secondary-action" href={`/share/${entry.shareId}`} target="_blank" rel="noreferrer"><Eye size={16} /> Open share link</a>
                           <a className="secondary-action" href={`/api/reports/pdf/${entry.shareId}`} download><Download size={16} /> Download PDF</a>
-                          <a className="secondary-action" href={`/print/${entry.shareId}?print=1`} target="_blank" rel="noreferrer"><Printer size={16} /> Print statement</a>
+                          <a className="secondary-action" href={`/print/${entry.shareId}?print=1&ownerCopy=1`} target="_blank" rel="noreferrer"><Printer size={16} /> Print statement</a>
                         </div>
                       ) : <p>The saved share link could not be found.</p>}
                     </article>

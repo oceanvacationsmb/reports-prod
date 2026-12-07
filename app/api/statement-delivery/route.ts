@@ -1,3 +1,4 @@
+import { sharedReportHtml } from "@/lib/shared-report-visibility";
 import { NextRequest } from "next/server";
 import { z } from "zod";
 import { assertAdmin } from "@/lib/auth";
@@ -148,7 +149,9 @@ export async function POST(req: NextRequest) {
     try {
       const report = await statementForDelivery(ownerId, year, month);
       const html = stripReportEditControls(report.html);
-      const pdf = await renderPdf(html, report.title);
+      const ownerHtml = await sharedReportHtml(html, "statement", false, ownerId);
+      if (ownerHtml === null) throw new Error("Could not prepare the owner statement.");
+      const pdf = await renderPdf(ownerHtml, report.title);
       const shareUrl = await saveDeliveryLink(ownerId, report, html, origin);
       const draft = fill(body.template, recipient.name, year, month);
       const mime = statementMime({ ...draft, message: `${draft.message}\n\nView statement online: ${shareUrl}`,

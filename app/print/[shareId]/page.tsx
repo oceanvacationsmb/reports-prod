@@ -12,10 +12,10 @@ export default async function PrintReportPage({
   searchParams
 }: {
   params: Promise<{ shareId: string }>;
-  searchParams: Promise<{ print?: string }>;
+  searchParams: Promise<{ print?: string; ownerCopy?: string }>;
 }) {
   const { shareId } = await params;
-  const { print } = await searchParams;
+  const { print, ownerCopy } = await searchParams;
   await connectDb();
   const savedReport = asPlain(await SavedReport.findOne({ shareId }).lean());
   if (!savedReport) notFound();
@@ -23,7 +23,7 @@ export default async function PrintReportPage({
     ? layoutSavedMonthlyReport(savedReport.htmlSnapshot, savedReport.periodLabel) : savedReport.htmlSnapshot;
 
   const user = await userFromCookies();
-  const html = await sharedReportHtml(source, savedReport.reportKey, Boolean(user && isPrimaryAdmin(user)), savedReport.ownerId ? String(savedReport.ownerId) : undefined);
+  const html = await sharedReportHtml(source, savedReport.reportKey, Boolean(ownerCopy !== "1" && user && isPrimaryAdmin(user)), savedReport.ownerId ? String(savedReport.ownerId) : undefined);
   if (html === null) notFound();
 
   return (
@@ -41,7 +41,7 @@ export default async function PrintReportPage({
         dangerouslySetInnerHTML={{
           __html: `
             document.getElementById('print-report-button')?.addEventListener('click', () => {
-              window.location.href = '/api/reports/pdf/${shareId}';
+              window.location.href = '/api/reports/pdf/${shareId}${ownerCopy === "1" ? "?ownerCopy=1" : ""}';
             });
             ${print === "1" ? "window.addEventListener('load', () => setTimeout(() => window.print(), 250));" : ""}
           `
