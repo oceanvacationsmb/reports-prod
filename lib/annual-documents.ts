@@ -11,6 +11,8 @@ type AnnualDocument = {
   kind: AnnualDocumentKind;
   pdf: string;
   inactive?: boolean;
+  summaryHtml?: string;
+  configurable?: boolean;
 };
 
 async function documents() {
@@ -21,25 +23,29 @@ export function availableAnnualYear(year: number) {
   return Number.isInteger(year) && year >= 2026 && year <= Number(nyCalendarToday().slice(0, 4));
 }
 
-export async function saveAnnualDocument(ownerId: string, year: number, kind: AnnualDocumentKind, pdf: Uint8Array) {
+export async function saveAnnualDocument(ownerId: string, year: number, kind: AnnualDocumentKind, pdf: Uint8Array, summaryHtml?: string) {
   if (pdf.byteLength > annualDocumentLimit) {
     throw Object.assign(new Error("The PDF exceeds the 8 MB limit."), { status: 413 });
   }
+  if (summaryHtml && Buffer.byteLength(summaryHtml) > 2 * 1024 * 1024) {
+    throw Object.assign(new Error("The annual report exceeds the snapshot size limit."), { status: 413 });
+  }
   const _id = `${ownerId}:${year}:${kind}`;
   await (await documents()).updateOne({ _id }, {
-    $set: { ownerId, year, kind, inactive: false, pdf: Buffer.from(pdf).toString("base64") }
+    $set: { ownerId, year, kind, inactive: false, pdf: Buffer.from(pdf).toString("base64"), ...(summaryHtml ? { summaryHtml } : {}) }
   }, { upsert: true });
 }
 
-export async function annualDocumentStatus(ownerId: string, year: number, includeInactive = false) {
+export async function annualDocumentStatus(ownerId: string, year: number, includeInactive = false, allowLegacySummary = true) {
   const ids = [`${ownerId}:${year}:summary`, `${ownerId}:${year}:1099`];
   const records = availableAnnualYear(year) ? await (await documents()).find(
-    { _id: { $in: ids }, ownerId, year }, { projection: { kind: 1, inactive: 1 } }
+    { _id: { $in: ids }, ownerId, year, ...(allowLegacySummary ? {} : { $or: [{ kind: "1099" }, { summaryHtml: { $exists: true } }] }) }, { projection: { kind: 1, inactive: 1, configurable: { $eq: [{ $type: "$summaryHtml" }, "string"] } } }
   ).toArray() : [];
   const active = (kind: AnnualDocumentKind) => records.some((record) => record.kind === kind && !record.inactive);
   return {
     summary: active("summary"), official1099: active("1099"),
     ...(includeInactive ? {
+      summaryNeedsRepublish: records.some((record) => record.kind === "summary" && !record.configurable),
       summaryInactive: records.some((record) => record.kind === "summary" && record.inactive),
       official1099Inactive: records.some((record) => record.kind === "1099" && record.inactive)
     } : {})

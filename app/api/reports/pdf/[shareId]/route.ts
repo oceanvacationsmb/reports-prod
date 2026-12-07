@@ -1,3 +1,5 @@
+import { isPrimaryAdmin, userFromCookies } from "@/lib/auth";
+import { sharedReportHtml } from "@/lib/shared-report-visibility";
 import { layoutSavedMonthlyReport } from "@/lib/reporting/reports";
 import { renderPdf } from "@/lib/reporting/render-pdf";
 import { connectDb } from "@/lib/db";
@@ -14,8 +16,11 @@ export async function GET(_req: Request, { params }: { params: Promise<{ shareId
     const savedReport = await SavedReport.findOne({ shareId }).lean();
     if (!savedReport) return new Response("Saved report not found.", { status: 404 });
 
-    const html = savedReport.reportKey === "statement"
+    const source = savedReport.reportKey === "statement"
       ? layoutSavedMonthlyReport(savedReport.htmlSnapshot, savedReport.periodLabel) : savedReport.htmlSnapshot;
+    const user = await userFromCookies();
+    const html = await sharedReportHtml(source, savedReport.reportKey, Boolean(user && isPrimaryAdmin(user)));
+    if (html === null) return new Response("Saved report not found.", { status: 404 });
     const pdf = await renderPdf(stripReportEditControls(html), savedReport.reportTitle);
     const filename = `${String(savedReport.reportTitle || "ocean-vacations-report").replace(/[^a-z0-9]+/gi, "-").replace(/^-|-$/g, "")}.pdf`;
 

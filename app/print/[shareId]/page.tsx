@@ -1,3 +1,5 @@
+import { isPrimaryAdmin, userFromCookies } from "@/lib/auth";
+import { sharedReportHtml } from "@/lib/shared-report-visibility";
 import { notFound } from "next/navigation";
 import { asPlain } from "@/lib/http";
 import { connectDb } from "@/lib/db";
@@ -17,8 +19,12 @@ export default async function PrintReportPage({
   await connectDb();
   const savedReport = asPlain(await SavedReport.findOne({ shareId }).lean());
   if (!savedReport) notFound();
-  const html = savedReport.reportKey === "statement"
+  const source = savedReport.reportKey === "statement"
     ? layoutSavedMonthlyReport(savedReport.htmlSnapshot, savedReport.periodLabel) : savedReport.htmlSnapshot;
+
+  const user = await userFromCookies();
+  const html = await sharedReportHtml(source, savedReport.reportKey, Boolean(user && isPrimaryAdmin(user)));
+  if (html === null) notFound();
 
   return (
     <main className="print-report-screen">

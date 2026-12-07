@@ -1,3 +1,5 @@
+import { ownerAnnualReportHtml } from "@/lib/reporting/sanitize";
+import { loadOwnerPortal } from "@/lib/owner-portal";
 import { NextRequest } from "next/server";
 import { z } from "zod";
 import { assertOwnerAccess, assertUser, isPrimaryAdmin } from "@/lib/auth";
@@ -91,10 +93,16 @@ async function loadOwnerRows(owner: OwnerLike, query: { startDate: string; endDa
 export async function POST(req: NextRequest) {
   try {
     const user = assertUser(req);
-    await connectDb();
     const body = schema.parse(await req.json());
+    if (!isPrimaryAdmin(user)) {
+      if (user.role !== "owner" || !user.ownerId || body.reportKey !== "statement" || body.publishAnnual) {
+        throw Object.assign(new Error("Admin access required."), { status: 403 });
+      }
+      const portal = await loadOwnerPortal(user.ownerId, body.year ?? new Date().getFullYear(), body.month);
+      return ok({ report: portal.report }, { headers: { "Cache-Control": "private, no-store" } });
+    }
+    await connectDb();
     if (body.publishAnnual) {
-      if (!isPrimaryAdmin(user)) throw Object.assign(new Error("Admin access required."), { status: 403 });
       if (!body.current1099 || body.reportKey !== "1099" || !body.ownerId || !availableAnnualYear(body.year ?? 0)) {
         throw Object.assign(new Error("Select one owner and an eligible reporting year."), { status: 400 });
       }
@@ -107,7 +115,8 @@ export async function POST(req: NextRequest) {
       throw Object.assign(new Error("From Date must be on or before To Date."), { status: 400 });
     }
     const settings = await getSettings();
-    const includeAnnualTaxId = !body.publishAnnual && body.reportKey === "1099" && body.current1099 && isPrimaryAdmin(user)
+    const ownerCopy = req.nextUrl.searchParams.get("ownerCopy") === "1";
+    const includeAnnualTaxId = !ownerCopy && !body.publishAnnual && body.reportKey === "1099" && body.current1099 && isPrimaryAdmin(user)
       && req.nextUrl.searchParams.get("format") === "pdf" && req.nextUrl.searchParams.get("taxId") === "full";
 
     if (body.reportKey === "1099" && body.current1099 && !body.ownerId && isPrimaryAdmin(user)) {
@@ -241,11 +250,16 @@ export async function POST(req: NextRequest) {
       annualOwnerTaxId: includeAnnualTaxId ? readOwnerTin(await Owner.findById(ownerId).select("+w9TinType +w9TinEncrypted").lean()) : null,
       tenNinetyNineBasis: normalizeBasis(settings.tenNinetyNineBasis) }, properties);
     if (body.publishAnnual) {
-      await saveAnnualDocument(ownerId, body.year!, "summary", await renderPdf(report.html, report.title));
+      await saveAnnualDocument(ownerId, body.year!, "summary", await renderPdf(report.html, report.title), report.html);
       return ok({ saved: true }, { headers: { "Cache-Control": "no-store" } });
     }
     if (body.reportKey === "1099" && current1099) {
       if (req.nextUrl.searchParams.get("format") !== "pdf") Object.assign(report.summary, await historicalLandscaping(owner, ownerId, body.year || new Date().getUTCFullYear()));
+      if (ownerCopy) {
+        const html = ownerAnnualReportHtml(report.html, settings.ownerDetailedAnnualReport === true, settings.ownerPropertyProgress === true);
+        if (html === null) throw new Error("Could not prepare the owner copy.");
+        return await annualReviewResponse(req, { ...report, html });
+      }
       return await annualReviewResponse(req, report);
     }
     if (body.reportKey === "statement" && body.month) {

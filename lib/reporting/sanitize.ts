@@ -5,6 +5,38 @@ export function stripReportEditControls(html: string) {
     .replace(/<button\b[^>]*data-report-action=["'](?:edit|delete|add-expense)["'][\s\S]*?<\/button>/gi, "");
 }
 
+export function ownerAnnualReportHtml(html: string, detailed: boolean, progress: boolean) {
+  const gross = /<!-- annual-gross-start -->[\s\S]*?<!-- annual-gross-end -->/;
+  const performance = /<!-- annual-progress-start -->[\s\S]*?<!-- annual-progress-end -->/;
+  if (!gross.test(html) || !performance.test(html)) return null;
+  const result = detailed ? html : html.replace(gross, "");
+  return detailed && progress ? result : result.replace(performance, "");
+}
+
+export function removeOwnerPropertyProgress(html: string) {
+  return html.replace(/<section(?: id="property-performance")? class="property-performance\b[^"]*"[^>]*>[\s\S]*?<\/section>/gi, "");
+}
+
+export function ownerStatementHtml(html: string, progress: boolean) {
+  const statement = progress ? html : removeOwnerPropertyProgress(html);
+  return statement
+    .replace(/<div class="(?:property-)?metric"><span>Gross payout<\/span>[\s\S]*?<\/div>/gi, "")
+    .replace(/<table\b[^>]*>[\s\S]*?<\/table>/gi, (table) => {
+      const headers = [...table.matchAll(/<th\b[^>]*>([\s\S]*?)<\/th>/gi)];
+      const column = headers.findIndex((header) => cellText(header[1]).toLowerCase() === "gross payout");
+      if (column < 0) return table;
+      return table.replace(/<tr\b[^>]*>[\s\S]*?<\/tr>/gi, (row) => {
+        let index = 0;
+        return row.replace(/<(th|td)\b[^>]*>[\s\S]*?<\/\1>/gi, (cell) => {
+          if (/\bcolspan="/i.test(cell)) {
+            return cell.replace(/colspan="(\d+)"/i, (_, count: string) => `colspan="${Math.max(1, Number(count) - 1)}"`);
+          }
+          return index++ === column ? "" : cell;
+        });
+      });
+    });
+}
+
 function escapeAttr(value: string) {
   return value.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
 }

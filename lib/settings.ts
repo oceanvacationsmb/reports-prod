@@ -5,7 +5,9 @@ import type { AppSettings, TenNinetyNineBasis } from "@/lib/types";
 export const defaultSettings: AppSettings = {
   guestyCacheTtlMinutes: Number(process.env.DEFAULT_GUESTY_CACHE_TTL_MINUTES || 30),
   defaultCleaningCaps: [],
-  tenNinetyNineBasis: "ownerPayout"
+  tenNinetyNineBasis: "ownerPayout",
+  ownerDetailedAnnualReport: false,
+  ownerPropertyProgress: false
 };
 
 function basis(value: unknown): TenNinetyNineBasis {

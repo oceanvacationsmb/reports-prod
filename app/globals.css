@@ -5674,3 +5674,23 @@ a.closeout-document {
 .owner-statement-single-property .property-header {
   display: none;
 }
+
+.owner-visibility-settings {
+  display: grid;
+  gap: 1rem;
+  padding: 1rem;
+  border: 1px solid var(--line);
+  border-radius: 0.75rem;
+}
+.owner-visibility-settings h3,
+.owner-visibility-settings dl { margin: 0; }
+.owner-visibility-settings dl > div,
+.annual-booking-activity > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0.35rem 0;
+}
+.owner-visibility-settings dd,
+.annual-booking-activity dd { margin: 0; font-weight: 700; }
+.annual-booking-activity { margin: 1rem 0; }

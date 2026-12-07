@@ -1,5 +1,5 @@
 import { NextRequest } from "next/server";
-import { assertOwnerAccess, assertUser } from "@/lib/auth";
+import { assertOwnerAccess, assertAdmin } from "@/lib/auth";
 import { connectDb } from "@/lib/db";
 import { Owner } from "@/lib/models";
 import { getGuestyReservations } from "@/lib/guesty";
@@ -7,7 +7,7 @@ import { asPlain, fail, ok } from "@/lib/http";
 
 export async function GET(req: NextRequest) {
   try {
-    const user = assertUser(req);
+    const user = assertAdmin(req);
     await connectDb();
     const ownerId = req.nextUrl.searchParams.get("ownerId") || user.ownerId;
     assertOwnerAccess(user, ownerId);

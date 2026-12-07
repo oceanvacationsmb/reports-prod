@@ -1279,6 +1279,7 @@ function current1099Receipt(owner: OwnerLike, rows: CalculatedReservation[], exp
     <tbody>${expenseItems.map((item) => `<tr><td>${escapeHtml(monthLabels[item.month - 1] || String(item.month))}</td>
       <td>${escapeHtml([item.type, item.vendor, item.notes].map((part) => part?.trim()).filter(Boolean).join(" · ") || "Expense")}</td><td>${formatMoney(item.amount)}</td></tr>`).join("")}</tbody></table></div>${recipientCopy ? "</section>" : "</details>"}` : "";
   const body = `<section class="annual-payout-receipt" aria-label="Annual payout receipt"><dl>
+    <!-- annual-gross-start -->
     ${usesGroupedBookingFees ? `
       ${receiptLine("Gross Payout", formatMoney(total.grossPayout), true)}
       ${receiptLine("Guest cleaning fees", formatMoney(-cleaningCents / 100))}
@@ -1295,6 +1296,7 @@ function current1099Receipt(owner: OwnerLike, rows: CalculatedReservation[], exp
     ${receiptLine("Other channel commission", formatMoney(-feeTotals.other || 0))}
     ${receiptLine("Card processing fees", formatMoney(-feeTotals.card || 0))}
     `}
+    <!-- annual-gross-end -->
     ${receiptLine("Net accommodation", formatMoney(netAccommodation), true)}
     ${showDirectVrbo ? receiptLine(`Direct Vrbo ${pmcLabel}`, formatMoney(-directVrbo.filter((item) =>
       receiptExpenseCategory(item) === "Direct Vrbo management commission").reduce((sum, item) => sum + item.amount, 0))) : ""}
@@ -1724,7 +1726,9 @@ export function buildOwnerReport(
       periodLabel: reportPeriod,
       summary: annualSummary,
       html: reportShell(`${recipient} — Annual Owner Summary`, reportPeriod,
-        `${projectedCards ? `<section class="property-performance annual-payout-receipt annual-performance-summary"><h2>Property Performance</h2>${projectedCards}</section>` : ""}${body.replace("<!-- annual-ach-summary -->", paymentReceipt)}`, {}, headerDetails, "Annual Owner Summary")
+        `<!-- annual-progress-start -->${projectedCards ? `<section class="property-performance annual-payout-receipt annual-performance-summary"><h2>Property Performance</h2>${projectedCards}</section>` : ""}<!-- annual-progress-end -->${body.replace("<!-- annual-ach-summary -->", paymentReceipt)}
+          <dl class="annual-booking-activity"><div><dt>Booked nights</dt><dd>${reportRows.reduce((sum, row) => sum + (row.isOwnerStay ? 0 : row.nights), 0)}</dd></div>
+          <div><dt>Owner stays</dt><dd>${reportRows.filter((row) => row.isOwnerStay).length}</dd></div></dl>`, {}, headerDetails, "Annual Owner Summary")
         + (entries ? annualAchHistoryHtml(entries, year, annualSummary, recipient) : "")
     };
   }

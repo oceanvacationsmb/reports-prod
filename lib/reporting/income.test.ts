@@ -9,7 +9,7 @@ function close(actual: unknown, expected: number) {
 import { buildAdminIncomeData, buildOwnerReport, buildSummaryReport, layoutSavedMonthlyReport } from "@/lib/reporting/reports";
 import { ownerReportReservationQuery, reservationQueryForPeriod } from "@/lib/reporting/reservation-query";
 import { buildOwnerPaymentCheck, dateValue } from "@/lib/reporting/annual-source-import";
-import { stripReportEditControls } from "@/lib/reporting/sanitize";
+import { ownerAnnualReportHtml, ownerStatementHtml, stripReportEditControls } from "@/lib/reporting/sanitize";
 import { eranCleaningReminderPeriod } from "@/lib/eran-cleaning";
 import type { AppSettings, NormalizedReservation, OwnerLike, PropertyLike } from "@/lib/types";
 
@@ -473,4 +473,41 @@ it("applies Yen's reviewed booking fee to 2026 annual figures and keeps the mont
   assert.equal(december.summary.ownerPayout, -45);
   const changed = buildOwnerReport(owner, rows, [{ ...expenses[0], amount: 886 }, expenses[1]], settings, request);
   assert.equal(Math.round(Number(changed.summary.ownerPayout) * 100), 1603918);
+});
+
+it("keeps the approved annual statement figures while independently controlling owner visibility", () => {
+  const owner: OwnerLike = { _id: "visibility", name: "Example Owner", properties: ["Cottage"], type: "payout", percent: 0.12 };
+  const rows = [{ ...reservation("Cottage", 700, "2026-08-04", 1), totalPayout: 1000, cleaningFare: 100, rowTaxTotal: 20 }];
+  const expenses = [{ ownerId: "visibility", property: "Cottage", year: 2026, month: 8, type: "Repairs", amount: 30 }];
+  const report = buildOwnerReport(owner, rows, expenses, settings, {
+    year: 2026, reportKey: "1099", current1099: true, annualRecipientCopy: true,
+    annualAchEntries: [{ date: "09/05/2026", kind: "payout", amount: 58600, pending: false }]
+  });
+  const before = { ...report.summary };
+  for (const detailed of [false, true]) {
+    for (const progress of [false, true]) {
+      const copy = ownerAnnualReportHtml(report.html, detailed, progress);
+      assert.ok(copy);
+      assert.equal(copy.includes("Gross Payout"), detailed);
+      assert.equal(copy.includes("Guest cleaning fees"), detailed);
+      assert.equal(copy.includes("Property Performance"), detailed && progress);
+      assert.match(copy, /Net accommodation[\s\S]*PMC[\s\S]*Owner net[\s\S]*ACH processed[\s\S]*Remaining ACH balance/);
+      assert.match(copy, /Repairs[\s\S]*Booked nights[\s\S]*Owner stays/);
+      assert.doesNotMatch(copy, /annual-fee-review/);
+    }
+  }
+  assert.deepEqual(report.summary, before);
+  assert.equal(ownerAnnualReportHtml("<p>Legacy document</p>", false, false), null);
+});
+
+it("keeps gross figures out of owner statements except in the enabled progress section", () => {
+  const html = '<section id="property-performance" class="property-performance"><h2>Property Performance</h2>$400</section>'
+    + '<div class="metric"><span>Gross Payout</span><strong>$300</strong></div>'
+    + '<table><tr><th>Stay</th><th>Gross Payout</th><th>Net Acc.</th></tr><tr><td>Example</td><td>$200</td><td>$100</td></tr></table>';
+  for (const progress of [false, true]) {
+    const visible = ownerStatementHtml(html, progress);
+    assert.equal(visible.includes("Property Performance"), progress);
+    assert.doesNotMatch(visible, /Gross Payout|\$300|\$200/);
+    assert.match(visible, /Net Acc\.[\s\S]*\$100/);
+  }
 });

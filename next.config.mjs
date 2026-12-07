@@ -7,6 +7,7 @@ const nextConfig = {
     "/api/admin/closeout": pdfAssets,
     "/api/owner-portal/pdf": pdfAssets,
     "/api/reports": pdfAssets,
+    "/api/annual-documents": pdfAssets,
     "/api/reports/pdf/*": pdfAssets,
     "/api/statement-delivery": pdfAssets,
     "/api/tax-forms": ["./node_modules/@neslinesli93/qpdf-wasm/dist/**/*", "./GTC.pdf", "./ssb.pdf"],

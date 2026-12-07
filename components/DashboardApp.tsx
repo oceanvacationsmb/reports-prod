@@ -438,7 +438,9 @@ export function DashboardApp({ user }: { user: SessionUser }) {
   const [settingsForm, setSettingsForm] = useState({
     guestyCacheTtlMinutes: "30",
     defaultCleaningCaps: "[]",
-    tenNinetyNineBasis: "ownerPayout"
+    tenNinetyNineBasis: "ownerPayout",
+    ownerDetailedAnnualReport: false,
+    ownerPropertyProgress: false
   });
   const [closeoutPeriod, setCloseoutPeriod] = useState({ month: reportForm.month, year: reportForm.year });
   const [closeoutMonthChoice, setCloseoutMonthChoice] = useState("");
@@ -659,7 +661,7 @@ export function DashboardApp({ user }: { user: SessionUser }) {
         api<{ properties: Property[] }>("/api/properties"),
         api<{ vendors: Vendor[] }>("/api/vendors"),
         api<{ expenseTypes: ExpenseTypeOption[] }>("/api/expense-types"),
-        api<{ settings: { guestyCacheTtlMinutes: number; defaultCleaningCaps: unknown[]; tenNinetyNineBasis?: string } }>("/api/settings")
+        api<{ settings: { guestyCacheTtlMinutes: number; defaultCleaningCaps: unknown[]; tenNinetyNineBasis?: string; ownerDetailedAnnualReport?: boolean; ownerPropertyProgress?: boolean } }>("/api/settings")
       ]);
       const visibleOwnerData = ownerData.owners.filter((owner) => !owner.archived && !isAggregateOwner(owner));
       setOwners(ownerData.owners);
@@ -671,7 +673,9 @@ export function DashboardApp({ user }: { user: SessionUser }) {
       setSettingsForm({
         guestyCacheTtlMinutes: String(settingsData.settings.guestyCacheTtlMinutes || 30),
         defaultCleaningCaps: stringify(settingsData.settings.defaultCleaningCaps),
-        tenNinetyNineBasis: settingsData.settings.tenNinetyNineBasis === "grossRents" ? "grossRents" : "ownerPayout"
+        tenNinetyNineBasis: settingsData.settings.tenNinetyNineBasis === "grossRents" ? "grossRents" : "ownerPayout",
+        ownerDetailedAnnualReport: settingsData.settings.ownerDetailedAnnualReport === true,
+        ownerPropertyProgress: settingsData.settings.ownerPropertyProgress === true
       });
       const selectableOwners = (adminAnnual && showArchivedAnnual) || (tab === "owners" && showArchivedSettings) ? ownerData.owners : visibleOwnerData;
       if (isAdmin && tab === "reports" && reportForm.reportKey === "statement" &&
@@ -1481,7 +1485,7 @@ export function DashboardApp({ user }: { user: SessionUser }) {
     }
   }
 
-  async function export1099Review(ownerId: string, print = false, includeTaxId = true, publish = false) {
+  async function export1099Review(ownerId: string, print = false, includeTaxId = true, publish = false, ownerCopy = false) {
     const viewer = print ? window.open("about:blank", "_blank") : null;
     if (print && !viewer) {
       setError("Allow pop-ups to open the annual report for printing.");
@@ -1501,7 +1505,7 @@ export function DashboardApp({ user }: { user: SessionUser }) {
         .map((owner) => [owner._id, annualAchEntries(owner.name, year, entries[owner._id])
           .slice().sort((a, b) => a.timestamp - b.timestamp)
           .map(({ date, kind, amount, pending }) => ({ date, kind, amount, pending }))])) : {};
-      const response = await fetch(publish ? "/api/reports" : `/api/reports?format=pdf${includeTaxId ? "&taxId=full" : ""}`, {
+      const response = await fetch(publish ? "/api/reports" : `/api/reports?format=pdf${includeTaxId ? "&taxId=full" : ""}${ownerCopy ? "&ownerCopy=1" : ""}`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ reportKey: "1099", current1099: true, year: Number(year), ownerId, achEntries, achWaivers, includeArchived: showArchivedAnnual, publishAnnual: publish || undefined })
@@ -1787,7 +1791,9 @@ export function DashboardApp({ user }: { user: SessionUser }) {
         body: JSON.stringify({
           guestyCacheTtlMinutes: Number(settingsForm.guestyCacheTtlMinutes),
           defaultCleaningCaps: parseArray(settingsForm.defaultCleaningCaps, "Default cleaning caps"),
-          tenNinetyNineBasis: settingsForm.tenNinetyNineBasis === "grossRents" ? "grossRents" : "ownerPayout"
+          tenNinetyNineBasis: settingsForm.tenNinetyNineBasis === "grossRents" ? "grossRents" : "ownerPayout",
+          ownerDetailedAnnualReport: settingsForm.ownerDetailedAnnualReport,
+          ownerPropertyProgress: settingsForm.ownerPropertyProgress
         })
       });
       flash("Settings saved.");
@@ -3313,6 +3319,28 @@ export function DashboardApp({ user }: { user: SessionUser }) {
                   <option value="grossRents">Gross rents (net accommodation on the locked statement)</option>
                 </select>
               </label>
+              <fieldset className="owner-visibility-settings">
+                <legend>Owner Portal Settings</legend>
+                <label>ACTIVATE DETAILED ANNUAL REPORT
+                  <select value={settingsForm.ownerDetailedAnnualReport ? "on" : "off"}
+                    onChange={(event) => setSettingsForm({ ...settingsForm, ownerDetailedAnnualReport: event.target.value === "on" })}>
+                    <option value="off">OFF</option><option value="on">ON</option>
+                  </select>
+                </label>
+                <label>ACTIVATE PROPERTY PROGRESS
+                  <select value={settingsForm.ownerPropertyProgress ? "on" : "off"}
+                    onChange={(event) => setSettingsForm({ ...settingsForm, ownerPropertyProgress: event.target.value === "on" })}>
+                    <option value="off">OFF</option><option value="on">ON</option>
+                  </select>
+                </label>
+                <h3>Owner visibility preview</h3>
+                <dl>
+                  <div><dt>Gross booking reconciliation</dt><dd>{settingsForm.ownerDetailedAnnualReport ? "Visible in annual report" : "Hidden"}</dd></div>
+                  <div><dt>Net accommodation, management commissions, expenses, and payment history</dt><dd>Visible</dd></div>
+                  <div><dt>Property progress</dt><dd>{settingsForm.ownerPropertyProgress ? "Visible" : "Hidden"}</dd></div>
+                  <div><dt>Detailed annual PDF</dt><dd>{settingsForm.ownerDetailedAnnualReport ? "Visible" : "Hidden"}</dd></div>
+                </dl>
+              </fieldset>
               <button className="primary-action" disabled={busy === "settings"}>
                 <Save size={18} />
                 Save settings
@@ -3476,7 +3504,7 @@ export function DashboardApp({ user }: { user: SessionUser }) {
               <input value={emailDraft.reportLink} onChange={(event) => setEmailDraft({ ...emailDraft, reportLink: event.target.value })} />
             </label>}
             <div className="button-row">
-              {annualEmailOwner && <button type="button" className="secondary-action" disabled={!!busy} onClick={() => void export1099Review(annualEmailOwner._id, false, false)}>
+              {annualEmailOwner && <button type="button" className="secondary-action" disabled={!!busy} onClick={() => void export1099Review(annualEmailOwner._id, false, false, false, true)}>
                 Download recipient PDF
               </button>}
               <button type="button" className="secondary-action" onClick={() => setEmailDraft(null)}>

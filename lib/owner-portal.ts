@@ -1,3 +1,4 @@
+import { ownerStatementHtml } from "@/lib/reporting/sanitize";
 import { connectDb } from "@/lib/db";
 import { getGuestyReservations } from "@/lib/guesty";
 import { reservationQueryForPeriod } from "@/lib/reporting/reservation-query";
@@ -124,6 +125,7 @@ export type OwnerCalendarRow = {
   isNew: boolean;
 };
 
+
 export async function loadOwnerPortal(ownerId: string, year: number, month?: number | null) {
   await connectDb();
   const owner = asPlain(await Owner.findById(ownerId).lean()) as OwnerLike | null;
@@ -171,6 +173,11 @@ export async function loadOwnerPortal(ownerId: string, year: number, month?: num
       if (finalStatement.periodLabel) report.periodLabel = finalStatement.periodLabel;
     }
   }
+
+  const propertyProgress = settings.ownerPropertyProgress === true;
+  report.html = ownerStatementHtml(report.html, propertyProgress);
+  if (!propertyProgress) report.performanceHtml = undefined;
+  if ("grossPayout" in report.summary) delete report.summary.grossPayout;
 
   const calendarRows = rows
     .map((row) => calculateReservation(row, owner, settings, { calculationSource: "reports" }))

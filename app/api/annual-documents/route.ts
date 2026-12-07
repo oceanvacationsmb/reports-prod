@@ -1,3 +1,6 @@
+import { getSettings } from "@/lib/settings";
+import { ownerAnnualReportHtml } from "@/lib/reporting/sanitize";
+import { renderPdf } from "@/lib/reporting/render-pdf";
 import { NextRequest } from "next/server";
 import { PDFDocument } from "pdf-lib";
 import { assertAdmin, assertUser, isPrimaryAdmin } from "@/lib/auth";
@@ -8,6 +11,7 @@ import { eligibleForAnnual1099 } from "@/lib/reporting/annual-source-import";
 import { annualDocumentLimit, annualDocumentStatus, availableAnnualYear, readAnnualDocument, saveAnnualDocument, setAnnualDocumentActive } from "@/lib/annual-documents";
 
 export const runtime = "nodejs";
+export const maxDuration = 60;
 
 const privateHeaders = { "Cache-Control": "private, no-store" };
 const problem = (message: string, status: number) => Object.assign(new Error(message), { status });
@@ -24,16 +28,31 @@ function selection(req: NextRequest) {
 export async function GET(req: NextRequest) {
   try {
     const { admin, ownerId, year, kind } = selection(req);
-    if (!kind) return ok(await annualDocumentStatus(ownerId, year, admin), { headers: privateHeaders });
+    const settings = admin ? undefined : await getSettings();
+    const detailed = settings?.ownerDetailedAnnualReport === true;
+    const progress = settings?.ownerPropertyProgress === true;
+    const allowLegacySummary = admin || (detailed && progress);
+    if (!kind) return ok(await annualDocumentStatus(ownerId, year, admin, allowLegacySummary), { headers: privateHeaders });
     if (!availableAnnualYear(year) || (kind !== "summary" && kind !== "1099")) throw problem("Document unavailable.", 404);
     const document = await readAnnualDocument(ownerId, year, kind);
     if (!document) throw problem("Document unavailable.", 404);
     const filename = kind === "summary" ? `Annual-Owner-Summary-${year}.pdf` : `1099-${year}.pdf`;
-    return new Response(new Uint8Array(Buffer.from(document.pdf, "base64")), {
+    let pdf = Buffer.from(document.pdf, "base64");
+    if (!admin && kind === "summary") {
+      if (document.summaryHtml) {
+        const html = ownerAnnualReportHtml(document.summaryHtml, detailed, progress);
+        if (!html) throw problem("Document unavailable.", 404);
+        pdf = Buffer.from(await renderPdf(html, `Annual Owner Summary ${year}`));
+      } else if (!allowLegacySummary) {
+        throw problem("Document unavailable under the current visibility settings.", 404);
+      }
+    }
+    const disposition = req.nextUrl.searchParams.get("inline") === "1" ? "inline" : "attachment";
+    return new Response(new Uint8Array(pdf), {
       headers: {
         ...privateHeaders,
         "Content-Type": "application/pdf",
-        "Content-Disposition": `attachment; filename="${filename}"`,
+        "Content-Disposition": `${disposition}; filename="${filename}"`,
         "X-Content-Type-Options": "nosniff"
       }
     });

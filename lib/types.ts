@@ -161,4 +161,6 @@ export type AppSettings = {
   guestyCacheTtlMinutes: number;
   defaultCleaningCaps: CleaningCap[];
   tenNinetyNineBasis?: TenNinetyNineBasis;
+  ownerDetailedAnnualReport?: boolean;
+  ownerPropertyProgress?: boolean;
 };

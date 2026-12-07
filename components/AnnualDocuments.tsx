@@ -4,7 +4,7 @@ import { ChevronDown, ChevronUp, Download, FileText, Upload } from "lucide-react
 import { useEffect, useRef, useState } from "react";
 import { nyCalendarToday } from "@/lib/owner-request-dates";
 
-type Status = { summary: boolean; official1099: boolean; summaryInactive?: boolean; official1099Inactive?: boolean };
+type Status = { summary: boolean; official1099: boolean; summaryInactive?: boolean; summaryNeedsRepublish?: boolean; official1099Inactive?: boolean };
 
 export function AnnualDocuments({ year, ownerId, ownerName, approve, approvalDisabled }: {
   year: number;
@@ -94,6 +94,7 @@ export function AnnualDocuments({ year, ownerId, ownerName, approve, approvalDis
         <div className="annual-admin-document-row">
           <div>
             <strong>Annual summary</strong>
+            {status?.summaryNeedsRepublish && <small>Replace the saved summary to apply the current owner visibility settings.</small>}
             <small>{status?.summaryInactive ? "Inactive" : statusLabel(!!status?.summary, "Approved")}</small>
           </div>
           <div className="annual-admin-document-buttons">
@@ -136,6 +137,8 @@ export function AnnualDocuments({ year, ownerId, ownerName, approve, approvalDis
     <section className="annual-document-actions" aria-label={`Annual documents for ${year}`}>
       <div>
         {download("summary", eligible && !!status?.summary, `Download Annual Summary ${year}`)}
+        {eligible && status?.summary && <a className="secondary-action" href={`${url}&download=summary&inline=1`}
+          target="_blank" rel="noopener">View or print Annual Summary</a>}
         <small>{statusLabel(!!status?.summary, "Approved")}</small>
       </div>
       <div>

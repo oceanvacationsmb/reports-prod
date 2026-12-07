@@ -1,3 +1,5 @@
+import { isPrimaryAdmin, userFromCookies } from "@/lib/auth";
+import { sharedReportHtml } from "@/lib/shared-report-visibility";
 import { notFound } from "next/navigation";
 import { connectDb } from "@/lib/db";
 import { SavedReport } from "@/lib/models";
@@ -9,6 +11,9 @@ export default async function SharedReportPage({ params }: { params: Promise<{ s
   await connectDb();
   const savedReport = asPlain(await SavedReport.findOne({ shareId }).lean());
   if (!savedReport) notFound();
+  const user = await userFromCookies();
+  const html = await sharedReportHtml(savedReport.htmlSnapshot, savedReport.reportKey, Boolean(user && isPrimaryAdmin(user)));
+  if (html === null) notFound();
   const updated = new Date(savedReport.updatedAt || savedReport.createdAt || Date.now());
   const updatedLabel = Number.isNaN(updated.getTime())
     ? ""
@@ -30,7 +35,7 @@ export default async function SharedReportPage({ params }: { params: Promise<{ s
       </div>
       <section
         className="report-preview"
-        dangerouslySetInnerHTML={{ __html: prepareSharedReportHtml(savedReport.htmlSnapshot, shareId) }}
+        dangerouslySetInnerHTML={{ __html: prepareSharedReportHtml(html, shareId) }}
       />
     </main>
   );
