@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useId, useMemo, useState } from "react";
-import { CalendarDays, ChartNoAxesCombined, ChevronDown, ChevronLeft, ChevronRight, Download, FileText, House, LogOut, Mail, Moon, Printer } from "lucide-react";
+import { CalendarDays, ChartNoAxesCombined, ChevronDown, ChevronLeft, ChevronRight, Download, FileText, House, LogOut, Mail, Menu, Moon, Printer, X } from "lucide-react";
 import type { SessionUser } from "@/lib/types";
 import { AnnualDocuments } from "@/components/AnnualDocuments";
 import { OwnerAnnouncements } from "@/components/OwnerMessenger";
@@ -17,14 +17,41 @@ const portalViews = [
 
 type PortalView = typeof portalViews[number][0] | "profile";
 
+function labelOwnerTables(root: ParentNode) {
+  for (const table of root.querySelectorAll("table")) {
+    const headers = Array.from(table.tHead?.rows[0]?.cells ?? [], (cell) => cell.textContent?.trim() || "");
+    if (!headers.length) continue;
+    table.classList.add("owner-mobile-table");
+    const sections = [...table.tBodies, ...(table.tFoot ? [table.tFoot] : [])];
+    for (const section of sections) {
+      for (const row of section.rows) {
+        let column = 0;
+        for (const cell of row.cells) {
+          if (cell.tagName === "TD" && cell.colSpan === 1 && cell.textContent?.trim()) {
+            cell.dataset.mobileLabel = headers[column] || "";
+          }
+          column += cell.colSpan;
+        }
+      }
+    }
+  }
+}
+
+function ownerReportPreview(html: string) {
+  const document = new DOMParser().parseFromString(html, "text/html");
+  labelOwnerTables(document);
+  return document.body.innerHTML;
+}
+
 function statementOverview(report: PortalReport) {
   const document = new DOMParser().parseFromString(report.overviewHtml, "text/html");
+  labelOwnerTables(document);
   const gross = document.querySelector(".owner-statement-gross");
   const annual = document.querySelector(".statement-year-to-date");
   const grossOverview = gross?.outerHTML || "";
   gross?.remove();
   const netOverview = annual?.outerHTML || "";
-  return { grossOverview, netOverview, netReviewHtml: report.netReviewHtml || "" };
+  return { grossOverview, netOverview, netReviewHtml: report.netReviewHtml ? ownerReportPreview(report.netReviewHtml) : "" };
 }
 
 function OverviewCard({ html, kind, year, netReviewHtml }: { html: string; kind: "gross" | "net"; year: number; netReviewHtml?: string }) {
@@ -169,7 +196,8 @@ export function OwnerPortal({ user }: { user: SessionUser }) {
   const [calendarYear, setCalendarYear] = useState(currentYear);
   const [calendarMonth, setCalendarMonth] = useState(currentMonth);
   const [calendarProperty, setCalendarProperty] = useState("");
-  const [view, setView] = useState<PortalView | null>(null);
+  const [view, setView] = useState<PortalView>("annual");
+  const [menuOpen, setMenuOpen] = useState(false);
   const calendarOpen = view === "calendar";
   const [data, setData] = useState<PortalData | null>(null);
   const [calendarPricing, setCalendarPricing] = useState<CalendarPricing | null>(null);
@@ -180,7 +208,8 @@ export function OwnerPortal({ user }: { user: SessionUser }) {
   const [error, setError] = useState("");
   const yearOptions = Array.from({ length: Math.max(2, currentYear - 2026 + 2) }, (_, index) => 2026 + index);
   const selectedMonth = month === "full-year" ? currentMonth : Number(month);
-  function navigate(next: PortalView | null) {
+  function navigate(next: PortalView) {
+    setMenuOpen(false);
     setView(next);
     window.scrollTo({ top: 0 });
   }
@@ -328,6 +357,7 @@ export function OwnerPortal({ user }: { user: SessionUser }) {
   const selectedProperty = data?.calendarProperties.find((property) => property.name === calendarProperty);
 
   const statement = useMemo(() => data ? statementOverview(data.report) : null, [data]);
+  const statementPreview = useMemo(() => data && view === "statements" ? ownerReportPreview(data.report.html) : "", [data, view]);
   const archivedOverview = useMemo(() => annualOverview ? statementOverview(annualOverview.report) : null, [annualOverview]);
   const selectedOverview = year === annualYear ? (busy ? null : statement) : annualOverview?.year === annualYear ? archivedOverview : null;
   const profileName = data?.owner.greetingName || (data?.owner.name || user.displayName || "").trim().split(/\s+/)[0] || "Profile";
@@ -338,7 +368,14 @@ export function OwnerPortal({ user }: { user: SessionUser }) {
   return (
     <main className={`owner-statement-shell owner-portal-workspace${view === "annual" ? " owner-overview-print-page" : ""}`}>
       <div className="owner-portal-layout">
-        <aside className="side-nav admin-side-nav owner-portal-sidebar">
+        <div className="owner-portal-mobile-bar">
+          <button type="button" className="icon-button" aria-expanded={menuOpen} aria-controls="owner-portal-menu"
+            aria-label={menuOpen ? "Close navigation menu" : "Open navigation menu"} onClick={() => setMenuOpen((open) => !open)}>
+            {menuOpen ? <X size={22} aria-hidden="true" /> : <Menu size={22} aria-hidden="true" />}
+          </button>
+          <strong>{view === "profile" ? "Profile" : portalViews.find(([key]) => key === view)?.[1]}</strong>
+        </div>
+        <aside id="owner-portal-menu" className="side-nav admin-side-nav owner-portal-sidebar" data-mobile-open={menuOpen}>
           <p className="owner-portal-sidebar-greeting">{portalGreeting()}</p>
           <button className="nav-brand owner-portal-profile" type="button"
             aria-current={view === "profile" ? "page" : undefined} onClick={() => navigate("profile")}>
@@ -354,10 +391,7 @@ export function OwnerPortal({ user }: { user: SessionUser }) {
           <button className="logout-button" type="button" onClick={logout}><LogOut size={18} /><span>Sign Out</span></button>
         </aside>
         <div className="owner-portal-content">
-          {!view && statement && <div className="owner-statement-header owner-portal-top">
-            <AnnualOverview statement={statement} year={year} />
-          </div>}
-          {!view && user.role === "owner" && <OwnerAnnouncements />}
+          {view === "annual" && user.role === "owner" && <OwnerAnnouncements />}
         <section className="owner-portal-frame" key={view}>
           {error && <div className="message error" role="alert">{error}</div>}
           {(view === "annual" || view === "1099") && <section>
@@ -424,8 +458,8 @@ export function OwnerPortal({ user }: { user: SessionUser }) {
             </section>
             <section className="owner-statement-stage" aria-busy={busy}>
               {busy && <div className="owner-statement-status"><FileText size={20} /> Loading statement…</div>}
-              {!busy && data && <div className="report-preview statement-report-preview"
-                dangerouslySetInnerHTML={{ __html: data.report.html }} />}
+              {!busy && statementPreview && <div className="report-preview statement-report-preview"
+                dangerouslySetInnerHTML={{ __html: statementPreview }} />}
             </section>
           </>}
 

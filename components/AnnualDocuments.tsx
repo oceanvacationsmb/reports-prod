@@ -142,6 +142,7 @@ export function AnnualDocuments({ year, ownerId, ownerName, approve, approvalDis
   const review = eligible && status?.summary ? <section className="owner-annual-pdf">
     <a className="icon-button owner-annual-print" href={summaryUrl} target="_blank" rel="noopener"
       aria-label="Open annual review PDF" title="Open annual review PDF"><Printer size={20} /></a>
+    <a className="secondary-action owner-mobile-full-report" href={summaryUrl} target="_blank" rel="noopener">Open Full Report</a>
     <iframe src={summaryUrl} title={`Annual Owner Summary ${year}`} />
   </section> : null;
 

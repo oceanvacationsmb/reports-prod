@@ -6265,3 +6265,71 @@ a.closeout-document {
   .annual-report-hero[data-monthly-statement] { grid-template-columns: minmax(0, 1fr); }
   .annual-report-hero[data-monthly-statement] > .statement-period { grid-area: 1 / 1; font-size: 0.8rem; max-width: 52%; }
 }
+
+.owner-portal-mobile-bar,
+.owner-mobile-full-report { display: none; }
+
+@media screen and (max-width: 760px) {
+  .owner-portal-mobile-bar {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    min-width: 0;
+    padding: 0.4rem 0.7rem;
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    background: var(--panel);
+  }
+  .owner-portal-mobile-bar .icon-button { flex: 0 0 auto; }
+  .owner-portal-sidebar.side-nav[data-mobile-open="false"] { display: none; }
+  .owner-portal-sidebar.side-nav .dashboard-navigation { grid-template-columns: minmax(0, 1fr); }
+  .owner-portal-sidebar .dashboard-navigation .dashboard-nav-group > button {
+    grid-template-columns: 18px minmax(0, 1fr);
+    justify-items: start;
+  }
+  .owner-portal-workspace :is(.report-preview, .report-document, .table-wrap) {
+    min-width: 0 !important;
+    max-width: 100%;
+  }
+  .owner-portal-workspace .table-wrap:has(> .owner-mobile-table) { overflow: visible; }
+  .owner-portal-workspace .owner-mobile-table,
+  .owner-mobile-table :is(tbody, tfoot, tr) {
+    display: block;
+    width: 100%;
+    min-width: 0 !important;
+  }
+  .owner-mobile-table thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .owner-mobile-table tr { padding: 0.38rem 0.6rem; }
+  .owner-portal-workspace .owner-mobile-table :is(td, th) {
+    display: block;
+    min-width: 0;
+    width: auto;
+    padding: 0.26rem 0;
+    border: 0;
+    text-align: left;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .owner-portal-workspace .owner-mobile-table td[data-mobile-label]:not([data-mobile-label=""]) {
+    display: grid;
+    grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+    gap: 0.6rem;
+  }
+  .owner-mobile-table td[data-mobile-label]:not([data-mobile-label=""])::before {
+    content: attr(data-mobile-label);
+    color: var(--muted);
+    font-size: 0.82em;
+    font-weight: 700;
+  }
+  .owner-portal-workspace .owner-mobile-table td[hidden],
+  .owner-portal-workspace .owner-mobile-table tfoot td:empty { display: none !important; }
+  .owner-portal-workspace .owner-annual-pdf iframe { display: none; }
+  .owner-portal-workspace .owner-mobile-full-report { display: inline-flex; }
+  .owner-portal-workspace .owner-annual-pdf { display: flex; align-items: center; flex-wrap: wrap; }
+}
