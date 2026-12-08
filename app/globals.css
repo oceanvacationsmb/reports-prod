@@ -6070,3 +6070,52 @@ a.closeout-document {
   .annual-report-hero[data-annual-receipt-in-header] > span { grid-area: 5 / 1; text-align: left; }
   .annual-header-breakdown { grid-area: 6 / 1; padding-left: 0; border-left: 0; }
 }
+
+.annual-report-hero[data-monthly-statement] > h1 {
+  text-align: left;
+  border-bottom: 1px solid var(--line-strong);
+  padding-bottom: 0.45rem;
+  margin-bottom: 0.75rem;
+}
+.annual-report-hero[data-annual-summary-in-header] {
+  grid-template-columns: minmax(0, 1.12fr) minmax(0, 1fr);
+  grid-template-rows: auto auto auto auto auto;
+}
+.payout-statement .annual-report-hero[data-annual-summary-in-header] > .statement-year-to-date {
+  grid-area: 2 / 2 / 6 / 3;
+}
+.payout-statement .annual-report-hero[data-annual-summary-in-header] > .statement-year-to-date > h2 {
+  text-align: left;
+}
+.annual-report-hero[data-annual-summary-in-header] > .owner-statement-gross { grid-area: 5 / 1; }
+.statement-year-to-date > .net-accommodation-note {
+  border: 1px solid #a12723;
+  border-radius: 0.25rem;
+  margin: 0.35rem 0 0;
+  padding: 0.35rem 0.5rem;
+  text-align: left;
+}
+@media screen and (max-width: 650px) {
+  .annual-report-hero[data-annual-summary-in-header] { grid-template-columns: minmax(0, 1fr); }
+  .payout-statement .annual-report-hero[data-annual-summary-in-header] > .statement-year-to-date {
+    grid-area: 6 / 1;
+    border-left: 0;
+    padding-left: 0;
+  }
+}
+@media print {
+  .annual-report-hero[data-monthly-statement] {
+    margin-bottom: 0.45rem;
+    padding-bottom: 0.5rem;
+  }
+  .annual-report-hero[data-annual-summary-in-header] > .owner-statement-gross {
+    margin-top: 0.35rem;
+    padding: 0.35rem 0.5rem;
+    font-size: 0.88em;
+  }
+  .payout-statement .statement-month-summary { break-after: avoid-page; margin-top: 0.5rem; }
+  .payout-statement .payout-monthly-lines {
+    break-before: avoid-page;
+    break-inside: avoid-page;
+  }
+}

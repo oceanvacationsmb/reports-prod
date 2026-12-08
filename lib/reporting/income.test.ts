@@ -625,7 +625,7 @@ it("shows future bookings in the full-year overview while keeping the statement 
   assert.match(january.html, /<header[^>]+data-annual-summary-in-header[\s\S]*?Annual Summary[\s\S]*?<\/header>[\s\S]*?January Summary<span class="statement-period">Period: 01\/01\/2027 - 01\/31\/2027<\/span>/);
   const saved = layoutSavedStatement(january.html, 1, "", january.yearToDateHtml, january.html);
   assert.equal(saved.match(/<h2>Annual Summary<\/h2>/g)?.length, 1);
-  assert.match(january.html, /Booked Nights[\s\S]*?<strong>Note:<\/strong> Net Accommodation represents rental revenue after the exclusion of cleaning fees, taxes, channel fees, credit card processing fees, damage insurance, and booking fees\.<\/div>\s*<\/header>/);
+  assert.match(january.html, /Booked Nights[\s\S]*?<strong>Note:<\/strong> Net Accommodation represents rental revenue after the exclusion of cleaning fees, taxes, channel fees, credit card processing fees, damage insurance, and booking fees\.<\/div>[\s\S]*?<\/header>/);
   assert.equal(saved.match(/class="net-accommodation-note"/g)?.length, 1);
   assert.match(january.yearToDateHtml || "", /Annual Summary[\s\S]*?\$7,000\.00/);
   assert.match(january.yearToDateHtml || "", /Cottage A<\/th>[\s\S]*?\$4,000\.00/);
@@ -645,15 +645,15 @@ it("optionally shows a reconciled gross summary without enabling detailed statem
   const optedIn = buildOwnerReport({ ...owner, allowStatementGrossSummary: true }, rows, [], settings, request);
   const ownerCopy = ownerStatementHtml(optedIn.html, false, false, true);
   assert.deepEqual(optedIn.summary, standard.summary);
-  assert.doesNotMatch(standard.html, /Gross Revenue Summary/);
+  assert.doesNotMatch(standard.html, /2026 Property Performance/);
   const admin = buildOwnerReport(owner, rows, [], settings, { ...request, statementYearOverview: "admin" });
   assert.match(admin.html, /data-statement-detail>Accommodation taxes/);
   const limitedCopy = ownerStatementHtml(admin.html, false);
-  assert.doesNotMatch(limitedCopy, /data-statement-detail|Accommodation taxes<\/th>|Gross Revenue Summary/);
-  assert.doesNotMatch(ownerStatementHtml(optedIn.html, false), /Gross Revenue Summary/);
+  assert.doesNotMatch(limitedCopy, /data-statement-detail|Accommodation taxes<\/th>|2026 Property Performance/);
+  assert.doesNotMatch(ownerStatementHtml(optedIn.html, false), /2026 Property Performance/);
   assert.match(ownerCopy, /Projected Gross Revenue<\/dt><dd>\$90,000\.00/);
   assert.match(ownerCopy, /Gross Rentals[^<]*<\/dt><dd>\$1,000\.00[\s\S]*Guest Cleaning Fees<\/dt><dd>-\$100\.00[\s\S]*Other Adjustments<\/dt><dd>-\$200\.00[\s\S]*Net Accommodation<\/dt><dd>\$700\.00/);
-  assert.doesNotMatch(buildOwnerReport({ ...owner, name: "GHO Revocable Trust", allowStatementGrossSummary: true }, rows, [], settings, request).html, /Gross Revenue Summary/);
+  assert.doesNotMatch(buildOwnerReport({ ...owner, name: "GHO Revocable Trust", allowStatementGrossSummary: true }, rows, [], settings, request).html, /2026 Property Performance/);
 });
 
 it("shows draft property figures in Eran's full-year summary", () => {
