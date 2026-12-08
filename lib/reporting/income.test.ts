@@ -7,7 +7,7 @@ function close(actual: unknown, expected: number) {
   assert.equal(typeof actual, "number");
   assert.ok(Math.abs(Number(actual) - expected) < 0.001, `${actual} is not within 0.001 of ${expected}`);
 }
-import { buildAdminIncomeData, buildOwnerReport, buildSummaryReport, layoutSavedStatement, layoutSavedMonthlyReport } from "@/lib/reporting/reports";
+import { buildAdminIncomeData, buildOwnerReport, buildSummaryReport, layoutSavedStatement, layoutSavedMonthlyReport, restoreArchivedStatementInvoices } from "@/lib/reporting/reports";
 import { ownerReportReservationQuery, reservationQueryForPeriod } from "@/lib/reporting/reservation-query";
 import { buildOwnerPaymentCheck, dateValue } from "@/lib/reporting/annual-source-import";
 import { ownerAnnualReportHtml, ownerStatementHtml, stripReportEditControls } from "@/lib/reporting/sanitize";
@@ -741,4 +741,19 @@ it("shows draft property figures in Eran's full-year summary", () => {
     assert.doesNotMatch(overview, /Recurring Charges/);
     assert.doesNotMatch(ownerStatementHtml(overview, false), /\$7,000\.00/);
   }
+});
+
+it("restores invoice links within the original property expense rows", () => {
+  const expenses = ["Cottage A", "Cottage B"].map((property, index) => ({
+    ownerId: "test", year: 2026, month: 11, property, type: "Repair", amount: 50,
+    invoiceUrl: `/api/invoices/${String(index + 1).repeat(24)}`
+  }));
+  const propertyTable = (property: string) => `<section class="property-section"><h2>${property}</h2><table>
+    <thead><tr><th>Type</th><th>Note</th><th>Vendor</th><th>Amount</th></tr></thead>
+    <tbody><tr><td>Repair</td><td></td><td></td><td>$50.00</td></tr>
+    <tr><td>Unattached</td><td></td><td></td><td>$5.00</td></tr></tbody></table></section>`;
+  const restored = restoreArchivedStatementInvoices(propertyTable("Cottage A") + propertyTable("Cottage B"), expenses);
+  assert.match(restored, /Cottage A<\/h2>[^]*?invoices\/111111111111111111111111/);
+  assert.match(restored, /Cottage B<\/h2>[^]*?invoices\/222222222222222222222222/);
+  assert.match(restored, /Unattached<\/td><td><\/td><td><\/td><td>\$5\.00<\/td><td><\/td>/);
 });

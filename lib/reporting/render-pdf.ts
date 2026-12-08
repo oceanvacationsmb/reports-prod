@@ -210,6 +210,17 @@ export async function renderPdf(html: string, title: string, overviewOnly = fals
   try {
     const page = await browser.newPage();
     await page.setContent(htmlDocument, { waitUntil: "load" });
+    await page.$$eval("a[href]", (links) => {
+      for (const link of links) {
+        if (!(link instanceof HTMLAnchorElement)) continue;
+        if (!link.hasAttribute("data-invoice-link") && !/^Invoice$/i.test(link.textContent?.trim() || "") &&
+          !/^\/api\/invoices\/[a-f0-9]{24}$/i.test(link.pathname)) continue;
+        if (!/^https?:$/.test(link.protocol)) continue;
+        link.href = link.href;
+        link.target = "_blank";
+        link.rel = "noopener noreferrer";
+      }
+    });
     if (overviewOnly) {
       await page.evaluate(() => {
         const gross = document.querySelector(".owner-statement-gross");

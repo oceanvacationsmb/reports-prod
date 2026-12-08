@@ -586,39 +586,71 @@ function statementHeaderOverview(header: string, overview: string) {
     .replace("</header>", () => overview + "</header>");
 }
 
-// Older snapshots can have empty invoice cells. Match the visible expense fields
-// and only restore a link when the current statement identifies a single row.
-function restoreStatementInvoiceLinks(saved: string, current: string) {
-  const expenseTable = /<table\b[^>]*>[\s\S]*?<\/table>/gi;
-  const invoiceRow = /<tr>\s*((?:<td>[^<]*<\/td>\s*){4,5})<td>([\s\S]*?)<\/td>(?:\s*<td class="row-actions"[^>]*>[\s\S]*?<\/td>)?\s*<\/tr>/gi;
-  const links = new Map<string, string>();
-  for (const [table] of current.matchAll(expenseTable)) {
-    if (!table.includes("<th>Invoice</th>")) continue;
-    for (const [, cells, link] of table.matchAll(invoiceRow)) {
-      const key = cells.replace(/>\s+</g, "><").trim();
-      links.set(key, links.has(key) ? "" : link);
-    }
+// Restore attachment links without rebuilding the historical expense rows or totals.
+export function restoreStatementInvoiceLinks(saved: string, current: string) {
+  const parts = /<section class="property-section"[^>]*>|<h2[^>]*>[^<]*<\/h2>|<summary[^>]*>[\s\S]*?<\/summary>|<table\b[^>]*>[\s\S]*?<\/table>/gi;
+  const byId = new Map<string, string>();
+  const byRow = new Map<string, Array<{ property: string; link: string }>>();
+
+  function visit(html: string, rowLink: (key: string, property: string, id: string, link: string) => string) {
+    let property = "";
+    let recurring = false;
+    return html.replace(parts, (part) => {
+      if (part.startsWith("<section")) { property = ""; recurring = false; }
+      if (part.startsWith("<h2")) property = part.replace(/<[^>]+>/g, "").trim();
+      if (part.startsWith("<summary")) recurring = />Recurring Charges\s*</i.test(part);
+      if (recurring || !part.startsWith("<table")) return part;
+      const head = part.match(/<thead>[^]*?<\/thead>/)?.[0] || "";
+      if (!["Type", "Note", "Vendor", "Amount"].every((name) => head.includes(`<th>${name}</th>`))) return part;
+
+      const hasProperty = head.includes("<th>Property</th>");
+      const hasInvoice = head.includes("<th>Invoice</th>");
+      const invoiceIndex = hasProperty ? 5 : 4;
+      const hasActions = head.includes("<th>Actions</th>");
+      let restored = false;
+      const updated = part.replace(/<tbody>[^]*?<\/tbody>/g, (body) =>
+        body.replace(/<tr\b[^>]*>([^]*?)<\/tr>/g, (row, content: string) => {
+          const cells = Array.from(content.matchAll(/<td\b[^>]*>([^]*?)<\/td>/g));
+          if (cells.length !== invoiceIndex + Number(hasInvoice) + Number(hasActions)) return row;
+          const fields = cells.slice(0, invoiceIndex).map((cell) => cell[1].trim());
+          const rowProperty = hasProperty ? fields.shift()! : property;
+          const key = JSON.stringify(fields);
+          const id = row.match(/(?:data-expense-id|data-report-id)="([a-f0-9]{24})"/i)?.[1] || "";
+          const existing = hasInvoice ? cells[invoiceIndex][1] : "";
+          const link = rowLink(key, rowProperty, id, existing);
+          if ((!link && hasInvoice) || existing.trim()) return row;
+          restored ||= Boolean(link);
+          if (hasInvoice) {
+            const cell = cells[invoiceIndex];
+            const index = cell.index!;
+            return row.replace(content, () => content.slice(0, index) + `<td>${link}</td>` + content.slice(index + cell[0].length));
+          }
+          return hasActions ? row.replace(cells.at(-1)![0], (actions) => `<td>${link}</td>${actions}`) :
+            row.replace("</tr>", `<td>${link}</td></tr>`);
+        }));
+      if (!restored) return part;
+      if (hasInvoice) return updated;
+      return updated.replace("<th>Amount</th>", "<th>Amount</th><th>Invoice</th>")
+        .replace(/(<tfoot>[^]*?)(<td><\/td>)?(<\/tr><\/tfoot>)/, (_footer, start, actions, end) =>
+          `${start}<td></td>${actions || ""}${end}`);
+    });
   }
-  return saved.replace(expenseTable, (table) => {
-    if (!["Type", "Note", "Vendor", "Amount"].every((header) => table.includes(`<th>${header}</th>`))) return table;
-    if (table.includes("<th>Invoice</th>")) {
-      return table.replace(invoiceRow, (row, cells: string, link: string) => {
-        const replacement = links.get(cells.replace(/>\s+</g, "><").trim());
-        return !link.trim() && replacement ? row.replace(/<td>\s*<\/td>(?=\s*(?:<td class="row-actions"|<\/tr>))/, () => `<td>${replacement}</td>`) : row;
-      });
-    }
-    const body = table.match(/<tbody>[\s\S]*?<\/tbody>/)?.[0];
-    if (!body) return table;
-    let restored = false;
-    const rows = body.replace(/<tr>\s*((?:<td>[^<]*<\/td>\s*){4,5})((?:<td class="row-actions"[^>]*>[\s\S]*?<\/td>)?)\s*<\/tr>/g,
-      (_row, cells: string, actions: string) => {
-        const link = links.get(cells.replace(/>\s+</g, "><").trim());
-        restored ||= Boolean(link);
-        return `<tr>${cells}<td>${link || ""}</td>${actions}</tr>`;
-      });
-    if (!restored) return table;
-    return table.replace(body, () => rows).replace("<th>Amount</th>", "<th>Amount</th><th>Invoice</th>")
-      .replace("</tr></tfoot>", "<td></td></tr></tfoot>");
+
+  visit(current, (key, property, id, link) => {
+    if (!link.trim()) return "";
+    if (id) byId.set(id, link);
+    const matching = byRow.get(key) ?? [];
+    matching.push({ property, link });
+    byRow.set(key, matching);
+    return "";
+  });
+  return visit(saved, (key, property, id) => {
+    const exact = byId.get(id);
+    if (exact) return exact;
+    const candidates = (byRow.get(key) || []).filter((entry) =>
+      entry.property === property || Boolean(entry.property && property && samePerformanceProperty(entry.property, property)));
+    const matching = [...new Set(candidates.map((entry) => entry.link))];
+    return matching.length === 1 ? matching[0] : "";
   });
 }
 
@@ -1628,7 +1660,7 @@ function expensesTable(
     .map((expense) => {
       const kind = String(expense._id || "").includes(":") ? "recurring" : "expense";
       return `
-      <tr>
+      <tr${kind === "expense" && expense._id ? ` data-expense-id="${escapeHtml(expense._id)}"` : ""}>
         ${includeProperty ? `<td>${escapeHtml(expense.property)}</td>` : ""}
         <td>${escapeHtml(expense.type)}</td>
         <td>${escapeHtml(expense.notes || "")}</td>
@@ -1652,6 +1684,15 @@ function expensesTable(
       </table>
     </div>
   `;
+}
+
+export function restoreArchivedStatementInvoices(html: string, expenses: ExpenseLike[]) {
+  const properties = [...new Set(expenses.map((expense) => expense.property))];
+  const source = expensesTable(expenses, "Owner Expenses", { readOnly: true }) + properties.map((property) =>
+    `<section class="property-section"><h2>${escapeHtml(property)}</h2>${expensesTable(
+      expenses.filter((expense) => expense.property === property), "Property Expenses", { includeProperty: false, readOnly: true }
+    )}</section>`).join("");
+  return restoreStatementInvoiceLinks(html, source);
 }
 
 function propertyStatementSummary(owner: OwnerLike, rows: CalculatedReservation[], expenses: ExpenseLike[]) {

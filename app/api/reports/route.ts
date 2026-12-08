@@ -47,7 +47,7 @@ async function historicalLandscaping(owner: OwnerLike, ownerId: string, year: nu
 
 async function annualReviewResponse(req: NextRequest, report: ReturnType<typeof buildOwnerReport>) {
   if (req.nextUrl.searchParams.get("format") !== "pdf") return ok({ report });
-  return new Response(new Uint8Array(await renderPdf(report.html, report.title)), {
+  return new Response(new Uint8Array(await renderPdf(report.html, report.title, false, req.nextUrl.origin)), {
     headers: { "Content-Type": "application/pdf", "Cache-Control": "no-store" }
   });
 }
@@ -277,7 +277,7 @@ export async function POST(req: NextRequest) {
       }) : null,
       tenNinetyNineBasis: normalizeBasis(settings.tenNinetyNineBasis) }, properties);
     if (body.publishAnnual) {
-      await saveAnnualDocument(ownerId, body.year!, "summary", await renderPdf(report.html, report.title), report.html);
+      await saveAnnualDocument(ownerId, body.year!, "summary", await renderPdf(report.html, report.title, false, req.nextUrl.origin), report.html);
       return ok({ saved: true }, { headers: { "Cache-Control": "no-store" } });
     }
     if (body.reportKey === "1099" && current1099) {
@@ -290,7 +290,7 @@ export async function POST(req: NextRequest) {
           const to = owner.email?.trim() ?? "";
           if (!validStatementEmail(to)) throw Object.assign(new Error("Save a valid email address in Owner Settings first."), { status: 400 });
           const token = await gmailAccessToken();
-          const pdf = await renderPdf(html, report.title);
+          const pdf = await renderPdf(html, report.title, false, req.nextUrl.origin);
           const mime = statementMime({ ...body.annualEmailDraft, to, pdf, filename: `Annual-Owner-Summary-${body.year}.pdf` });
           const response = await fetch(`https://gmail.googleapis.com/gmail/v1/users/${encodeURIComponent(statementSender)}/drafts`, {
             method: "POST",

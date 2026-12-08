@@ -9,7 +9,7 @@ import { LockedStatement, SavedReport } from "@/lib/models";
 import { statementForDelivery } from "@/lib/locked-statement-store";
 import { nextTransferDate } from "@/lib/owner-batch";
 import { renderPdf } from "@/lib/reporting/render-pdf";
-import { stripReportEditControls } from "@/lib/reporting/sanitize";
+import { prepareSharedReportHtml, stripReportEditControls } from "@/lib/reporting/sanitize";
 import { makeShareId } from "@/lib/reporting/reports";
 import { gmailAccessToken, gmailConfigured, sendStatementMime, statementMime, statementSender, validStatementEmail } from "@/lib/gmail-statement-delivery";
 
@@ -151,8 +151,9 @@ export async function POST(req: NextRequest) {
       const html = stripReportEditControls(report.html);
       const ownerHtml = await sharedReportHtml(html, "statement", false, ownerId);
       if (ownerHtml === null) throw new Error("Could not prepare the owner statement.");
-      const pdf = await renderPdf(ownerHtml, report.title);
       const shareUrl = await saveDeliveryLink(ownerId, report, html, origin);
+      const shareId = shareUrl.slice(shareUrl.lastIndexOf("/") + 1);
+      const pdf = await renderPdf(prepareSharedReportHtml(ownerHtml, shareId), report.title, false, origin);
       const draft = fill(body.template, recipient.name, year, month);
       const mime = statementMime({ ...draft, message: `${draft.message}\n\nView statement online: ${shareUrl}`,
         to: recipient.email, pdf, filename: `statement-${year}-${month}.pdf` });
