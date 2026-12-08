@@ -21,6 +21,7 @@ const patchSchema = z.object({
   portalGreetingName: z.string().trim().max(80).optional(),
   allowDetailedStatement: z.boolean().optional(),
   allowDetailedAnnualStatement: z.boolean().optional(),
+  allowStatementGrossSummary: z.boolean().optional(),
   mailingAddress: z.string().trim().max(500).optional(),
   archived: z.boolean().optional(),
   name: z.string().min(1).optional(),

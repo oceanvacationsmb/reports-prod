@@ -92,6 +92,7 @@ const ownerSchema = new Schema(
     portalGreetingName: portalGreetingNameField,
     allowDetailedStatement: Boolean,
     allowDetailedAnnualStatement: Boolean,
+    allowStatementGrossSummary: Boolean,
     mailingAddress: ownerMailingAddressField,
     cleaningPaymentConfirmations: { type: Schema.Types.Mixed, default: () => ({}) },
     email: { type: String, default: "", trim: true },

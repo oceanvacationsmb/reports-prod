@@ -636,6 +636,22 @@ it("shows future bookings in the full-year overview while keeping the statement 
   assert.equal(july.summary.netAccommodation, 4000);
 });
 
+it("optionally shows a reconciled gross summary without enabling detailed statements", () => {
+  const owner: OwnerLike = { name: "Example Owner", type: "payout", percent: 0.12, properties: ["Cottage"], projectedRevenue: 90000 };
+  const rows = [{ ...reservation("Cottage", 700, "2026-07-01", 0), totalPayout: 1000, cleaningFare: 100 }];
+  const request = { reportKey: "statement" as const, year: 2026, month: 12, lockedMonths: [], showAccommodationProgress: true,
+    statementYearOverview: "owner" as const };
+  const standard = buildOwnerReport(owner, rows, [], settings, request);
+  const optedIn = buildOwnerReport({ ...owner, allowStatementGrossSummary: true }, rows, [], settings, request);
+  const ownerCopy = ownerStatementHtml(optedIn.html, false, false, true);
+  assert.deepEqual(optedIn.summary, standard.summary);
+  assert.doesNotMatch(standard.html, /Gross Revenue Summary/);
+  assert.doesNotMatch(ownerStatementHtml(optedIn.html, false), /Gross Revenue Summary/);
+  assert.match(ownerCopy, /Projected Gross Revenue<\/dt><dd>\$90,000\.00/);
+  assert.match(ownerCopy, /Gross Rentals[^<]*<\/dt><dd>\$1,000\.00[\s\S]*Guest Cleaning Fees<\/dt><dd>-\$100\.00[\s\S]*Other Adjustments<\/dt><dd>-\$200\.00[\s\S]*Net Accommodation<\/dt><dd>\$700\.00/);
+  assert.doesNotMatch(buildOwnerReport({ ...owner, name: "GHO Revocable Trust", allowStatementGrossSummary: true }, rows, [], settings, request).html, /Gross Revenue Summary/);
+});
+
 it("shows draft property figures in Eran's full-year summary", () => {
   const owner: OwnerLike = { name: "Eran Maron", type: "draft", percent: 0.1, properties: ["Cottage A", "Cottage B"] };
   const rows = [reservation("Cottage A", 4000, "2027-07-10", 1), reservation("Cottage B", 3000, "2027-08-10", 2)];

@@ -6002,3 +6002,22 @@ a.closeout-document {
 .payout-statement .statement-year-to-date > .table-wrap th {
   overflow-wrap: anywhere;
 }
+
+.owner-statement-gross {
+  border: 2px solid #a12723;
+  border-radius: 0.35rem;
+  margin-top: 0.75rem;
+  padding: 0.65rem 0.8rem;
+  break-inside: avoid;
+}
+.owner-statement-gross h3 { color: #a12723; margin: 0 0 0.35rem; }
+.owner-statement-gross dl { margin: 0; }
+.owner-statement-gross dl > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.2rem 0;
+  text-align: left;
+}
+.owner-statement-gross dl > div:last-child { border-top: 1px solid var(--line-strong); }
+.owner-statement-gross dd { margin: 0; white-space: nowrap; font-weight: 700; }

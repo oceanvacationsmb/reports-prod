@@ -1,6 +1,6 @@
 "use client";
 
-import { ownerReportVisibility } from "@/lib/owner-report-visibility";
+import { hasFullYearPropertyProgress, ownerReportVisibility } from "@/lib/owner-report-visibility";
 
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
@@ -59,6 +59,7 @@ type Owner = {
   portalGreetingName?: string;
   allowDetailedStatement?: boolean;
   allowDetailedAnnualStatement?: boolean;
+  allowStatementGrossSummary?: boolean;
   mailingAddress?: string;
   w9LegalName?: string;
   projectedRevenue?: number;
@@ -263,6 +264,7 @@ const emptyOwnerForm = {
   portalGreetingName: "",
   allowDetailedStatement: false,
   allowDetailedAnnualStatement: false,
+  allowStatementGrossSummary: false,
   mailingAddress: "",
   w9LegalName: "",
   w9BusinessName: "",
@@ -797,6 +799,7 @@ export function DashboardApp({ user }: { user: SessionUser }) {
       portalGreetingName: owner.portalGreetingName || "",
       allowDetailedStatement: ownerReportVisibility(owner).detailedStatement,
       allowDetailedAnnualStatement: ownerReportVisibility(owner).detailedAnnual,
+      allowStatementGrossSummary: owner.allowStatementGrossSummary === true,
       mailingAddress: owner.mailingAddress || "",
       w9LegalName: owner.w9LegalName || "",
       w9BusinessName: owner.w9BusinessName || "",
@@ -878,6 +881,7 @@ export function DashboardApp({ user }: { user: SessionUser }) {
         portalGreetingName: ownerForm.portalGreetingName,
         allowDetailedStatement: ownerForm.allowDetailedStatement,
         allowDetailedAnnualStatement: ownerForm.allowDetailedAnnualStatement,
+        allowStatementGrossSummary: ownerForm.allowStatementGrossSummary,
         mailingAddress: ownerForm.mailingAddress,
         w9LegalName: ownerForm.w9LegalName,
         w9BusinessName: ownerForm.w9BusinessName,
@@ -2848,6 +2852,13 @@ export function DashboardApp({ user }: { user: SessionUser }) {
                   <label>Allow Detailed Annual Statement
                     <select value={ownerForm.allowDetailedAnnualStatement ? "on" : "off"}
                       onChange={(event) => setOwnerForm({ ...ownerForm, allowDetailedAnnualStatement: event.target.value === "on" })}>
+                      <option value="off">OFF</option><option value="on">ON</option>
+                    </select>
+                  </label>
+                  <label>Allow Gross Revenue Summary
+                    <select value={ownerForm.allowStatementGrossSummary ? "on" : "off"}
+                      disabled={hasFullYearPropertyProgress(owners.find((owner) => owner._id === ownerEditingId) || { name: ownerForm.name })}
+                      onChange={(event) => setOwnerForm({ ...ownerForm, allowStatementGrossSummary: event.target.value === "on" })}>
                       <option value="off">OFF</option><option value="on">ON</option>
                     </select>
                   </label>

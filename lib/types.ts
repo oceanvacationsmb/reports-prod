@@ -45,6 +45,7 @@ export type OwnerLike = {
   portalGreetingName?: string;
   allowDetailedStatement?: boolean;
   allowDetailedAnnualStatement?: boolean;
+  allowStatementGrossSummary?: boolean;
   mailingAddress?: string;
   cleaningPaymentConfirmations?: Record<string, { amountCents: number; confirmedAt: string }>;
   w9LegalName?: string;

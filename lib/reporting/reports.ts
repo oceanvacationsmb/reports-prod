@@ -912,6 +912,23 @@ function totalWithDirectVrbo(ownerPayout: number, deposit: number) {
 
 const vrboCleaningPaymentNote = '<div class="vrbo-cleaning-payment-note">Vrbo Cleaning was already deducted from the Ocean Vacations payout.</div>';
 
+function statementGrossSummaryHtml(year: number, figures: PropertyPerformance[], guests: CalculatedReservation[], netAccommodation: number) {
+  const { projected, gross } = propertyPerformanceTotals(figures);
+  const directCleaning = figures.reduce((sum, figure) => sum +
+    (figure.directVrboNetAfterCleaning === undefined ? 0 : Math.round((figure.directVrboDeposit! - figure.directVrboNetAfterCleaning) * 100)), 0);
+  const cleaning = Math.round(guests.reduce((sum, row) => sum + row.cleaning, 0) * 100) + directCleaning;
+  const net = Math.round(netAccommodation * 100) + figures.reduce((sum, figure) =>
+    sum + Math.round((figure.directVrboNetAfterCleaning ?? figure.directVrboDeposit ?? 0) * 100), 0);
+  const feesAndAdjustments = Math.round(gross * 100) - cleaning - net;
+  return `<!-- owner-statement-gross-start --><section class="owner-statement-gross"><h3>${year} Gross Revenue Summary</h3><dl>
+    <div><dt>Projected Gross Revenue</dt><dd>${projected > 0 ? formatMoney(projected) : "—"}</dd></div>
+    <div><dt>Gross Rentals (including taxes, fees, and channel commissions)</dt><dd>${formatMoney(gross)}</dd></div>
+    <div><dt>Guest Cleaning Fees</dt><dd>${formatMoney(-cleaning / 100)}</dd></div>
+    <div><dt>Taxes, Channel Fees, Processing Fees, and Other Adjustments</dt><dd>${formatMoney(-feesAndAdjustments / 100)}</dd></div>
+    <div><dt>Net Accommodation${figures.some((figure) => figure.directVrboDeposit) ? " (Incl. Vrbo)" : ""}</dt><dd>${formatMoney(net / 100)}</dd></div>
+    </dl></section><!-- owner-statement-gross-end -->`;
+}
+
 function payoutStatementLines(summary: Record<string, number | string>, percent: number) {
   const rate = new Intl.NumberFormat("en-US", { style: "percent", maximumFractionDigits: 4 }).format(percent);
   const labels = {
@@ -2095,7 +2112,9 @@ export function buildOwnerReport(
               } : {})
             }, pmcPercent(owner))
             : `<section class="metric-grid">${reportSummaryMetrics(displaySummary(yearToDate))}</section>`}
-          ${typeof directVrboOwnerNet === "number" ? vrboCleaningPaymentNote : ""}${grossOverview}</div>`;
+          ${typeof directVrboOwnerNet === "number" ? vrboCleaningPaymentNote : ""}${grossOverview}
+          ${request.statementYearOverview && owner.allowStatementGrossSummary === true && !fullYearProgress
+            ? statementGrossSummaryHtml(year, figures, guests, yearToDate.netAccommodation) : ""}</div>`;
       }
       const splits = new Map([...locks].map(([month, lock]) => [month, propertySplitsFromSnapshot(lock.htmlSnapshot || "")]));
       const forMonth = (month: number, property?: string) => {
