@@ -18,7 +18,7 @@ describe("stored property address", () => {
     const report = buildOwnerReport(owner, [], [], settings, request, properties);
     const header = report.html.split("</header>")[0];
     assert.match(header, /Sample Owner[\s\S]*DBA Sample LLC[\s\S]*PO Box 321<br>Owner City, SC 29501/);
-    assert.match(header, /Property ID:<\/strong> Cottage[\s\S]*Property Address:<\/strong> 10 Sample Street/);
+    assert.match(header, /Property ID:<\/strong> Cottage[\s\S]*Property Address:<\/strong><br>10 Sample Street/);
     assert.match(report.html, /<h2>Cottage<\/h2>[\s\S]*?<p class="property-address">10 Sample Street/);
     const snapshot = '<article class="report-document"><header class="report-hero"><h1>Statement</h1><div>Old property address</div></header><p>Saved payout $99.00</p></article>';
     const portal = layoutSavedStatement(snapshot, 6, undefined, "", report.html);
@@ -26,7 +26,7 @@ describe("stored property address", () => {
     assert.doesNotMatch(portal, /Old property address/);
     const annual = buildOwnerReport(owner, [], [], settings, { reportKey: "1099", year: 2026, current1099: true }, properties);
     assert.match(annual.html.split("</header>")[0], /PO Box 321/);
-    assert.match(annual.html.split("</header>")[0], /Property Address:<\/strong> 10 Sample Street/);
+    assert.match(annual.html.split("</header>")[0], /Property Address:<\/strong><br>10 Sample Street/);
     assert.match(annual.html, /annual-property-address">10 Sample Street/);
     assert.doesNotMatch(header, /\b(?:EIN|SSN)\b|00-0000000/);
     const withoutDba = buildOwnerReport({ ...owner, w9BusinessName: "" }, [], [], settings, request, properties);

@@ -914,16 +914,21 @@ function totalWithDirectVrbo(ownerPayout: number, deposit: number) {
 const vrboCleaningPaymentNote = '<div class="vrbo-cleaning-payment-note">Vrbo Cleaning was already deducted from the Ocean Vacations payout.</div>';
 
 function statementGrossSummaryHtml(year: number, figures: PropertyPerformance[], guests: CalculatedReservation[], netAccommodation: number) {
-  const { projected, gross } = propertyPerformanceTotals(figures);
+  const { projected, gross, comparable } = propertyPerformanceTotals(figures);
   const directCleaning = figures.reduce((sum, figure) => sum +
     (figure.directVrboNetAfterCleaning === undefined ? 0 : Math.round((figure.directVrboDeposit! - figure.directVrboNetAfterCleaning) * 100)), 0);
   const cleaning = Math.round(guests.reduce((sum, row) => sum + row.cleaning, 0) * 100) + directCleaning;
   const net = Math.round(netAccommodation * 100) + figures.reduce((sum, figure) =>
     sum + Math.round((figure.directVrboNetAfterCleaning ?? figure.directVrboDeposit ?? 0) * 100), 0);
   const feesAndAdjustments = Math.round(gross * 100) - cleaning - net;
-  return `<!-- owner-statement-gross-start --><section class="owner-statement-gross"><h3>${year} Property Performance</h3><dl>
-    <div><dt>Projected Gross Revenue</dt><dd>${projected > 0 ? formatMoney(projected) : "—"}</dd></div>
-    <div><dt>Gross Rentals (including taxes, fees, and channel commissions)</dt><dd>${formatMoney(gross)}</dd></div>
+  const variance = Math.round(gross * 100) - Math.round(projected * 100);
+  const comparison = variance > 0 ? "Above Projection" : variance < 0 ? "Below Projection" : "At Projection";
+  const direction = variance > 0 ? "up" : variance < 0 ? "down" : "even";
+  const arrow = variance > 0 ? "▲" : variance < 0 ? "▼" : "";
+  return `<!-- owner-statement-gross-start --><section class="owner-statement-gross"><h3>${year} Gross Revenue Summary</h3><dl>
+    <div><dt>Projected Gross Revenue</dt><dd>${comparable ? formatMoney(projected) : "—"}</dd></div>
+    <div><dt>Actual Gross Rentals (including taxes, fees, and channel commissions)</dt><dd>${formatMoney(gross)}</dd></div>
+    ${comparable ? `<div class="gross-projection-comparison ${direction}"><dt>${comparison}</dt><dd>${arrow ? `<span aria-hidden="true">${arrow}</span> ` : ""}${formatMoney(Math.abs(variance) / 100)}</dd></div>` : ""}
     <div><dt>Guest Cleaning Fees</dt><dd>${formatMoney(-cleaning / 100)}</dd></div>
     <div><dt>Taxes, Channel Fees, Processing Fees, and Other Adjustments</dt><dd>${formatMoney(-feesAndAdjustments / 100)}</dd></div>
     <div><dt>Net Accommodation${figures.some((figure) => figure.directVrboDeposit) ? " (Incl. Vrbo)" : ""}</dt><dd>${formatMoney(net / 100)}</dd></div>
@@ -962,7 +967,7 @@ function payoutPropertyDetails(listings: string[], properties: PropertyLike[], r
   return listings.length ? `<div class="payout-property-details">${[...new Set(listings)].map((property) => {
     const address = statementPropertyAddress(property, properties, rows);
     return `<div><div><strong>Property ID:</strong> ${escapeHtml(property)}</div>
-      ${address && address !== property ? `<div><strong>Property Address:</strong> ${escapeHtml(address)}</div>` : ""}</div>`;
+      ${address && address !== property ? `<div><strong>Property Address:</strong><br>${escapeHtml(address)}</div>` : ""}</div>`;
   }).join("")}</div>` : "";
 }
 
@@ -1932,7 +1937,7 @@ export function buildOwnerReport(
           <dl class="annual-booking-activity"><div><dt>Booked nights</dt><dd>${reportRows.reduce((sum, row) => sum + (row.isOwnerStay ? 0 : row.nights), 0)}</dd></div>
           <div><dt>Owner stays</dt><dd>${reportRows.filter((row) => row.isOwnerStay).length}</dd></div></dl>
           ${/^eran maron$/i.test(owner.name.trim()) ? "" : netAccommodationNote}`, {}, headerDetails, "Annual Owner Summary", "", "",
-        `<div class="annual-header-breakdown"><h2>Annual Summary</h2>
+        `<div class="annual-header-breakdown"><h2>${year} Annual Summary</h2>
           <!-- annual-progress-start -->${projectedCards ? `<section class="property-performance annual-performance-summary"><h3>Property Performance</h3>${projectedCards}</section>` : ""}<!-- annual-progress-end -->
           ${body.replace("<!-- annual-ach-summary -->", paymentReceipt)}</div>`)
         + (entries ? annualAchHistoryHtml(entries, year, annualSummary, recipient) : "")
@@ -2093,7 +2098,7 @@ export function buildOwnerReport(
           : yearToDate.expenses;
         const removeGhoReimbursements = isGho && year === 2026 &&
           Math.round(ledgerReimbursements * 100) === 517822 && Math.round(yearToDate.ownerPayout * 100) === 5385407;
-        yearToDateHtml = `<div class="statement-year-to-date"><h2>${request.statementYearOverview && owner.type === "payout" ? "Annual Summary" : request.statementYearOverview ? `${year} Full-Year Summary` : "Year-to-Date Summary"}</h2>
+        yearToDateHtml = `<div class="statement-year-to-date"><h2>${request.statementYearOverview && owner.type === "payout" ? `${year} Annual Summary` : request.statementYearOverview ? `${year} Full-Year Summary` : "Year-to-Date Summary"}</h2>
           ${request.statementYearOverview && owner.type === "payout"
             ? payoutStatementLines({
               ...yearToDate,
@@ -2162,7 +2167,7 @@ export function buildOwnerReport(
               .map((amount) => `<td>${formatMoney(amount)}</td>`).join("")}</tr>`;
         }).join("")}</tbody>
         </table></div>` : "";
-      yearToDateHtml = `<div class="statement-year-to-date"><!-- eran-year-gross-start --><h2>Annual Summary</h2>
+      yearToDateHtml = `<div class="statement-year-to-date"><!-- eran-year-gross-start --><h2>${year} Annual Summary</h2>
         ${payoutStatementLines({ grossPayout: propertyPerformanceTotals(figures).gross }, pmcPercent(owner))}
         ${grossTable}<!-- eran-year-gross-end --></div><!-- statement-year-overview-end -->`;
     } else if (request.statementYearOverview) {

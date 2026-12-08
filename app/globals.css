@@ -6010,7 +6010,7 @@ a.closeout-document {
   padding: 0.65rem 0.8rem;
   break-inside: avoid;
 }
-.owner-statement-gross h3 { color: #a12723; margin: 0 0 0.35rem; }
+.owner-statement-gross h3 { color: #a12723; margin: 0 0 0.35rem; text-align: center; }
 .owner-statement-gross dl { margin: 0; }
 .owner-statement-gross dl > div {
   display: flex;
@@ -6085,7 +6085,7 @@ a.closeout-document {
   grid-area: 2 / 2 / 6 / 3;
 }
 .payout-statement .annual-report-hero[data-annual-summary-in-header] > .statement-year-to-date > h2 {
-  text-align: left;
+  text-align: center;
 }
 .annual-report-hero[data-annual-summary-in-header] > .owner-statement-gross { grid-area: 5 / 1; }
 .statement-year-to-date > .net-accommodation-note {
@@ -6119,3 +6119,7 @@ a.closeout-document {
     break-inside: avoid-page;
   }
 }
+
+.report-hero .gross-projection-comparison span { margin: 0; color: inherit; }
+.gross-projection-comparison.up { color: #14613f; }
+.gross-projection-comparison.down { color: #a12723; }
