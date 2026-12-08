@@ -5,6 +5,7 @@ import { fail, ok } from "@/lib/http";
 import { getSettings, saveSettings } from "@/lib/settings";
 
 const schema = z.object({
+  allowGrossView: z.boolean().optional(),
   guestyCacheTtlMinutes: z.coerce.number().min(1).max(1440).optional(),
   defaultCleaningCaps: z.array(z.object({ property: z.string().optional(), maxAmount: z.coerce.number() })).optional(),
   tenNinetyNineBasis: z.enum(["grossRents", "ownerPayout"]).optional()

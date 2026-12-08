@@ -1,4 +1,4 @@
-import { ownerReportVisibility } from "@/lib/owner-report-visibility";
+import { ownerGrossSummaryVisible, ownerReportVisibility } from "@/lib/owner-report-visibility";
 import { annualPaymentReceiptHtml } from "./annual-payment-receipt";
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
@@ -570,6 +570,24 @@ it("keeps gross figures out of owner statements except in the enabled progress s
     assert.equal(visible.includes("Property Performance"), progress);
     assert.doesNotMatch(visible, /Gross Payout|\$300|\$200/);
     assert.match(visible, /Net Acc\.[\s\S]*\$100/);
+  }
+});
+
+it("applies one global gross setting while keeping Eran and GHO enabled", () => {
+  const standard = { name: "Sample Owner", allowDetailedStatement: true, allowDetailedAnnualStatement: false };
+  assert.deepEqual(ownerReportVisibility(standard, false), {
+    detailedStatement: false, detailedAnnual: false, propertyProgress: false
+  });
+  assert.deepEqual(ownerReportVisibility(standard, true), {
+    detailedStatement: true, detailedAnnual: true, propertyProgress: false
+  });
+  assert.equal(ownerGrossSummaryVisible(standard, true), true);
+  assert.equal(ownerGrossSummaryVisible(standard, false), false);
+  for (const name of ["Eran Maron", "GHO Revocable Trust"]) {
+    assert.deepEqual(ownerReportVisibility({ name, allowDetailedStatement: false }, false), {
+      detailedStatement: true, detailedAnnual: true, propertyProgress: true
+    });
+    assert.equal(ownerGrossSummaryVisible({ name }, true), false);
   }
 });
 

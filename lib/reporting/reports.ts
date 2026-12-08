@@ -2153,7 +2153,7 @@ export function buildOwnerReport(
             : `<section class="metric-grid">${reportSummaryMetrics(displaySummary(yearToDate))}</section>`}
           ${request.statementYearOverview && owner.type === "payout" && !/^eran maron$/i.test(owner.name.trim()) ? netAccommodationNote : ""}
           ${typeof directVrboOwnerNet === "number" ? vrboCleaningPaymentNote : ""}
-          ${request.statementYearOverview && !fullYearProgress && (request.statementYearOverview === "admin" || ownerGrossSummaryVisible(owner))
+          ${request.statementYearOverview && !fullYearProgress && (request.statementYearOverview === "admin" || ownerGrossSummaryVisible(owner, settings.allowGrossView))
             ? statementGrossSummaryHtml(year, figures, guests, yearToDate.netAccommodation) : ""}</div>`;
       }
       const splits = new Map([...locks].map(([month, lock]) => [month, propertySplitsFromSnapshot(lock.htmlSnapshot || "")]));

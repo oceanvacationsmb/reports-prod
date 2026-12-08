@@ -1,3 +1,4 @@
+import { getSettings } from "@/lib/settings";
 import { Owner } from "@/lib/models";
 import { ownerGrossSummaryVisible, ownerReportVisibility } from "@/lib/owner-report-visibility";
 import { ownerAnnualReportHtml, ownerStatementHtml } from "@/lib/reporting/sanitize";
@@ -7,10 +8,10 @@ export async function sharedReportHtml(html: string, reportKey: string, admin: b
   if (admin) return html;
   const owner = ownerId ? await Owner.findById(ownerId)
     .select("name w9LegalName w9BusinessName allowDetailedStatement allowDetailedAnnualStatement allowStatementGrossSummary reportVisibilityConfigured").lean() as OwnerLike | null : null;
-  const visibility = ownerReportVisibility(owner ?? {});
-  if (reportKey === "statement") return ownerStatementHtml(html, visibility.propertyProgress, visibility.detailedStatement,
-    Boolean(owner && ownerGrossSummaryVisible(owner)));
+  const { allowGrossView } = await getSettings();
+  const visibility = ownerReportVisibility(owner ?? {}, owner ? allowGrossView : false);
+  if (reportKey === "statement") return ownerStatementHtml(html, visibility.propertyProgress, visibility.detailedStatement);
   if (reportKey !== "1099") return null;
-  return ownerAnnualReportHtml(html, visibility.detailedAnnual, visibility.propertyProgress)
+  return ownerAnnualReportHtml(html, visibility.detailedAnnual, visibility.propertyProgress || Boolean(owner && ownerGrossSummaryVisible(owner, allowGrossView)))
     ?? (visibility.detailedAnnual && visibility.propertyProgress ? html : null);
 }

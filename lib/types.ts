@@ -163,6 +163,7 @@ export type CalculatedReservation = NormalizedReservation & {
 export type TenNinetyNineBasis = "grossRents" | "ownerPayout";
 
 export type AppSettings = {
+  allowGrossView?: boolean;
   guestyCacheTtlMinutes: number;
   defaultCleaningCaps: CleaningCap[];
   tenNinetyNineBasis?: TenNinetyNineBasis;

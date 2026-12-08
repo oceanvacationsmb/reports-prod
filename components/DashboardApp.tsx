@@ -1,7 +1,6 @@
 "use client";
 
 import { AdminReminders } from "@/components/AdminReminders";
-import { ownerReportVisibility } from "@/lib/owner-report-visibility";
 
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
@@ -58,9 +57,6 @@ type Owner = {
   _id: string;
   name: string;
   portalGreetingName?: string;
-  allowDetailedStatement?: boolean;
-  allowDetailedAnnualStatement?: boolean;
-  allowStatementGrossSummary?: boolean;
   mailingAddress?: string;
   phone?: string;
   w9LegalName?: string;
@@ -264,9 +260,6 @@ function parseFormArray<T>(value: string): T[] {
 const emptyOwnerForm = {
   name: "",
   portalGreetingName: "",
-  allowDetailedStatement: false,
-  allowDetailedAnnualStatement: false,
-  allowStatementGrossSummary: false,
   mailingAddress: "",
   w9LegalName: "",
   w9BusinessName: "",
@@ -445,6 +438,26 @@ export function DashboardApp({ user }: { user: SessionUser }) {
     property: "",
     calculationSource: "reports" as "reports" | "portal"
   });
+  const [allowGrossView, setAllowGrossView] = useState<boolean | null>(null);
+  const [grossViewSaving, setGrossViewSaving] = useState(false);
+  const [grossViewMessage, setGrossViewMessage] = useState("");
+  async function saveGrossView(enabled: boolean) {
+    setGrossViewSaving(true);
+    setGrossViewMessage("");
+    try {
+      const { settings } = await api<{ settings: { allowGrossView: boolean } }>("/api/settings", {
+        method: "PATCH",
+        body: JSON.stringify({ allowGrossView: enabled })
+      });
+      setAllowGrossView(settings.allowGrossView);
+      setGrossViewMessage("Saved for all standard owners.");
+    } catch (error) {
+      setGrossViewMessage(error instanceof Error ? error.message : "Could not save this setting.");
+    } finally {
+      setGrossViewSaving(false);
+    }
+  }
+
   const [settingsForm, setSettingsForm] = useState({
     guestyCacheTtlMinutes: "30",
     defaultCleaningCaps: "[]",
@@ -669,7 +682,7 @@ export function DashboardApp({ user }: { user: SessionUser }) {
         api<{ properties: Property[] }>("/api/properties"),
         api<{ vendors: Vendor[] }>("/api/vendors"),
         api<{ expenseTypes: ExpenseTypeOption[] }>("/api/expense-types"),
-        api<{ settings: { guestyCacheTtlMinutes: number; defaultCleaningCaps: unknown[]; tenNinetyNineBasis?: string } }>("/api/settings")
+        api<{ settings: { guestyCacheTtlMinutes: number; defaultCleaningCaps: unknown[]; tenNinetyNineBasis?: string; allowGrossView: boolean } }>("/api/settings")
       ]);
       const visibleOwnerData = ownerData.owners.filter((owner) => !owner.archived && !isAggregateOwner(owner));
       setOwners(ownerData.owners);
@@ -678,6 +691,7 @@ export function DashboardApp({ user }: { user: SessionUser }) {
       setProperties(propertyData.properties);
       setVendors(vendorData.vendors);
       setExpenseTypes(expenseTypeData.expenseTypes);
+      setAllowGrossView(settingsData.settings.allowGrossView);
       setSettingsForm({
         guestyCacheTtlMinutes: String(settingsData.settings.guestyCacheTtlMinutes || 30),
         defaultCleaningCaps: stringify(settingsData.settings.defaultCleaningCaps),
@@ -799,9 +813,6 @@ export function DashboardApp({ user }: { user: SessionUser }) {
     return {
       name: owner.name || "",
       portalGreetingName: owner.portalGreetingName || "",
-      allowDetailedStatement: ownerReportVisibility(owner).detailedStatement,
-      allowDetailedAnnualStatement: ownerReportVisibility(owner).detailedAnnual,
-      allowStatementGrossSummary: owner.allowStatementGrossSummary === true,
       mailingAddress: owner.mailingAddress || "",
       w9LegalName: owner.w9LegalName || "",
       w9BusinessName: owner.w9BusinessName || "",
@@ -881,10 +892,6 @@ export function DashboardApp({ user }: { user: SessionUser }) {
           .map(([property, amount]) => ({ property, amount: Number(amount) })),
         guestyReportUrl: ownerForm.guestyReportUrl,
         portalGreetingName: ownerForm.portalGreetingName,
-        allowDetailedStatement: ownerForm.allowDetailedStatement,
-        allowDetailedAnnualStatement: ownerForm.allowDetailedAnnualStatement,
-        allowStatementGrossSummary: ownerForm.allowStatementGrossSummary,
-        reportVisibilityConfigured: true,
         mailingAddress: ownerForm.mailingAddress,
         w9LegalName: ownerForm.w9LegalName,
         w9BusinessName: ownerForm.w9BusinessName,
@@ -2850,20 +2857,17 @@ export function DashboardApp({ user }: { user: SessionUser }) {
                   Email
                   <input value={ownerForm.email} onChange={(event) => setOwnerForm({ ...ownerForm, email: event.target.value })} type="email" />
                 </label>
-                <details className="owner-visibility-dropdown">
-                  <summary>Owner Report Visibility</summary>
-                  <fieldset className="owner-visibility-settings" aria-label="Owner report visibility">
-                    {([
-                      ["allowDetailedStatement", "Allow Detailed Statement"],
-                      ["allowDetailedAnnualStatement", "Allow Detailed Annual Statement"],
-                      ["allowStatementGrossSummary", "Allow Gross Revenue Summary"]
-                    ] as const).map(([key, label]) => <label key={key}>
-                      <input type="checkbox" checked={ownerForm[key]}
-                        onChange={(event) => setOwnerForm({ ...ownerForm, [key]: event.target.checked })} />
-                      {label}
-                    </label>)}
-                  </fieldset>
-                </details>
+                <fieldset className="owner-visibility-settings">
+                  <legend>Owner Report Visibility</legend>
+                  <label>
+                    <input type="checkbox" checked={allowGrossView ?? false}
+                      disabled={allowGrossView === null || grossViewSaving}
+                      onChange={(event) => void saveGrossView(event.target.checked)} />
+                    Allow Gross View
+                  </label>
+                  <small>Applies to all owners. Eran and GHO keep their existing locked access.</small>
+                  {grossViewMessage && <small role="status">{grossViewMessage}</small>}
+                </fieldset>
                 <label>
                   Type
                   <select value={ownerForm.type} onChange={(event) => setOwnerForm({ ...ownerForm, type: event.target.value })}>

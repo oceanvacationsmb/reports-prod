@@ -1,3 +1,4 @@
+import { getSettings } from "@/lib/settings";
 import { readOwnerTin } from "@/lib/owner-w9";
 import { ownerGrossSummaryVisible, ownerReportVisibility } from "@/lib/owner-report-visibility";
 import type { OwnerLike } from "@/lib/types";
@@ -33,10 +34,13 @@ export async function GET(req: NextRequest) {
     await connectDb();
     const owner = admin ? null : await Owner.findById(ownerId)
       .select("name w9LegalName w9BusinessName allowDetailedStatement allowDetailedAnnualStatement allowStatementGrossSummary reportVisibilityConfigured").lean() as OwnerLike | null;
-    const { detailedAnnual: detailed, propertyProgress: progress } = ownerReportVisibility(owner ?? {});
+    if (!admin && !owner) throw problem("Owner not found.", 404);
+    const { allowGrossView } = await getSettings();
+    const { detailedAnnual: detailed, propertyProgress: progress } = ownerReportVisibility(owner ?? {}, allowGrossView);
+    const grossOverview = Boolean(owner && ownerGrossSummaryVisible(owner, allowGrossView));
     const requestedReview = req.nextUrl.searchParams.get("review");
     const reviewRestricted = !admin && requestedReview === "gross" &&
-      !(detailed && (progress || ownerGrossSummaryVisible(owner ?? {})));
+      !(detailed && (progress || grossOverview));
     if (!kind) {
       const status = await annualDocumentStatus(ownerId, year, admin, admin);
       return ok(reviewRestricted ? { ...status, summary: false, reviewRestricted } : status, { headers: privateHeaders });
@@ -49,7 +53,7 @@ export async function GET(req: NextRequest) {
     let pdf = Buffer.from(document.pdf, "base64");
     if (!admin && kind === "summary") {
       if (document.summaryHtml) {
-        let html = ownerAnnualReportHtml(document.summaryHtml, detailed && requestedReview !== "net", progress);
+        let html = ownerAnnualReportHtml(document.summaryHtml, detailed && requestedReview !== "net", progress || grossOverview);
         if (!html) throw problem("Document unavailable.", 404);
         if (owner && !/^eran maron$/i.test(owner.name.trim()) && !html.includes('class="annual-owner-tax-id"')) {
           const taxRecord = await Owner.findOne({ _id: ownerId, w9TinType: "EIN" }).select("+w9TinType +w9TinEncrypted").lean();

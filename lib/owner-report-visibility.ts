@@ -17,12 +17,16 @@ export function previewReportVisibility(owner: VisibilityOwner) {
   return process.env.VERCEL_ENV === "preview" && Boolean(owner.name) && owner.reportVisibilityConfigured !== true;
 }
 
-export function ownerGrossSummaryVisible(owner: VisibilityOwner) {
-  return !hasFullYearPropertyProgress(owner) && (previewReportVisibility(owner) || owner.allowStatementGrossSummary === true);
+export function ownerGrossSummaryVisible(owner: VisibilityOwner, allowGrossView?: boolean) {
+  return !hasFullYearPropertyProgress(owner) && (allowGrossView ?? (previewReportVisibility(owner) || owner.allowStatementGrossSummary === true));
 }
 
-export function ownerReportVisibility(owner: VisibilityOwner) {
+export function ownerReportVisibility(owner: VisibilityOwner, allowGrossView?: boolean) {
   const fullYearProgress = hasFullYearPropertyProgress(owner);
+  if (allowGrossView !== undefined) {
+    const detailed = fullYearProgress || allowGrossView;
+    return { detailedStatement: detailed, detailedAnnual: detailed, propertyProgress: fullYearProgress };
+  }
   const preview = previewReportVisibility(owner);
   const detailedStatement = preview || (owner.allowDetailedStatement ?? fullYearProgress);
   return {
