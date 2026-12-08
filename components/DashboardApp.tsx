@@ -1,5 +1,6 @@
 "use client";
 
+import { hasFullYearPropertyProgress, ownerReportVisibility } from "@/lib/owner-report-visibility";
 import { AdminReminders } from "@/components/AdminReminders";
 
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -55,6 +56,7 @@ import { pmcFractionFromInput, percentPointsFromInput, storedPmcFraction } from 
 import type { ReportKey, SessionUser } from "@/lib/types";
 
 type Owner = {
+  allowGrossView?: boolean;
   _id: string;
   name: string;
   portalGreetingName?: string;
@@ -454,21 +456,32 @@ export function DashboardApp({ user }: { user: SessionUser }) {
   const [allowGrossView, setAllowGrossView] = useState<boolean | null>(null);
   const [grossViewSaving, setGrossViewSaving] = useState(false);
   const [grossViewMessage, setGrossViewMessage] = useState("");
-  async function saveGrossView(enabled: boolean) {
+  async function saveGrossView(ownerId: string, enabled: boolean) {
     setGrossViewSaving(true);
     setGrossViewMessage("");
     try {
-      const { settings } = await api<{ settings: { allowGrossView: boolean } }>("/api/settings", {
+      const { owner } = await api<{ owner: Owner }>(`/api/owners/${ownerId}`, {
         method: "PATCH",
         body: JSON.stringify({ allowGrossView: enabled })
       });
-      setAllowGrossView(settings.allowGrossView);
-      setGrossViewMessage("Saved for all standard owners.");
+      setOwners((current) => current.map((item) => item._id === owner._id ? owner : item));
+      setGrossViewMessage("Owner report visibility saved.");
     } catch (error) {
       setGrossViewMessage(error instanceof Error ? error.message : "Could not save this setting.");
     } finally {
       setGrossViewSaving(false);
     }
+  }
+
+  function ownerGrossControl(owner?: Owner) {
+    if (!owner) return null;
+    const locked = hasFullYearPropertyProgress(owner);
+    return <label>
+      <input type="checkbox" checked={ownerReportVisibility(owner, allowGrossView ?? undefined).detailedAnnual}
+        disabled={locked || grossViewSaving}
+        onChange={(event) => void saveGrossView(owner._id, event.target.checked)} />
+      Allow Gross View
+    </label>;
   }
 
   const [settingsForm, setSettingsForm] = useState({
@@ -2647,6 +2660,8 @@ export function DashboardApp({ user }: { user: SessionUser }) {
                   <button type="button" className="secondary-action" disabled={!currentReport || selectionChanged || !!busy} onClick={() => void export1099Review(selectedOwnerId)}><Download size={16} /> {selectedOwnerId ? "Download" : "Download All"}</button>
                   <button type="button" className="secondary-action" disabled={!currentReport || selectionChanged || !!busy} onClick={() => void export1099Review(selectedOwnerId, true)}><Printer size={16} /> {selectedOwnerId ? "Print" : "Print All"}</button>
                   <button type="button" className="secondary-action" disabled={!currentReport || selectionChanged || !!busy} onClick={open1099Email}><Mail size={16} /> {selectedOwnerId ? "Email" : "Email All"}</button>
+                  {ownerGrossControl(selectedOwner)}
+                  {grossViewMessage && <small role="status">{grossViewMessage}</small>}
                   <div ref={setAnnualUploadTarget} />
                   {selectedOwnerId && <AnnualDocuments key={`${selectedOwnerId}:${reportForm.year}`}
                     ownerId={selectedOwnerId} ownerName={selectedOwner?.name} year={Number(reportForm.year)}
@@ -2887,13 +2902,7 @@ export function DashboardApp({ user }: { user: SessionUser }) {
                 </label>
                 <fieldset className="owner-visibility-settings">
                   <legend>Owner Report Visibility</legend>
-                  <label>
-                    <input type="checkbox" checked={allowGrossView ?? false}
-                      disabled={allowGrossView === null || grossViewSaving}
-                      onChange={(event) => void saveGrossView(event.target.checked)} />
-                    Allow Gross View
-                  </label>
-                  <small>Applies to all owners. Eran and GHO keep their existing locked access.</small>
+                  {ownerGrossControl(owners.find((owner) => owner._id === ownerEditingId))}
                   {grossViewMessage && <small role="status">{grossViewMessage}</small>}
                 </fieldset>
                 <label>

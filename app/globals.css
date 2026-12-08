@@ -6399,3 +6399,11 @@ a.closeout-document {
 .owner-invoice-body { display: flex; flex-direction: column; min-height: 0; }
 .owner-invoice-body .owner-invoice-preview { flex: 1; }
 .owner-invoice-error { margin: 0; padding: 0.5rem 0.65rem; }
+
+.owner-annual-report-toolbar { display: flex; justify-content: flex-end; align-items: center; flex-wrap: wrap; gap: 0.45rem; margin-bottom: 0.75rem; }
+.owner-annual-form-download { margin-inline-start: 0.35rem; position: relative; }
+.owner-annual-form-download::before { content: ""; position: absolute; inset-block: 0.3rem; inset-inline-start: -0.45rem; border-inline-start: 1px solid var(--line); }
+.owner-annual-form-download[aria-disabled="true"] { opacity: 0.55; }
+.owner-email-attachment { position: relative; }
+.owner-email-notice { position: absolute; inset-block-start: calc(100% + 0.35rem); inset-inline-end: 0; z-index: 2; width: min(15rem, 65vw); padding: 0.55rem; border: 1px solid var(--line); border-radius: 0.4rem; background: var(--panel, #fff); font-size: 0.85rem; }
+.owner-invoice-dialog .owner-email-notice { inset-inline-end: auto; inset-inline-start: 50%; transform: translateX(-60%); }

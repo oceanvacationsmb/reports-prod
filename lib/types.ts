@@ -47,6 +47,7 @@ export type OwnerLike = {
   allowDetailedAnnualStatement?: boolean;
   allowStatementGrossSummary?: boolean;
   reportVisibilityConfigured?: boolean;
+  allowGrossView?: boolean;
   mailingAddress?: string;
   cleaningPaymentConfirmations?: Record<string, { amountCents: number; confirmedAt: string }>;
   w9LegalName?: string;

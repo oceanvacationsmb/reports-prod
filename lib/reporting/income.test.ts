@@ -757,3 +757,13 @@ it("restores invoice links within the original property expense rows", () => {
   assert.match(restored, /Cottage B<\/h2>[^]*?invoices\/222222222222222222222222/);
   assert.match(restored, /Unattached<\/td><td><\/td><td><\/td><td>\$5\.00<\/td><td><\/td>/);
 });
+
+it("applies owner-specific gross access ahead of the shared default", () => {
+  const carl = { name: "Carl H. Richards" };
+  assert.equal(ownerReportVisibility(carl, true).detailedAnnual, false);
+  assert.equal(ownerGrossSummaryVisible(carl, true), false);
+  assert.equal(ownerReportVisibility({ ...carl, allowGrossView: true }, false).detailedAnnual, true);
+  assert.equal(ownerGrossSummaryVisible({ ...carl, allowGrossView: true }, false), true);
+  assert.equal(ownerReportVisibility({ name: "Sample Owner", allowGrossView: false }, true).detailedStatement, false);
+  assert.equal(ownerReportVisibility({ name: "Eran Maron", allowGrossView: false }, false).detailedAnnual, true);
+});

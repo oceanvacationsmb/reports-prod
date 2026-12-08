@@ -6,6 +6,7 @@ import { CalendarDays, ChartNoAxesCombined, ChevronDown, ChevronLeft, ChevronRig
 import type { SessionUser } from "@/lib/types";
 import { AnnualDocuments } from "@/components/AnnualDocuments";
 import { OwnerAnnouncements } from "@/components/OwnerMessenger";
+import { EmailAttachment } from "@/components/EmailAttachment";
 import { OwnerInvoicePreview } from "@/components/OwnerInvoicePreview";
 import { OwnerProfile } from "@/components/OwnerProfile";
 import { OwnerRequestDialog } from "@/components/OwnerRequestDialog";
@@ -13,7 +14,7 @@ import { calendarCells, nyCalendarToday } from "@/lib/owner-request-dates";
 
 const portalViews = [
   ["statements", "Statement", FileText], ["annual", "Overview", ChartNoAxesCombined],
-  ["calendar", "Calendar", CalendarDays], ["1099", "1099-MISC", FileText],
+  ["calendar", "Calendar", CalendarDays], ["1099", "Annual Report", FileText],
   ["stay", "Request A Stay", House], ["message", "Contact Us", Mail]
 ] as const;
 
@@ -468,6 +469,8 @@ export function OwnerPortal({ user }: { user: SessionUser }) {
                 {yearOptions.map((option) => <option key={option}>{option}</option>)}
               </select></label>
               {view === "annual" && <div className="owner-statement-export">
+                {selectedOverview && (selectedOverview.grossOverview || selectedOverview.netOverview) &&
+                  <EmailAttachment key={overviewPdfUrl} url={overviewPdfUrl} filename={`Financial-Overview-${annualYear}.pdf`} subject={`Financial Overview ${annualYear}`} />}
                 <button className="icon-button" type="button" aria-label="Download Financial Overview" title="Download Financial Overview"
                   disabled={pdfBusy || !selectedOverview || !(selectedOverview.grossOverview || selectedOverview.netOverview)}
                   onClick={() => void downloadPdf(true)}><Download size={20} /></button>
@@ -483,7 +486,7 @@ export function OwnerPortal({ user }: { user: SessionUser }) {
                     annualError ? <p role="alert">{annualError}</p> : <p role="status">Loading annual overview…</p>}
                 </div>
               </>
-            ) : <AnnualDocuments key={annualYear} year={annualYear} preview />}
+            ) : <AnnualDocuments key={annualYear} year={annualYear} inlineReport={ownerReportPreview} />}
           </section>}
           {view === "profile" && <OwnerProfile />}
           {!data && busy && (view === "calendar" || view === "stay" || view === "message") && <p role="status">Loading property details…</p>}
@@ -517,6 +520,9 @@ export function OwnerPortal({ user }: { user: SessionUser }) {
                   </select>
                 </label>
                 <div className="owner-statement-export">
+                  {!busy && data && <EmailAttachment key={`${year}-${month}`}
+                    url={`/api/owner-portal/pdf?year=${year}&month=${month}`}
+                    filename={`Statement-${year}-${month}.pdf`} subject={`Owner statement ${year}`} />}
                   <button className="icon-button" aria-label="Download statement PDF" title="Download statement PDF"
                     type="button" onClick={() => void downloadPdf()} disabled={busy || pdfBusy || !data}><Download size={20} /></button>
                   <a className="icon-button" aria-label="Print statement" title="Print statement" target="_blank" rel="noopener"
@@ -614,6 +620,7 @@ export function OwnerPortal({ user }: { user: SessionUser }) {
           <header>
             <h2 id="owner-invoice-title">Invoice {invoiceIndex + 1} of {invoices.length}</h2>
             <a href={currentInvoice} target="_blank" rel="noopener noreferrer">Open in new tab</a>
+            <EmailAttachment key={currentInvoice} url={currentInvoice} filename="Invoice" subject="Property invoice" />
             <button type="button" className="icon-button" disabled={invoiceDownloadBusy}
               onClick={() => void downloadInvoice(currentInvoice)} aria-label="Download invoice" title="Download invoice">
               <Download size={20} />

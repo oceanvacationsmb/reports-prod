@@ -7,6 +7,7 @@ type VisibilityOwner = {
   allowDetailedAnnualStatement?: boolean;
   allowStatementGrossSummary?: boolean;
   reportVisibilityConfigured?: boolean;
+  allowGrossView?: boolean;
 };
 
 export function ownerReservationGrossVisible(owner: VisibilityOwner) {
@@ -22,14 +23,21 @@ export function previewReportVisibility(owner: VisibilityOwner) {
   return process.env.VERCEL_ENV === "preview" && Boolean(owner.name) && owner.reportVisibilityConfigured !== true;
 }
 
+function grossViewOverride(owner: VisibilityOwner) {
+  return owner.allowGrossView ?? ([owner.name, owner.w9LegalName].some((name) =>
+    /^(11313carl|carlhrichards|carlrichards)$/.test((name || "").toLowerCase().replace(/[^a-z0-9]/g, ""))
+  ) ? false : undefined);
+}
+
 export function ownerGrossSummaryVisible(owner: VisibilityOwner, allowGrossView?: boolean) {
-  return !hasFullYearPropertyProgress(owner) && (allowGrossView ?? (previewReportVisibility(owner) || owner.allowStatementGrossSummary === true));
+  return !hasFullYearPropertyProgress(owner) && (grossViewOverride(owner) ?? allowGrossView ?? (previewReportVisibility(owner) || owner.allowStatementGrossSummary === true));
 }
 
 export function ownerReportVisibility(owner: VisibilityOwner, allowGrossView?: boolean) {
   const fullYearProgress = hasFullYearPropertyProgress(owner);
-  if (allowGrossView !== undefined) {
-    const detailed = fullYearProgress || allowGrossView;
+  const configured = grossViewOverride(owner) ?? allowGrossView;
+  if (configured !== undefined) {
+    const detailed = fullYearProgress || configured;
     return { detailedStatement: detailed, detailedAnnual: detailed, propertyProgress: fullYearProgress };
   }
   const preview = previewReportVisibility(owner);

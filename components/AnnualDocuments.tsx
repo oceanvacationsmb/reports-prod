@@ -2,21 +2,25 @@
 
 import { ChevronDown, ChevronUp, Download, FileText, Printer, Upload } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import { EmailAttachment } from "@/components/EmailAttachment";
 import { nyCalendarToday } from "@/lib/owner-request-dates";
 
 type Status = { summary: boolean; official1099: boolean; summaryInactive?: boolean; summaryNeedsRepublish?: boolean; official1099Inactive?: boolean; reviewRestricted?: boolean };
 
-export function AnnualDocuments({ year, ownerId, ownerName, approve, approvalDisabled, preview, reviewKind }: {
+export function AnnualDocuments({ year, ownerId, ownerName, approve, approvalDisabled, preview, reviewKind, inlineReport }: {
   year: number;
   ownerId?: string;
   ownerName?: string;
   approve?: () => Promise<boolean>;
   approvalDisabled?: boolean;
   preview?: boolean;
+  inlineReport?: (html: string) => string;
   reviewKind?: "gross" | "net";
 }) {
   const [adminOpen, setAdminOpen] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
+  const [reportHtml, setReportHtml] = useState("");
+  const [reportError, setReportError] = useState("");
   const [status, setStatus] = useState<Status>();
   const [revision, setRevision] = useState(0);
   const [busy, setBusy] = useState(false);
@@ -38,6 +42,19 @@ export function AnnualDocuments({ year, ownerId, ownerName, approve, approvalDis
       });
     return () => controller.abort();
   }, [eligible, url, revision]);
+
+  useEffect(() => {
+    if (!inlineReport || !eligible || !status?.summary) return;
+    const controller = new AbortController();
+    fetch(`${url}&download=summary&format=html`, { signal: controller.signal, cache: "no-store" })
+      .then(async (response) => {
+        if (!response.ok) throw new Error();
+        const { html } = await response.json();
+        if (!controller.signal.aborted) setReportHtml(inlineReport(html));
+      })
+      .catch(() => { if (!controller.signal.aborted) setReportError("Could not load the annual report."); });
+    return () => controller.abort();
+  }, [eligible, inlineReport, status?.summary, url]);
 
   async function upload(file: File) {
     if (!window.confirm(`Publish this official ${year} 1099 to ${ownerName || "the selected owner"} in the owner portal?`)) return;
@@ -138,6 +155,23 @@ export function AnnualDocuments({ year, ownerId, ownerName, approve, approvalDis
       </section>}
     </>
   );
+
+  if (inlineReport) return <>
+    <div className="owner-annual-report-toolbar" role="group" aria-label="Annual report actions">
+      {eligible && status?.summary && <>
+        <EmailAttachment key={url} url={`${url}&download=summary`} filename={`Annual-Owner-Summary-${year}.pdf`} subject={`Annual Report ${year}`} />
+        <a className="icon-button" href={`${url}&download=summary`} aria-label="Download annual report" title="Download annual report"><Download size={20} /></a>
+        <a className="icon-button" href={summaryUrl} target="_blank" rel="noopener" aria-label="Print annual report" title="Print annual report"><Printer size={20} /></a>
+      </>}
+      <a className="secondary-action owner-annual-form-download" aria-disabled={!eligible || !status?.official1099}
+        href={eligible && status?.official1099 ? `${url}&download=1099` : undefined}>
+        <Download size={16} /> Get 1099-MISC
+      </a>
+    </div>
+    {reportHtml ? <div className="report-preview" dangerouslySetInnerHTML={{ __html: reportHtml }} /> :
+      <p role={error || reportError ? "alert" : "status"}>{error || reportError ||
+        (status?.summary ? "Loading annual report…" : statusLabel(false, "", "The annual report is awaiting publication."))}</p>}
+  </>;
 
   const review = eligible && status?.summary ? <section className="owner-annual-pdf">
     <a className="icon-button owner-annual-print" href={summaryUrl} target="_blank" rel="noopener"
