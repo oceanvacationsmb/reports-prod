@@ -72,6 +72,8 @@ export type FinalMonthInput = {
   depositRecorded: boolean;
   totals: StatementTotals;
   htmlSnapshot?: string;
+  recurring?: StatementLine[];
+  expenses?: StatementExpenseLine[];
 };
 
 export type Final1099Row = {

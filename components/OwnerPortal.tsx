@@ -24,10 +24,10 @@ function statementOverview(report: PortalReport) {
   const grossOverview = gross?.outerHTML || "";
   gross?.remove();
   const netOverview = annual?.outerHTML || "";
-  return { grossOverview, netOverview };
+  return { grossOverview, netOverview, netReviewHtml: report.netReviewHtml || "" };
 }
 
-function OverviewCard({ html, kind, year }: { html: string; kind: "gross" | "net"; year: number }) {
+function OverviewCard({ html, kind, year, netReviewHtml }: { html: string; kind: "gross" | "net"; year: number; netReviewHtml?: string }) {
   const [expanded, setExpanded] = useState(false);
   const reviewId = useId();
   const label = kind === "gross" ? "gross annual report" : "net annual report";
@@ -42,7 +42,9 @@ function OverviewCard({ html, kind, year }: { html: string; kind: "gross" | "net
       </button>
     </div>
     <section className="owner-expanded-annual-review" id={reviewId} aria-label={label} hidden={!expanded}>
-      {expanded && <AnnualDocuments year={year} reviewKind={kind} />}
+      {expanded && (kind === "gross" ? <AnnualDocuments year={year} reviewKind="gross" /> :
+        netReviewHtml ? <div dangerouslySetInnerHTML={{ __html: netReviewHtml }} /> :
+          <p>No itemized expenses or recurring charges are available for this period.</p>)}
     </section>
   </div>;
 }
@@ -51,7 +53,7 @@ function AnnualOverview({ statement, year }: { statement: ReturnType<typeof stat
   if (!statement.grossOverview && !statement.netOverview) return <p>No annual overview is available for this year.</p>;
   return <section className="owner-portal-home-overviews" aria-label="Annual overview">
     {statement.grossOverview && <OverviewCard key={`gross-${year}`} html={statement.grossOverview} kind="gross" year={year} />}
-    {statement.netOverview && <OverviewCard key={`net-${year}`} html={statement.netOverview} kind="net" year={year} />}
+    {statement.netOverview && <OverviewCard key={`net-${year}`} html={statement.netOverview} kind="net" year={year} netReviewHtml={statement.netReviewHtml} />}
   </section>;
 }
 
@@ -60,6 +62,7 @@ type PortalReport = {
   periodLabel: string;
   html: string;
   overviewHtml: string;
+  netReviewHtml?: string;
   summary: Record<string, number | string>;
 };
 

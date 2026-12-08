@@ -406,7 +406,9 @@ export async function listFinalMonths(ownerId: string, year: number): Promise<Fi
       shareId: statement.shareId,
       depositRecorded: statement.depositRecorded,
       totals: statement.totals,
-      htmlSnapshot: statement.htmlSnapshot
+      htmlSnapshot: statement.htmlSnapshot,
+      recurring: statement.recurring,
+      expenses: statement.expenses
     };
   });
 }

@@ -659,6 +659,28 @@ it("limits the owner overview to recurring charges and income through the select
   assert.match(february.yearToDateHtml || "", /Net Accommodation<\/dt><dd>\$1,900\.00/);
 });
 
+it("builds live net review charges from locked months and current drafts", () => {
+  const owner: OwnerLike = { name: "Sample Owner", type: "payout", percent: 0.12, properties: ["Cottage"],
+    recurringCharges: [{ label: "Pest Control", amount: 385 }] };
+  const expenses = [
+    { ownerId: "test", property: "Cottage", type: "Edited January Repair", amount: 999, year: 2027, month: 1 },
+    { ownerId: "test", property: "Cottage", type: "February Repair", amount: 80, year: 2027, month: 2 },
+    { ownerId: "test", property: "Cottage", type: "March Repair", amount: 141, year: 2027, month: 3 }
+  ];
+  const report = buildOwnerReport(owner, [], expenses, settings, {
+    reportKey: "statement", year: 2027, month: 2, showAccommodationProgress: true, statementYearOverview: "owner",
+    lockedMonths: [{
+      year: 2027, month: 1, shareId: "january", depositRecorded: true,
+      totals: { netAccommodation: 0, pmc: 0, expenses: 40, recurringCharges: 300, ownerPayout: -340 },
+      expenses: [{ property: "Cottage", type: "Locked January Repair", amount: 40 }],
+      recurring: [{ label: "Locked Pest Control", amount: 300 }]
+    }]
+  });
+  assert.match(report.netReviewHtml || "", /Property Expenses - \$120\.00[\s\S]*Locked January Repair[\s\S]*February Repair/);
+  assert.match(report.netReviewHtml || "", /Recurring Charges - \$685\.00[\s\S]*Locked Pest Control/);
+  assert.doesNotMatch(report.netReviewHtml || "", /Edited January Repair|March Repair/);
+});
+
 it("optionally shows a reconciled gross summary without enabling detailed statements", () => {
   const owner: OwnerLike = { name: "Example Owner", type: "payout", percent: 0.12, properties: ["Cottage"], projectedRevenue: 90000 };
   const rows = [{ ...reservation("Cottage", 700, "2026-07-01", 0), totalPayout: 1000, cleaningFare: 100 }];

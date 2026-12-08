@@ -75,6 +75,7 @@ type ReportResult = {
   internalPaf?: number;
   performanceHtml?: string;
   yearToDateHtml?: string;
+  netReviewHtml?: string;
   cleaningSplit?: CleaningPaymentSplit;
   title: string;
   periodLabel: string;
@@ -1377,6 +1378,20 @@ function sumStatementMonths(months: Record<string, number | string>[], keys: str
     sum + Math.round(Number(monthly[key] || 0) * 100), 0) / 100]));
 }
 
+function annualExpenseLedger(label: string, items: ExpenseLike[], recipientCopy: boolean) {
+    if (!items.length) return "";
+    const sorted = [...items].sort((a, b) => a.year - b.year || a.month - b.month);
+    const total = items.reduce((sum, item) => sum + Math.round(item.amount * 100), 0) / 100;
+    const heading = `${label} - ${formatMoney(total)}`;
+    return `${recipientCopy
+      ? `<section class="property-section annual-expense-list"><h3>${heading}</h3>`
+      : `<details class="property-section" open><summary><strong>${heading}</strong></summary>`}
+      <div class="table-wrap"><table><thead><tr><th>Month</th><th>Expense</th><th>Amount</th></tr></thead>
+      <tbody>${sorted.map((item) => `<tr><td>${escapeHtml(monthLabels[item.month - 1] || String(item.month))}</td>
+        <td>${escapeHtml([item.type, item.vendor, item.notes].map((part) => part?.trim()).filter(Boolean).join(" · ") || "Expense")}</td><td>${formatMoney(item.amount)}</td></tr>`).join("")}</tbody>
+      <tfoot><tr><th scope="row">Totals</th><td></td><td>${formatMoney(total)}</td></tr></tfoot></table></div>${recipientCopy ? "</section>" : "</details>"}`;
+}
+
 function current1099Receipt(owner: OwnerLike, rows: CalculatedReservation[], expenses: ExpenseLike[], year: number, statementTotals: Record<string, number>, firstMonth: number, lastMonth: number, recipientCopy = false) {
   const guests = rows.filter((row) => !row.isOwnerStay);
   const ownerStays = rows.filter((row) => row.isOwnerStay).reduce((sum, row) => sum + ownerStayCharge(row), 0);
@@ -1446,19 +1461,6 @@ function current1099Receipt(owner: OwnerLike, rows: CalculatedReservation[], exp
     ? (Math.round(directVrboDeposit * 100) - Math.round(directVrboCleaning * 100)) / 100 : null;
   const recordedVrboPmc = ledgerTotal(directVrbo.filter((item) => receiptExpenseCategory(item) === "Direct Vrbo management commission"));
   const annualVrboPmc = directVrboOwnerNet === null ? recordedVrboPmc : Math.round(directVrboOwnerNet * pmcPercent(owner) * 100) / 100;
-  const annualLedger = (label: string, items: ExpenseLike[]) => {
-    if (!items.length) return "";
-    items.sort((a, b) => a.year - b.year || a.month - b.month);
-    const total = ledgerTotal(items);
-    const heading = `${label} - ${formatMoney(total)}`;
-    return `${recipientCopy
-      ? `<section class="property-section annual-expense-list"><h3>${heading}</h3>`
-      : `<details class="property-section" open><summary><strong>${heading}</strong></summary>`}
-      <div class="table-wrap"><table><thead><tr><th>Month</th><th>Expense</th><th>Amount</th></tr></thead>
-      <tbody>${items.map((item) => `<tr><td>${escapeHtml(monthLabels[item.month - 1] || String(item.month))}</td>
-        <td>${escapeHtml([item.type, item.vendor, item.notes].map((part) => part?.trim()).filter(Boolean).join(" · ") || "Expense")}</td><td>${formatMoney(item.amount)}</td></tr>`).join("")}</tbody>
-      <tfoot><tr><th scope="row">Totals</th><td></td><td>${formatMoney(total)}</td></tr></tfoot></table></div>${recipientCopy ? "</section>" : "</details>"}`;
-  };
   const body = `<section class="annual-payout-receipt" aria-label="Annual payout receipt"><dl>
     <!-- annual-gross-start -->
     ${usesGroupedBookingFees ? `
@@ -1504,7 +1506,7 @@ function current1099Receipt(owner: OwnerLike, rows: CalculatedReservation[], exp
     <!-- annual-ach-summary -->
   </dl>${directVrboOwnerNet === null ? "" : vrboCleaningPaymentNote}${internalFee ? `<!-- annual-admin-paf-start --><div class="annual-admin-paf"><strong>PAF</strong> ${formatMoney(bookingFeeDifference / 100)}</div><!-- annual-admin-paf-end -->` : ""}</section>
   `;
-  const ledgers = annualLedger("Expenses/Adjustments/credits", repairsAndExpenses) + annualLedger("Recurring Charges", recurringItems);
+  const ledgers = annualExpenseLedger("Expenses/Adjustments/credits", repairsAndExpenses, recipientCopy) + annualExpenseLedger("Recurring Charges", recurringItems, recipientCopy);
   return { body, ledgers, directVrboDeposit, internalPaf: usesGroupedBookingFees ? bookingFeeDifference / 100 : undefined, summary: { ownerPayout, pmc, grossPayout: total.grossPayout, combinedGrossPayout,
     ...(directVrboOwnerNet === null ? {} : { directVrboCleaning }) } };
 }
@@ -2043,6 +2045,7 @@ export function buildOwnerReport(
   const cleaningSplitHtml = cleaningSplit ? eranCleaningSplitHtml(cleaningSplit) : "";
   let performance = "";
   let yearToDateHtml = "";
+  let netReviewHtml: string | undefined;
   if (request.reportKey === "statement" && request.lockedMonths) {
     const year = request.year ?? Number(period.startDate.slice(0, 4));
     const management = ownerManagementWindow(owner, year);
@@ -2085,11 +2088,29 @@ export function buildOwnerReport(
     const showMultiGross = isGho || /^eran maron$/i.test(owner.name.trim());
     const eranGrossOverview = request.statementYearOverview && /^eran maron$/i.test(owner.name.trim()) &&
       (request.statementYearOverview === "admin" || request.ownerDetailedStatement);
+    const selectedMonth = request.month;
+    const throughMonth = Math.min(overviewCutoff ?? (request.statementYearOverview ? 12 : selectedMonth ?? 12), management.lastMonth);
+    const months = Array.from({ length: Math.max(0, throughMonth - management.firstMonth + 1) }, (_, index) => management.firstMonth + index);
+    const locks = new Map(request.lockedMonths.filter((lock) => lock.year === year).map((lock) => [lock.month, lock]));
+    if (request.statementYearOverview === "owner") {
+      const expenses: ExpenseLike[] = [];
+      const charges: ExpenseLike[] = [];
+      for (const month of months) {
+        const locked = locks.get(month);
+        const monthPeriod = periodFromRequest({ reportKey: "statement", year, month });
+        const monthStart = monthPeriod.startDate < management.startDate ? management.startDate : monthPeriod.startDate;
+        const monthEnd = monthPeriod.endDate > management.endDate ? management.endDate : monthPeriod.endDate;
+        expenses.push(...(locked
+          ? (locked.expenses ?? []).map((line) => ({ ...line, ownerId: "", year, month }))
+          : filterExpenses(rawExpenses, request, monthStart, monthEnd)));
+        charges.push(...(locked
+          ? (locked.recurring ?? []).map((line) => ({ ownerId: "", year, month, type: line.label, property: line.property || "Recurring", amount: line.amount }))
+          : recurringExpenses(owner, monthStart, monthEnd, true)));
+      }
+      netReviewHtml = annualExpenseLedger("Property Expenses", expenses.filter((line) => line.amount !== 0), true) +
+        annualExpenseLedger("Recurring Charges", charges.filter((line) => line.amount !== 0), true);
+    }
     if (request.showAccommodationProgress && !eranGrossOverview) {
-      const selectedMonth = request.month;
-      const throughMonth = Math.min(overviewCutoff ?? (request.statementYearOverview ? 12 : selectedMonth ?? 12), management.lastMonth);
-      const months = Array.from({ length: Math.max(0, throughMonth - management.firstMonth + 1) }, (_, index) => management.firstMonth + index);
-      const locks = new Map(request.lockedMonths.filter((lock) => lock.year === year).map((lock) => [lock.month, lock]));
       if (selectedMonth || request.statementYearOverview) {
         const summaryKeys = owner.type === "draft"
           ? ["netAccommodation", "pmc", "expenses", "recurringCharges", "draftDue", "ownerStay"]
@@ -2213,6 +2234,7 @@ export function buildOwnerReport(
     summary,
     performanceHtml: performance,
     yearToDateHtml,
+    netReviewHtml,
     cleaningSplit,
     html: reportShell(`${legalName} Statement`, period.label, cleaningSplitHtml + body, displaySummary(summary), statementHeader, "Statement",
       performance + (owner.type === "payout" ? "" : yearToDateHtml) + statementSummaryHeading(request.month),
