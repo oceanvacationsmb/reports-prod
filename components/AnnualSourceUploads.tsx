@@ -246,7 +246,7 @@ export function AnnualSourceUploads({ year, ownerId, account, uploadTarget, paym
       </div>}
     </details>}
     </>, paymentTarget)}
-    {processed && ach && guesty && totalsTarget && createPortal(<details className="editor-panel compact" aria-label="Statement and ACH totals">
+    {processed && ach && guesty && totalsTarget && createPortal(<details open className="editor-panel compact" aria-label="Statement and ACH totals">
       <summary><strong>Statement and ACH amounts</strong></summary>
       {visibleOwners.map((owner) => {
         const summary = reviews?.[owner._id]?.summary;

@@ -1,6 +1,6 @@
 "use client";
 
-import { hasFullYearPropertyProgress, ownerReportVisibility } from "@/lib/owner-report-visibility";
+import { ownerReportVisibility } from "@/lib/owner-report-visibility";
 
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
@@ -882,6 +882,7 @@ export function DashboardApp({ user }: { user: SessionUser }) {
         allowDetailedStatement: ownerForm.allowDetailedStatement,
         allowDetailedAnnualStatement: ownerForm.allowDetailedAnnualStatement,
         allowStatementGrossSummary: ownerForm.allowStatementGrossSummary,
+        reportVisibilityConfigured: true,
         mailingAddress: ownerForm.mailingAddress,
         w9LegalName: ownerForm.w9LegalName,
         w9BusinessName: ownerForm.w9BusinessName,
@@ -2822,6 +2823,7 @@ export function DashboardApp({ user }: { user: SessionUser }) {
                   </button>
                 )}
               </div>
+              <div className="owner-top-save"><button type="submit" className="primary-action" disabled={busy === "owner"}>{creatingOwner ? "Create Owner" : "Save Owner"}</button></div>
               <div className="form-grid">
                 <label>
                   Name
@@ -2841,28 +2843,20 @@ export function DashboardApp({ user }: { user: SessionUser }) {
                   Email
                   <input value={ownerForm.email} onChange={(event) => setOwnerForm({ ...ownerForm, email: event.target.value })} type="email" />
                 </label>
-                <fieldset className="owner-visibility-settings">
-                  <legend>Owner Portal Settings</legend>
-                  <label>Allow Detailed Statement
-                    <select value={ownerForm.allowDetailedStatement ? "on" : "off"}
-                      onChange={(event) => setOwnerForm({ ...ownerForm, allowDetailedStatement: event.target.value === "on" })}>
-                      <option value="off">OFF</option><option value="on">ON</option>
-                    </select>
-                  </label>
-                  <label>Allow Detailed Annual Statement
-                    <select value={ownerForm.allowDetailedAnnualStatement ? "on" : "off"}
-                      onChange={(event) => setOwnerForm({ ...ownerForm, allowDetailedAnnualStatement: event.target.value === "on" })}>
-                      <option value="off">OFF</option><option value="on">ON</option>
-                    </select>
-                  </label>
-                  <label>Allow Gross Revenue Summary
-                    <select value={ownerForm.allowStatementGrossSummary ? "on" : "off"}
-                      disabled={hasFullYearPropertyProgress(owners.find((owner) => owner._id === ownerEditingId) || { name: ownerForm.name })}
-                      onChange={(event) => setOwnerForm({ ...ownerForm, allowStatementGrossSummary: event.target.value === "on" })}>
-                      <option value="off">OFF</option><option value="on">ON</option>
-                    </select>
-                  </label>
-                </fieldset>
+                <details className="owner-visibility-dropdown">
+                  <summary>Owner Report Visibility</summary>
+                  <fieldset className="owner-visibility-settings" aria-label="Owner report visibility">
+                    {([
+                      ["allowDetailedStatement", "Allow Detailed Statement"],
+                      ["allowDetailedAnnualStatement", "Allow Detailed Annual Statement"],
+                      ["allowStatementGrossSummary", "Allow Gross Revenue Summary"]
+                    ] as const).map(([key, label]) => <label key={key}>
+                      <input type="checkbox" checked={ownerForm[key]}
+                        onChange={(event) => setOwnerForm({ ...ownerForm, [key]: event.target.checked })} />
+                      {label}
+                    </label>)}
+                  </fieldset>
+                </details>
                 <label>
                   Type
                   <select value={ownerForm.type} onChange={(event) => setOwnerForm({ ...ownerForm, type: event.target.value })}>

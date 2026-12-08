@@ -1,4 +1,4 @@
-import { ownerReportVisibility } from "@/lib/owner-report-visibility";
+import { ownerGrossSummaryVisible, ownerReportVisibility } from "@/lib/owner-report-visibility";
 import { ownerStatementHtml } from "@/lib/reporting/sanitize";
 import { connectDb } from "@/lib/db";
 import { getGuestyReservations } from "@/lib/guesty";
@@ -178,7 +178,7 @@ export async function loadOwnerPortal(ownerId: string, year: number, month?: num
     }
   }
 
-  report.html = ownerStatementHtml(report.html, visibility.propertyProgress, visibility.detailedStatement, owner.allowStatementGrossSummary === true);
+  report.html = ownerStatementHtml(report.html, visibility.propertyProgress, visibility.detailedStatement, ownerGrossSummaryVisible(owner));
   if (!visibility.propertyProgress) report.performanceHtml = undefined;
   if (!visibility.detailedStatement && "grossPayout" in report.summary) delete report.summary.grossPayout;
 

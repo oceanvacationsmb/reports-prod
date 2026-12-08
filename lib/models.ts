@@ -93,6 +93,7 @@ const ownerSchema = new Schema(
     allowDetailedStatement: Boolean,
     allowDetailedAnnualStatement: Boolean,
     allowStatementGrossSummary: Boolean,
+    reportVisibilityConfigured: Boolean,
     mailingAddress: ownerMailingAddressField,
     cleaningPaymentConfirmations: { type: Schema.Types.Mixed, default: () => ({}) },
     email: { type: String, default: "", trim: true },

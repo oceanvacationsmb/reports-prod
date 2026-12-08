@@ -22,6 +22,7 @@ const patchSchema = z.object({
   allowDetailedStatement: z.boolean().optional(),
   allowDetailedAnnualStatement: z.boolean().optional(),
   allowStatementGrossSummary: z.boolean().optional(),
+  reportVisibilityConfigured: z.boolean().optional(),
   mailingAddress: z.string().trim().max(500).optional(),
   archived: z.boolean().optional(),
   name: z.string().min(1).optional(),

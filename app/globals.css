@@ -37,7 +37,7 @@ body {
     linear-gradient(rgba(16, 38, 34, 0.028) 1px, transparent 1px),
     var(--paper);
   background-size: 32px 32px;
-  font-family: "Avenir Next", "Segoe UI", sans-serif;
+  font-family: Arial, "Segoe UI", sans-serif;
   letter-spacing: 0;
 }
 
@@ -128,7 +128,7 @@ a {
 .topbar h1,
 .shared-report-top h1 {
   margin: 6px 0 0;
-  font-family: Georgia, "Times New Roman", serif;
+  font-family: Arial, "Segoe UI", sans-serif;
   font-size: clamp(2.1rem, 6vw, 4.8rem);
   line-height: 0.95;
   font-weight: 500;
@@ -349,7 +349,7 @@ select:disabled {
   display: flex;
   align-items: center;
   gap: 10px;
-  font-family: Georgia, "Times New Roman", serif;
+  font-family: Arial, "Segoe UI", sans-serif;
   font-size: 1.28rem;
   padding: 0 8px;
 }
@@ -1637,7 +1637,7 @@ select:disabled {
 
 .report-hero h1 {
   margin: 0;
-  font-family: Georgia, "Times New Roman", serif;
+  font-family: Arial, "Segoe UI", sans-serif;
   font-weight: 500;
   font-size: clamp(2rem, 4vw, 3.6rem);
   line-height: 0.98;
@@ -1695,7 +1695,7 @@ select:disabled {
 }
 
 .gri-property-card strong {
-  font-family: Georgia, "Times New Roman", serif;
+  font-family: Arial, "Segoe UI", sans-serif;
   font-size: clamp(1.35rem, 2.4vw, 2rem);
   font-weight: 500;
   line-height: 1.1;
@@ -1741,7 +1741,7 @@ select:disabled {
 .property-header h2,
 .report-document .property-header h2 {
   margin: 0;
-  font-family: Georgia, "Times New Roman", serif;
+  font-family: Arial, "Segoe UI", sans-serif;
   font-size: 1.55rem;
   font-weight: 500;
 }
@@ -1782,7 +1782,7 @@ select:disabled {
 
 .owner-statement-header h1 {
   margin: 4px 0;
-  font-family: Georgia, "Times New Roman", serif;
+  font-family: Arial, "Segoe UI", sans-serif;
   font-size: clamp(2rem, 5vw, 3.4rem);
   font-weight: 500;
   line-height: 1;
@@ -1856,7 +1856,7 @@ select:disabled {
 
 .owner-calendar-panel-header h2 {
   margin: 3px 0;
-  font-family: Georgia, "Times New Roman", serif;
+  font-family: Arial, "Segoe UI", sans-serif;
   font-size: clamp(1.5rem, 3vw, 2.15rem);
   font-weight: 500;
 }
@@ -3310,7 +3310,7 @@ tr:last-child td {
 }
 
 .income-primary-total > strong {
-  font-family: Georgia, "Times New Roman", serif;
+  font-family: Arial, "Segoe UI", sans-serif;
   font-size: clamp(2rem, 3vw, 3.2rem);
   font-weight: 500;
   line-height: 1;
@@ -4027,7 +4027,7 @@ tr:last-child td {
   margin: 0;
   color: var(--ink);
   text-align: left;
-  font-family: "Avenir Next", "Segoe UI", sans-serif;
+  font-family: Arial, "Segoe UI", sans-serif;
   font-size: 1.2rem;
   line-height: 1.2;
   font-weight: 800;
@@ -6021,3 +6021,52 @@ a.closeout-document {
 }
 .owner-statement-gross dl > div:last-child { border-top: 1px solid var(--line-strong); }
 .owner-statement-gross dd { margin: 0; white-space: nowrap; font-weight: 700; }
+
+.owner-top-save { display: flex; justify-content: flex-end; margin-bottom: 0.8rem; }
+.owner-visibility-dropdown > summary { cursor: pointer; font-weight: 700; }
+.owner-visibility-dropdown .owner-visibility-settings { margin: 0.45rem 0 0; }
+.owner-visibility-dropdown .owner-visibility-settings label { display: flex; gap: 0.5rem; align-items: center; }
+.owner-visibility-dropdown input[type="checkbox"] { width: auto; }
+.annual-report-hero > .annual-owner-details {
+  border-top: 1px solid var(--line-strong);
+  padding-top: 0.75rem;
+}
+.payout-statement .annual-report-hero[data-annual-summary-in-header] .payout-property-details { margin-top: 0; }
+.annual-report-hero[data-annual-receipt-in-header] {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.35fr);
+  align-items: start;
+}
+.annual-report-hero[data-annual-receipt-in-header] > .annual-company-details { grid-area: 3 / 1; }
+.annual-report-hero[data-annual-receipt-in-header] > .annual-owner-details { grid-area: 4 / 1; }
+.annual-header-breakdown {
+  grid-area: 3 / 2 / 5 / 3;
+  min-width: 0;
+  border-left: 1px solid var(--line-strong);
+  padding-left: 1rem;
+}
+.annual-header-breakdown > h2 { text-align: center; }
+.annual-header-breakdown :is(.annual-performance-summary, .annual-payout-receipt) {
+  width: 100%;
+  margin: 0.45rem 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+.annual-header-breakdown .annual-performance-inline {
+  display: block;
+  margin: 0;
+}
+.annual-header-breakdown .annual-performance-inline > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.2rem 0;
+}
+.annual-header-breakdown .table-wrap table { min-width: 0; }
+@media screen and (max-width: 650px) {
+  .annual-report-hero[data-annual-receipt-in-header] { grid-template-columns: minmax(0, 1fr); }
+  .annual-report-hero[data-annual-receipt-in-header] > span { grid-area: 5 / 1; text-align: left; }
+  .annual-header-breakdown { grid-area: 6 / 1; padding-left: 0; border-left: 0; }
+}

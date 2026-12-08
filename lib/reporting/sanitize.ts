@@ -52,15 +52,16 @@ export function ownerStatementHtml(html: string, progress: boolean, detailed = f
     .replace(/<div class="(?:property-)?metric"><span>Gross payout<\/span>[\s\S]*?<\/div>/gi, "")
     .replace(/<table\b[^>]*>[\s\S]*?<\/table>/gi, (table) => {
       const headers = [...table.matchAll(/<th\b[^>]*>([\s\S]*?)<\/th>/gi)];
-      const column = headers.findIndex((header) => cellText(header[1]).toLowerCase() === "gross payout");
-      if (column < 0 || /<th data-owner-gross>/.test(table)) return table;
+      const columns = headers.flatMap((header, index) =>
+        /data-statement-detail/.test(header[0]) || cellText(header[1]).toLowerCase() === "gross payout" ? [index] : []);
+      if (!columns.length || /<th data-owner-gross>/.test(table)) return table;
       return table.replace(/<tr\b[^>]*>[\s\S]*?<\/tr>/gi, (row) => {
         let index = 0;
         return row.replace(/<(th|td)\b[^>]*>[\s\S]*?<\/\1>/gi, (cell) => {
           if (/\bcolspan="/i.test(cell)) {
-            return cell.replace(/colspan="(\d+)"/i, (_, count: string) => `colspan="${Math.max(1, Number(count) - 1)}"`);
+            return cell.replace(/colspan="(\d+)"/i, (_, count: string) => `colspan="${Math.max(1, Number(count) - columns.length)}"`);
           }
-          return index++ === column ? "" : cell;
+          return columns.includes(index++) ? "" : cell;
         });
       });
     });

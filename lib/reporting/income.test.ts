@@ -630,7 +630,7 @@ it("shows future bookings in the full-year overview while keeping the statement 
   assert.match(january.yearToDateHtml || "", /Annual Summary[\s\S]*?\$7,000\.00/);
   assert.match(january.yearToDateHtml || "", /Cottage A<\/th>[\s\S]*?\$4,000\.00/);
   assert.doesNotMatch(january.yearToDateHtml || "", /Gross Payout|Projected/);
-  assert.doesNotMatch(admin.yearToDateHtml || "", /Gross Payout/);
+  assert.match(admin.yearToDateHtml || "", /<th data-admin-year-gross>Gross Payout/);
   assert.doesNotMatch(ownerStatementHtml(admin.html, false), /Gross Payout/);
   assert.equal(january.summary.netAccommodation, 0);
   assert.equal(july.summary.netAccommodation, 4000);
@@ -646,6 +646,10 @@ it("optionally shows a reconciled gross summary without enabling detailed statem
   const ownerCopy = ownerStatementHtml(optedIn.html, false, false, true);
   assert.deepEqual(optedIn.summary, standard.summary);
   assert.doesNotMatch(standard.html, /Gross Revenue Summary/);
+  const admin = buildOwnerReport(owner, rows, [], settings, { ...request, statementYearOverview: "admin" });
+  assert.match(admin.html, /data-statement-detail>Accommodation taxes/);
+  const limitedCopy = ownerStatementHtml(admin.html, false);
+  assert.doesNotMatch(limitedCopy, /data-statement-detail|Accommodation taxes<\/th>|Gross Revenue Summary/);
   assert.doesNotMatch(ownerStatementHtml(optedIn.html, false), /Gross Revenue Summary/);
   assert.match(ownerCopy, /Projected Gross Revenue<\/dt><dd>\$90,000\.00/);
   assert.match(ownerCopy, /Gross Rentals[^<]*<\/dt><dd>\$1,000\.00[\s\S]*Guest Cleaning Fees<\/dt><dd>-\$100\.00[\s\S]*Other Adjustments<\/dt><dd>-\$200\.00[\s\S]*Net Accommodation<\/dt><dd>\$700\.00/);

@@ -1,3 +1,4 @@
+import { previewReportVisibility } from "@/lib/owner-report-visibility";
 import { NextRequest } from "next/server";
 import { z } from "zod";
 import { assertAdmin, assertUser, hashPassword, isPrimaryAdmin } from "@/lib/auth";
@@ -23,6 +24,7 @@ const ownerSchema = z.object({
   allowDetailedStatement: z.boolean().optional(),
   allowDetailedAnnualStatement: z.boolean().optional(),
   allowStatementGrossSummary: z.boolean().optional(),
+  reportVisibilityConfigured: z.boolean().optional(),
   mailingAddress: z.string().trim().max(500).optional(),
   name: z.string().min(1),
   email: z.string().optional().default(""),
@@ -57,7 +59,8 @@ export async function GET(req: NextRequest) {
       : user.ownerId
         ? await Owner.find({ _id: user.ownerId }).lean()
         : [];
-    return ok({ owners: asPlain(owners) });
+    return ok({ owners: asPlain(owners.map((owner: { name?: string; reportVisibilityConfigured?: boolean }) =>
+      previewReportVisibility(owner) ? { ...owner, allowDetailedStatement: true, allowDetailedAnnualStatement: true, allowStatementGrossSummary: true } : owner)) });
   } catch (error) {
     return fail(error);
   }

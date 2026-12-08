@@ -32,7 +32,7 @@ export async function GET(req: NextRequest) {
     const { admin, ownerId, year, kind } = selection(req);
     await connectDb();
     const owner = admin ? null : await Owner.findById(ownerId)
-      .select("name w9LegalName w9BusinessName allowDetailedStatement allowDetailedAnnualStatement").lean() as OwnerLike | null;
+      .select("name w9LegalName w9BusinessName allowDetailedStatement allowDetailedAnnualStatement reportVisibilityConfigured").lean() as OwnerLike | null;
     const { detailedAnnual: detailed, propertyProgress: progress } = ownerReportVisibility(owner ?? {});
     const allowLegacySummary = admin || (detailed && progress);
     if (!kind) return ok(await annualDocumentStatus(ownerId, year, admin, allowLegacySummary), { headers: privateHeaders });

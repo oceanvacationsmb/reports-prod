@@ -1,4 +1,4 @@
-import { hasFullYearPropertyProgress } from "@/lib/owner-report-visibility";
+import { hasFullYearPropertyProgress, ownerGrossSummaryVisible } from "@/lib/owner-report-visibility";
 import crypto from "crypto";
 import type { AppSettings, CalculatedReservation, ExpenseLike, NormalizedReservation, OwnerLike, PropertyLike, ReportKey } from "@/lib/types";
 import { calculateReservation, pmcPercent } from "@/lib/reporting/formulas";
@@ -579,9 +579,8 @@ const netAccommodationNote = '<div class="net-accommodation-note"><strong>Note:<
 const adminYearGrossSection = /<!-- admin-year-gross-start -->[\s\S]*?<!-- admin-year-gross-end -->/;
 
 function statementHeaderOverview(header: string, overview: string) {
-  const gross = overview.match(adminYearGrossSection)?.[0] ?? "";
   return header.replace(adminYearGrossSection, "")
-    .replace("</header>", () => gross + overview.replace(adminYearGrossSection, "") + "</header>");
+    .replace("</header>", () => overview.replace(adminYearGrossSection, "") + "</header>");
 }
 
 export function layoutSavedStatement(html: string, month: number, performance?: string, yearToDate = "", currentStatementHtml?: string) {
@@ -967,7 +966,6 @@ function payoutPropertyDetails(listings: string[], properties: PropertyLike[], r
 
 function reportShell(title: string, period: string, body: string, summary: Record<string, number | string>, headerDetails = "", heading?: string, summaryIntro = "", summaryLines?: string, headerOverview = "", showNetNote = true) {
   const summaryRows = reportSummaryMetrics(summary);
-  const gross = headerOverview.match(adminYearGrossSection)?.[0] ?? "";
   const monthlyStatement = heading === "Statement";
   const periodDisplay = (monthlyStatement || summaryLines !== undefined) ? period.replace(
     /^([A-Za-z]+) (\d{1,2}) [-–] ([A-Za-z]+) (\d{1,2}), (\d{4})$/,
@@ -978,13 +976,12 @@ function reportShell(title: string, period: string, body: string, summary: Recor
   ) : period;
   return `
     <article class="report-document${summaryLines !== undefined ? " payout-statement" : ""}">
-      <header class="report-hero${heading ? " annual-report-hero" : ""}"${headerOverview ? " data-annual-summary-in-header" : ""}>
+      <header class="report-hero${heading ? " annual-report-hero" : ""}"${headerOverview ? (monthlyStatement ? " data-annual-summary-in-header" : " data-annual-receipt-in-header") : ""}>
         ${heading ? `<h1>${escapeHtml(heading)}</h1>` : ""}
         <p>${heading ? "Ocean Vacations Inc" : "Ocean Vacations"}</p>
         ${heading ? "" : `<h1>${escapeHtml(title)}</h1>`}
         ${monthlyStatement ? "" : `<span>${escapeHtml(periodDisplay)}</span>`}
         ${headerDetails}
-        ${gross}
         ${headerOverview.replace(adminYearGrossSection, "")}
         ${monthlyStatement && showNetNote ? netAccommodationNote : ""}
       </header>
@@ -1033,7 +1030,7 @@ function statementReservationTable(rows: CalculatedReservation[], owner: OwnerLi
 
   const header = isDraft
     ? `<th>Reservation Code</th><th>Check In</th><th>Check Out</th><th>Nights</th><th>Gross Payout</th><th>Cleaning Fee</th><th>Net Acc.</th><th>VRBO/Website Fee</th><th>PMC</th><th>Amount Due</th>${readOnly ? "" : "<th>Actions</th>"}`
-    : `<th>Guest Name</th><th>Check In</th><th>Check Out</th><th>Nights</th>${detailed ? "<th>Gross Payout</th><th>Cleaning Fee</th><th>Accommodation taxes</th>" : ""}<th>Net Acc.</th><th>PMC</th><th>Owner Payout</th><th>Expected Payout</th>${readOnly ? "" : "<th>Actions</th>"}`;
+    : `<th>Guest Name</th><th>Check In</th><th>Check Out</th><th>Nights</th>${detailed ? "<th data-statement-detail>Gross Payout</th><th data-statement-detail>Cleaning Fee</th><th data-statement-detail>Accommodation taxes</th>" : ""}<th>Net Acc.</th><th>PMC</th><th>Owner Payout</th><th>Expected Payout</th>${readOnly ? "" : "<th>Actions</th>"}`;
   const colspan = isDraft ? (readOnly ? 10 : 11) : (readOnly ? 8 : 9) + (detailed ? 3 : 0);
   const showTotals = owner.type === "payout" || /^eran maron$/i.test(owner.name.trim());
   const total = (value: (row: CalculatedReservation) => number) =>
@@ -1493,9 +1490,9 @@ function current1099Receipt(owner: OwnerLike, rows: CalculatedReservation[], exp
     `}
     <!-- annual-ach-summary -->
   </dl>${directVrboOwnerNet === null ? "" : vrboCleaningPaymentNote}${internalFee ? `<!-- annual-admin-paf-start --><div class="annual-admin-paf"><strong>PAF</strong> ${formatMoney(bookingFeeDifference / 100)}</div><!-- annual-admin-paf-end -->` : ""}</section>
-  ${annualLedger("Expenses/Adjustments/credits", repairsAndExpenses)}
-  ${annualLedger("Recurring Charges", recurringItems)}`;
-  return { body, directVrboDeposit, internalPaf: usesGroupedBookingFees ? bookingFeeDifference / 100 : undefined, summary: { ownerPayout, pmc, grossPayout: total.grossPayout, combinedGrossPayout,
+  `;
+  const ledgers = annualLedger("Expenses/Adjustments/credits", repairsAndExpenses) + annualLedger("Recurring Charges", recurringItems);
+  return { body, ledgers, directVrboDeposit, internalPaf: usesGroupedBookingFees ? bookingFeeDifference / 100 : undefined, summary: { ownerPayout, pmc, grossPayout: total.grossPayout, combinedGrossPayout,
     ...(directVrboOwnerNet === null ? {} : { directVrboCleaning }) } };
 }
 
@@ -1536,10 +1533,10 @@ function monthly1099Table(rows: CalculatedReservation[], expenses: ExpenseLike[]
 function expensesTable(
   expenses: ExpenseLike[],
   title = "Expenses",
-  options: { includeProperty?: boolean; readOnly?: boolean; hideHeading?: boolean } = {}
+  options: { includeProperty?: boolean; readOnly?: boolean; hideHeading?: boolean; hideInvoice?: boolean } = {}
 ) {
   const includeProperty = options.includeProperty !== false;
-  const columnCount = (includeProperty ? 6 : 5) + (options.readOnly ? 0 : 1);
+  const columnCount = (includeProperty ? 6 : 5) + (options.readOnly ? 0 : 1) - (options.hideInvoice ? 1 : 0);
   const body = expenses
     .map((expense) => {
       const kind = String(expense._id || "").includes(":") ? "recurring" : "expense";
@@ -1551,7 +1548,7 @@ function expensesTable(
         <td>${escapeHtml(expense.notes || "")}</td>
         <td>${escapeHtml(expense.vendor || "")}</td>
         <td>${formatMoney(Number(expense.amount || 0))}</td>
-        <td>${invoiceUrl ? `<a href="${escapeHtml(invoiceUrl)}" target="_blank" rel="noreferrer">Invoice</a>` : ""}</td>
+        ${options.hideInvoice ? "" : `<td>${invoiceUrl ? `<a href="${escapeHtml(invoiceUrl)}" target="_blank" rel="noreferrer">Invoice</a>` : ""}</td>`}
         ${editActions(kind, expense._id, { readOnly: options.readOnly })}
       </tr>`
     })
@@ -1561,11 +1558,11 @@ function expensesTable(
     ${options.hideHeading ? "" : `<h2>${escapeHtml(title)}</h2>`}
     <div class="table-wrap">
       <table>
-        <thead><tr>${includeProperty ? "<th>Property</th>" : ""}<th>Type</th><th>Note</th><th>Vendor</th><th>Amount</th><th>Invoice</th>${options.readOnly ? "" : "<th>Actions</th>"}</tr></thead>
+        <thead><tr>${includeProperty ? "<th>Property</th>" : ""}<th>Type</th><th>Note</th><th>Vendor</th><th>Amount</th>${options.hideInvoice ? "" : "<th>Invoice</th>"}${options.readOnly ? "" : "<th>Actions</th>"}</tr></thead>
         <tbody>${body || `<tr><td colspan="${columnCount}">&nbsp;</td></tr>`}</tbody>
         ${expenses.length ? `<tfoot><tr><th scope="row">Totals</th><td></td><td></td>${includeProperty ? "<td></td>" : ""}
           <td>${formatMoney(expenses.reduce((sum, expense) => sum + Math.round(Number(expense.amount || 0) * 100), 0) / 100)}</td>
-          <td></td>${options.readOnly ? "" : "<td></td>"}</tr></tfoot>` : ""}
+          ${options.hideInvoice ? "" : "<td></td>"}${options.readOnly ? "" : "<td></td>"}</tr></tfoot>` : ""}
       </table>
     </div>
   `;
@@ -1859,7 +1856,7 @@ export function buildOwnerReport(
     const statementTotals = approvedYenAnnualTerms(owner, year, sumStatementMonths(monthSummaries, [
       "netAccommodation", "pmc", "expenses", "recurringCharges", "ownerStay", payoutKey
     ]));
-    const { body, summary, directVrboDeposit, internalPaf } = current1099Receipt(owner, reportRows, inScopeExpenses, year, statementTotals, firstMonth, lastMonth, request.annualRecipientCopy);
+    const { body, ledgers, summary, directVrboDeposit, internalPaf } = current1099Receipt(owner, reportRows, inScopeExpenses, year, statementTotals, firstMonth, lastMonth, request.annualRecipientCopy);
     const monthlyNet = monthSummaries.map((statement) =>
       (owner.type === "draft" ? -1 : 1) * Math.round(Number(statement[payoutKey] || 0) * 100) / 100);
     const monthDay = (date: string) => new Date(`${date}T00:00:00Z`).toLocaleDateString("en-US", { month: "long", day: "numeric", timeZone: "UTC" });
@@ -1923,7 +1920,7 @@ export function buildOwnerReport(
       summary: annualSummary,
       ...(request.annualRecipientCopy ? {} : { internalPaf }),
       html: reportShell(`${recipient} — Annual Owner Summary`, reportPeriod,
-        `<!-- annual-progress-start -->${projectedCards ? `<section class="property-performance annual-payout-receipt annual-performance-summary"><h2>Property Performance</h2>${projectedCards}</section>` : ""}<!-- annual-progress-end -->${body.replace("<!-- annual-ach-summary -->", paymentReceipt)}
+        `${ledgers}
           ${owner.type === "payout" ? revenueProperties.map((property) => {
             const reservations = reportRows.filter((row) => !row.isOwnerStay && samePerformanceProperty(row.property, property));
             return reservations.length ? `<details class="property-section annual-reservations" open><summary>${escapeHtml(property)} Reservations</summary>
@@ -1931,7 +1928,10 @@ export function buildOwnerReport(
           }).join("") : ""}
           <dl class="annual-booking-activity"><div><dt>Booked nights</dt><dd>${reportRows.reduce((sum, row) => sum + (row.isOwnerStay ? 0 : row.nights), 0)}</dd></div>
           <div><dt>Owner stays</dt><dd>${reportRows.filter((row) => row.isOwnerStay).length}</dd></div></dl>
-          ${/^eran maron$/i.test(owner.name.trim()) ? "" : netAccommodationNote}`, {}, headerDetails, "Annual Owner Summary", "", owner.type === "payout" ? "" : undefined)
+          ${/^eran maron$/i.test(owner.name.trim()) ? "" : netAccommodationNote}`, {}, headerDetails, "Annual Owner Summary", "", "",
+        `<div class="annual-header-breakdown"><h2>Annual Summary</h2>
+          <!-- annual-progress-start -->${projectedCards ? `<section class="property-performance annual-performance-summary"><h3>Property Performance</h3>${projectedCards}</section>` : ""}<!-- annual-progress-end -->
+          ${body.replace("<!-- annual-ach-summary -->", paymentReceipt)}</div>`)
         + (entries ? annualAchHistoryHtml(entries, year, annualSummary, recipient) : "")
     };
   }
@@ -1979,7 +1979,7 @@ export function buildOwnerReport(
   const ownerLevelExpenses = filteredExpenses.filter((expense) => ["", "owner", "recurring"].includes(lower(expense.property).trim()));
   const statementProperties = request.property && request.property !== "all" ? ownerProperties
     : [...ownerPortalProperties(owner), ...ownerProperties];
-  const body = `${byProperty(reportRows, owner, filteredExpenses, properties, Boolean(request.readOnly), statementProperties, request.ownerDetailedStatement)}${ownerLevelExpenses.length ? statementDetails("Owner Expenses", expensesTable(ownerLevelExpenses, "Owner Expenses", { readOnly: request.readOnly, hideHeading: true })) : ""}${recurring.length ? statementDetails("Recurring Charges", expensesTable(recurring, "Recurring Charges", { readOnly: request.readOnly, hideHeading: true })) : ""}`;
+  const body = `${byProperty(reportRows, owner, filteredExpenses, properties, Boolean(request.readOnly), statementProperties, request.statementYearOverview === "admin" || request.ownerDetailedStatement)}${ownerLevelExpenses.length ? statementDetails("Owner Expenses", expensesTable(ownerLevelExpenses, "Owner Expenses", { readOnly: request.readOnly, hideHeading: true })) : ""}${recurring.length ? statementDetails("Recurring Charges", expensesTable(recurring, "Recurring Charges", { readOnly: request.readOnly, hideHeading: true, hideInvoice: true })) : ""}`;
   const baseSummary: Record<string, string | number> = owner.type === "draft"
     ? {
         grossPayout: total.grossPayout,
@@ -2090,8 +2090,6 @@ export function buildOwnerReport(
           : yearToDate.expenses;
         const removeGhoReimbursements = isGho && year === 2026 &&
           Math.round(ledgerReimbursements * 100) === 517822 && Math.round(yearToDate.ownerPayout * 100) === 5385407;
-        const grossOverview = request.statementYearOverview === "admin" && (assigned.length <= 1 || showMultiGross)
-          ? `<!-- admin-year-gross-start --><div class="admin-year-gross">${owner.type === "payout" ? payoutStatementLines({ grossPayout: propertyPerformanceTotals(figures).gross }, pmcPercent(owner)) : `<section class="metric-grid">${reportSummaryMetrics({ grossPayout: propertyPerformanceTotals(figures).gross })}</section>`}</div><!-- admin-year-gross-end -->` : "";
         yearToDateHtml = `<div class="statement-year-to-date"><h2>${request.statementYearOverview && owner.type === "payout" ? "Annual Summary" : request.statementYearOverview ? `${year} Full-Year Summary` : "Year-to-Date Summary"}</h2>
           ${request.statementYearOverview && owner.type === "payout"
             ? payoutStatementLines({
@@ -2112,8 +2110,8 @@ export function buildOwnerReport(
               } : {})
             }, pmcPercent(owner))
             : `<section class="metric-grid">${reportSummaryMetrics(displaySummary(yearToDate))}</section>`}
-          ${typeof directVrboOwnerNet === "number" ? vrboCleaningPaymentNote : ""}${grossOverview}
-          ${request.statementYearOverview && owner.allowStatementGrossSummary === true && !fullYearProgress
+          ${typeof directVrboOwnerNet === "number" ? vrboCleaningPaymentNote : ""}
+          ${request.statementYearOverview && !fullYearProgress && (request.statementYearOverview === "admin" || ownerGrossSummaryVisible(owner))
             ? statementGrossSummaryHtml(year, figures, guests, yearToDate.netAccommodation) : ""}</div>`;
       }
       const splits = new Map([...locks].map(([month, lock]) => [month, propertySplitsFromSnapshot(lock.htmlSnapshot || "")]));
@@ -2164,11 +2162,13 @@ export function buildOwnerReport(
         ${payoutStatementLines({ grossPayout: propertyPerformanceTotals(figures).gross }, pmcPercent(owner))}
         ${grossTable}<!-- eran-year-gross-end --></div><!-- statement-year-overview-end -->`;
     } else if (request.statementYearOverview) {
+      const showPropertyGross = showMultiGross || request.statementYearOverview === "admin";
+      const grossAttribute = showMultiGross ? "data-owner-gross" : "data-admin-year-gross";
       const table = figures.some((figure) => figure.property) ? `<div class="table-wrap"><table>
-        <thead><tr><th>Property</th><th>Net Accommodation</th>${showMultiGross ? "<th data-owner-gross>Gross Payout</th>" : ""}</tr></thead>
+        <thead><tr><th>Property</th><th>Net Accommodation</th>${showPropertyGross ? `<th ${grossAttribute}>Gross Payout</th>` : ""}</tr></thead>
         <tbody>${figures.map((figure) => `<tr><th scope="row">${escapeHtml(figure.property)}</th>
           <td>${figure.accommodation?.yearToDate == null ? "—" : formatMoney(figure.accommodation.yearToDate)}</td>
-          ${showMultiGross ? `<td>${formatMoney(figure.gross)}</td>` : ""}</tr>`).join("")}</tbody>
+          ${showPropertyGross ? `<td ${showMultiGross ? "" : grossAttribute}>${formatMoney(figure.gross)}</td>` : ""}</tr>`).join("")}</tbody>
         </table></div>` : "";
       yearToDateHtml = yearToDateHtml.replace(/<\/div>$/, () => `${table}</div><!-- statement-year-overview-end -->`);
     } else performance = propertyPerformanceHtml(figures, request.month ? monthLabels[request.month - 1] : undefined,
