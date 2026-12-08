@@ -126,12 +126,19 @@ export async function POST(req: NextRequest) {
       throw Object.assign(new Error("Select one owner and an eligible annual report year."), { status: 400 });
     }
     const ownerCopy = Boolean(body.annualEmailDraft) || req.nextUrl.searchParams.get("ownerCopy") === "1";
-    const includeAnnualEin = !body.publishAnnual && body.reportKey === "1099" && body.current1099 && isPrimaryAdmin(user)
-      && (req.nextUrl.searchParams.get("format") === "pdf" || Boolean(body.annualEmailDraft));
-    const includeAnnualSsn = includeAnnualEin && !ownerCopy && req.nextUrl.searchParams.get("taxId") === "full";
-    const annualTaxId = (owner: OwnerLike & NonNullable<Parameters<typeof readOwnerTin>[0]>) =>
-      includeAnnualEin && !/^eran maron$/i.test(owner.name.trim()) &&
-      (owner.w9TinType === "EIN" || includeAnnualSsn) ? readOwnerTin(owner) : null;
+    const includeAnnualEin = !body.publishAnnual && body.reportKey === "1099" && body.current1099 && isPrimaryAdmin(user);
+    const includeAnnualSsn = includeAnnualEin && !ownerCopy && req.nextUrl.searchParams.get("format") === "pdf"
+      && req.nextUrl.searchParams.get("taxId") === "full";
+    const annualTaxId = (owner: OwnerLike & NonNullable<Parameters<typeof readOwnerTin>[0]>) => {
+      if (!includeAnnualEin || /^eran maron$/i.test(owner.name.trim()) ||
+          (owner.w9TinType !== "EIN" && !includeAnnualSsn)) return null;
+      try {
+        return readOwnerTin(owner);
+      } catch (error) {
+        if (req.nextUrl.searchParams.get("format") === "pdf" || body.annualEmailDraft) throw error;
+        return null;
+      }
+    };
 
     if (body.reportKey === "1099" && body.current1099 && !body.ownerId && isPrimaryAdmin(user)) {
       const year = body.year || new Date().getUTCFullYear();

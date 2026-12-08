@@ -1,18 +1,18 @@
 "use client";
 
-import { ChevronDown, ChevronUp, Download, FileText, Upload } from "lucide-react";
+import { ChevronDown, ChevronUp, Download, FileText, Printer, Upload } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { nyCalendarToday } from "@/lib/owner-request-dates";
 
 type Status = { summary: boolean; official1099: boolean; summaryInactive?: boolean; summaryNeedsRepublish?: boolean; official1099Inactive?: boolean };
 
-export function AnnualDocuments({ year, ownerId, ownerName, approve, approvalDisabled, kind }: {
+export function AnnualDocuments({ year, ownerId, ownerName, approve, approvalDisabled, preview }: {
   year: number;
   ownerId?: string;
   ownerName?: string;
   approve?: () => Promise<boolean>;
   approvalDisabled?: boolean;
-  kind?: "summary" | "1099";
+  preview?: boolean;
 }) {
   const [adminOpen, setAdminOpen] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
@@ -82,21 +82,25 @@ export function AnnualDocuments({ year, ownerId, ownerName, approve, approvalDis
       : <button className="secondary-action" disabled type="button">{label}</button>;
   }
 
-  const statusLabel = (ready: boolean, readyLabel: string) =>
-    eligible && ready ? readyLabel : eligible && !status && !error ? "Checking status…" : "In progress";
+  const statusLabel = (ready: boolean, readyLabel: string, waitingLabel: string) =>
+    eligible && ready ? readyLabel : !eligible ? "Not available for this year" :
+      error ? "Status unavailable" : !status ? "Checking status…" : waitingLabel;
+
+  const summaryUrl = `${url}&download=summary&inline=1`;
+  const formUrl = `${url}&download=1099&inline=1`;
 
   if (approve) return (
     <>
       <button type="button" className="secondary-action" aria-expanded={adminOpen} aria-controls="admin-annual-portal-documents"
         onClick={() => setAdminOpen((open) => !open)}>
-        <FileText size={16} /> Portal documents {adminOpen ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
+        <FileText size={16} /> Publish and Manage Portal Documents {adminOpen ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
       </button>
       {adminOpen && <section id="admin-annual-portal-documents" className="annual-admin-documents-panel" aria-label={`Portal documents for ${year}`}>
         <div className="annual-admin-document-row">
           <div>
             <strong>Annual summary</strong>
             {status?.summaryNeedsRepublish && <small>Replace the saved summary to apply the current owner visibility settings.</small>}
-            <small>{status?.summaryInactive ? "Inactive" : statusLabel(!!status?.summary, "Approved")}</small>
+            <small>{status?.summaryInactive ? "Inactive" : statusLabel(!!status?.summary, "Published", "Awaiting Publication")}</small>
           </div>
           <div className="annual-admin-document-buttons">
             {eligible && status?.summary && <a className="secondary-action small" href={`${url}&download=summary`}
@@ -105,14 +109,14 @@ export function AnnualDocuments({ year, ownerId, ownerName, approve, approvalDis
               onClick={async () => {
                 if (!window.confirm(`Approve and publish the ${year} annual summary to ${ownerName || "the selected owner"} in the owner portal?`)) return;
                 if (await approve()) setRevision((value) => value + 1);
-              }}>{status?.summary || status?.summaryInactive ? "Replace summary" : "Approve"}</button>
+              }}>{status?.summary || status?.summaryInactive ? "Replace Published Summary" : "Publish Annual Summary"}</button>
             {visibilityButton("summary", status?.summary, status?.summaryInactive)}
           </div>
         </div>
         <div className="annual-admin-document-row">
           <div>
             <strong>Official 1099</strong>
-            <small>{status?.official1099Inactive ? "Inactive" : statusLabel(!!status?.official1099, "Available")}</small>
+            <small>{status?.official1099Inactive ? "Inactive" : statusLabel(!!status?.official1099, "Available", "Awaiting Form Upload")}</small>
           </div>
           <div className="annual-admin-document-buttons">
             {eligible && status?.official1099 && <a className="secondary-action small" href={`${url}&download=1099`}
@@ -135,18 +139,27 @@ export function AnnualDocuments({ year, ownerId, ownerName, approve, approvalDis
   );
 
   return (
-    <section className="annual-document-actions" aria-label={`Annual documents for ${year}`}>
-      {kind !== "1099" && <div>
-        {download("summary", eligible && !!status?.summary, `Download Annual Summary ${year}`)}
-        {eligible && status?.summary && <a className="secondary-action" href={`${url}&download=summary&inline=1`}
-          target="_blank" rel="noopener">View or print Annual Summary</a>}
-        <small>{statusLabel(!!status?.summary, "Approved")}</small>
+    <>
+      <section className="annual-document-actions owner-annual-documents" aria-label={`Annual documents for ${year}`}>
+        <div>
+          {download("summary", eligible && !!status?.summary, `Download Annual Summary ${year}`)}
+          <small>{statusLabel(!!status?.summary, "Published", "Awaiting Publication")}</small>
+        </div>
+        <div>
+          {download("1099", eligible && !!status?.official1099, `Download 1099-MISC ${year}`)}
+          <small>{statusLabel(!!status?.official1099, "Available", "Awaiting Form Upload")}</small>
+        </div>
+        {error && <p role="alert">{error}</p>}
+      </section>
+      {preview && eligible && status?.summary && <section className="owner-annual-pdf">
+        <a className="icon-button owner-annual-print" href={summaryUrl} target="_blank" rel="noopener"
+          aria-label="Print Annual Summary" title="Print Annual Summary"><Printer size={20} /></a>
+        <iframe src={summaryUrl} title={`Annual Owner Summary ${year}`} />
+      </section>}
+      {preview && eligible && status?.official1099 && <div className="owner-annual-form-print">
+        <a className="icon-button" href={formUrl} target="_blank" rel="noopener"
+          aria-label="Print 1099-MISC" title="Print 1099-MISC"><Printer size={20} /></a>
       </div>}
-      {kind !== "summary" && <div>
-        {download("1099", eligible && !!status?.official1099, `Download 1099-${year}`)}
-        <small>{statusLabel(!!status?.official1099, "Available")}</small>
-      </div>}
-      {error && <p role="alert">{error}</p>}
-    </section>
+    </>
   );
 }

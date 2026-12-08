@@ -11,7 +11,7 @@ import { calendarCells, nyCalendarToday } from "@/lib/owner-request-dates";
 
 const portalViews = [
   ["statements", "Statements", FileText], ["calendar", "See Calendar", CalendarDays],
-  ["annual", "Annual Reports", FolderOpen], ["stay", "Request A Stay", House],
+  ["annual", "Overview", FolderOpen], ["1099", "1099-MISC", FileText], ["stay", "Request A Stay", House],
   ["message", "Contact Us", Mail]
 ] as const;
 
@@ -29,9 +29,6 @@ function splitStatement(report: PortalReport) {
   document.querySelector("[data-annual-summary-in-header]")?.removeAttribute("data-annual-summary-in-header");
   return { grossOverview, netOverview, html: document.body.innerHTML };
 }
-
-const annualViews = [["overview", "Annual Overview"], ["1099", "1099-MISC"], ["summary", "Annual Summary PDF"]] as const;
-type AnnualView = typeof annualViews[number][0];
 
 function AnnualOverview({ statement }: { statement: ReturnType<typeof splitStatement> }) {
   if (!statement.grossOverview && !statement.netOverview) return <p>No annual overview is available for this year.</p>;
@@ -146,7 +143,6 @@ export function OwnerPortal({ user }: { user: SessionUser }) {
   const [year, setYear] = useState(currentYear);
   const [month, setMonth] = useState(String(currentMonth));
   const [annualYear, setAnnualYear] = useState(currentYear);
-  const [annualView, setAnnualView] = useState<AnnualView>("overview");
   const [annualOverview, setAnnualOverview] = useState<{ year: number; report: PortalReport }>();
   const [annualError, setAnnualError] = useState("");
   const [calendarYear, setCalendarYear] = useState(currentYear);
@@ -164,7 +160,6 @@ export function OwnerPortal({ user }: { user: SessionUser }) {
   const yearOptions = Array.from({ length: Math.max(2, currentYear - 2026 + 2) }, (_, index) => 2026 + index);
   const selectedMonth = month === "full-year" ? currentMonth : Number(month);
   function navigate(next: PortalView | null) {
-    if (next === "annual") setAnnualView("overview");
     setView(next);
     window.scrollTo({ top: 0 });
   }
@@ -196,7 +191,7 @@ export function OwnerPortal({ user }: { user: SessionUser }) {
   }, [year, month]);
 
   useEffect(() => {
-    if (view !== "annual" || annualView !== "overview" || annualYear === year || annualOverview?.year === annualYear) return;
+    if (view !== "annual" || annualYear === year || annualOverview?.year === annualYear) return;
     const controller = new AbortController();
     setAnnualError("");
     api<{ portal: PortalData }>(`/api/owner-portal?year=${annualYear}&month=${annualYear === currentYear ? currentMonth : 12}`,
@@ -204,7 +199,7 @@ export function OwnerPortal({ user }: { user: SessionUser }) {
       .then(({ portal }) => setAnnualOverview({ year: annualYear, report: portal.report }))
       .catch((err: Error) => { if (!controller.signal.aborted) setAnnualError(err.message); });
     return () => controller.abort();
-  }, [annualOverview?.year, annualView, annualYear, currentMonth, currentYear, view, year]);
+  }, [annualOverview?.year, annualYear, currentMonth, currentYear, view, year]);
 
   useEffect(() => {
     setCalendarYear(year);
@@ -317,7 +312,7 @@ export function OwnerPortal({ user }: { user: SessionUser }) {
     .map((part) => part[0]).join("").toUpperCase();
 
   return (
-    <main className="owner-statement-shell owner-portal-workspace">
+    <main className={`owner-statement-shell owner-portal-workspace${view === "annual" ? " owner-overview-print-page" : ""}`}>
       <div className="owner-portal-layout">
         <aside className="side-nav admin-side-nav owner-portal-sidebar">
           <p className="owner-portal-sidebar-greeting">{portalGreeting()}</p>
@@ -341,21 +336,21 @@ export function OwnerPortal({ user }: { user: SessionUser }) {
           {!view && user.role === "owner" && <OwnerAnnouncements />}
         <section className="owner-portal-frame" key={view}>
           {error && <div className="message error" role="alert">{error}</div>}
-          {view === "annual" && <section>
+          {(view === "annual" || view === "1099") && <section>
             <div className="owner-annual-controls">
-              <div className="owner-annual-options" role="group" aria-label="Annual reports">
-                {annualViews.map(([key, label]) => <button key={key} type="button"
-                  className={annualView === key ? "primary-action" : "secondary-action"}
-                  aria-pressed={annualView === key} onClick={() => setAnnualView(key)}>{label}</button>)}
-              </div>
               <label>Report Year<select value={annualYear} onChange={(event) => setAnnualYear(Number(event.target.value))}>
-                {yearOptions.filter((option) => option <= currentYear).map((option) => <option key={option}>{option}</option>)}
+                {yearOptions.map((option) => <option key={option}>{option}</option>)}
               </select></label>
+              {view === "annual" && <button className="icon-button owner-annual-print" type="button"
+                aria-label="Print Overview" title="Print Overview" disabled={!selectedOverview || !(selectedOverview.grossOverview || selectedOverview.netOverview)}
+                onClick={() => window.print()}><Printer size={20} /></button>}
             </div>
-            {annualView === "overview" ? (
-              selectedOverview ? <AnnualOverview statement={selectedOverview} /> :
-                (annualError || (year === annualYear && error)) ? <p role="alert">{annualError || error}</p> : <p role="status">Loading annual overview…</p>
-            ) : <AnnualDocuments key={`${annualYear}-${annualView}`} year={annualYear} kind={annualView} />}
+            {view === "annual" ? (
+              <div className="report-document owner-overview-document">
+                {selectedOverview ? <AnnualOverview statement={selectedOverview} /> :
+                  (annualError || (year === annualYear && error)) ? <p role="alert">{annualError || error}</p> : <p role="status">Loading annual overview…</p>}
+              </div>
+            ) : <AnnualDocuments key={annualYear} year={annualYear} preview />}
           </section>}
           {view === "profile" && <OwnerProfile />}
           {!data && busy && (view === "calendar" || view === "stay" || view === "message") && <p role="status">Loading property details…</p>}
