@@ -2774,7 +2774,7 @@ export function DashboardApp({ user }: { user: SessionUser }) {
                     locked={!!statementLock?.locked} onSaved={() => runReport({ preservePosition: true })} />}
                 <div className="statement-preview-frame">
                   {adminAnnual && taxIdError && <p role="alert">{taxIdError}</p>}
-                  <div ref={reportPreviewRef} className={isAdmin && (statementActive || annual1099Active) ? "report-preview admin-statement-preview" : "report-preview"}
+                  <div ref={reportPreviewRef} className={isAdmin && (statementActive || annual1099Active) ? "report-preview statement-report-preview" : "report-preview"}
                     data-statement-locked={statementLock?.locked && statementMatches() ? "true" : undefined} dangerouslySetInnerHTML={statementHtml} />
                 </div>
               </section>

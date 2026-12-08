@@ -17,20 +17,17 @@ const portalViews = [
 
 type PortalView = typeof portalViews[number][0] | "profile";
 
-function splitStatement(report: PortalReport) {
+function statementOverview(report: PortalReport) {
   const document = new DOMParser().parseFromString(report.html, "text/html");
   const gross = document.querySelector(".owner-statement-gross");
   const annual = document.querySelector(".statement-year-to-date");
   const grossOverview = gross?.outerHTML || "";
   gross?.remove();
   const netOverview = annual?.outerHTML || "";
-  annual?.remove();
-  document.querySelectorAll(".annual-report-hero > .net-accommodation-note").forEach((node) => node.remove());
-  document.querySelector("[data-annual-summary-in-header]")?.removeAttribute("data-annual-summary-in-header");
-  return { grossOverview, netOverview, html: document.body.innerHTML };
+  return { grossOverview, netOverview };
 }
 
-function AnnualOverview({ statement }: { statement: ReturnType<typeof splitStatement> }) {
+function AnnualOverview({ statement }: { statement: ReturnType<typeof statementOverview> }) {
   if (!statement.grossOverview && !statement.netOverview) return <p>No annual overview is available for this year.</p>;
   return <section className="owner-portal-home-overviews" aria-label="Annual overview">
     {[statement.grossOverview, statement.netOverview].filter(Boolean).map((html, index) =>
@@ -308,8 +305,8 @@ export function OwnerPortal({ user }: { user: SessionUser }) {
 
   const selectedProperty = data?.calendarProperties.find((property) => property.name === calendarProperty);
 
-  const statement = useMemo(() => data ? splitStatement(data.report) : null, [data]);
-  const archivedOverview = useMemo(() => annualOverview ? splitStatement(annualOverview.report) : null, [annualOverview]);
+  const statement = useMemo(() => data ? statementOverview(data.report) : null, [data]);
+  const archivedOverview = useMemo(() => annualOverview ? statementOverview(annualOverview.report) : null, [annualOverview]);
   const selectedOverview = year === annualYear ? (busy ? null : statement) : annualOverview?.year === annualYear ? archivedOverview : null;
   const profileName = data?.owner.greetingName || (data?.owner.name || user.displayName || "").trim().split(/\s+/)[0] || "Profile";
   const initials = (data?.owner.name || user.displayName || user.email).trim().split(/\s+/)
@@ -414,8 +411,8 @@ export function OwnerPortal({ user }: { user: SessionUser }) {
       </section>
       <section className="owner-statement-stage" aria-busy={busy}>
         {busy && <div className="owner-statement-status"><FileText size={20} /> Loading statement…</div>}
-        {!busy && statement && <div className={`report-preview owner-statement-preview${data?.calendarProperties.length === 1 ? " owner-statement-single-property" : ""}`}
-          dangerouslySetInnerHTML={{ __html: statement.html }} />}
+        {!busy && data && <div className="report-preview statement-report-preview"
+          dangerouslySetInnerHTML={{ __html: data.report.html }} />}
       </section>
       </>}
 

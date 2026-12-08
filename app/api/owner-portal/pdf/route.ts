@@ -2,7 +2,6 @@ import { NextRequest } from "next/server";
 import { assertOwnerAccess, assertUser, isPrimaryAdmin } from "@/lib/auth";
 import { loadOwnerPortal } from "@/lib/owner-portal";
 import { renderPdf } from "@/lib/reporting/render-pdf";
-import { stripReportEditControls } from "@/lib/reporting/sanitize";
 
 export const runtime = "nodejs";
 export const maxDuration = 60;
@@ -25,7 +24,7 @@ export async function GET(req: NextRequest) {
         : new Date().getMonth() + 1;
     const portal = await loadOwnerPortal(ownerId, year, month);
     const overviewOnly = req.nextUrl.searchParams.get("overview") === "1";
-    const pdf = await renderPdf(stripReportEditControls(portal.report.html),
+    const pdf = await renderPdf(portal.report.html,
       overviewOnly ? `Financial Overview ${year}` : portal.report.title, overviewOnly);
     const period = month ? `${year}-${String(month).padStart(2, "0")}` : String(year);
     const ownerName = portal.owner.name.replace(/[^a-z0-9]+/gi, "-").replace(/^-|-$/g, "") || "owner";

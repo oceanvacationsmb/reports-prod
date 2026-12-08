@@ -12,8 +12,8 @@ const schema = z.object({
   phone: z.string().trim().max(40),
   mailingAddress: z.string().trim().max(500),
   ein: z.string().trim().regex(/^(?:[0-9]{2}-?[0-9]{7})?$/),
-  currentPassword: z.string().min(1).max(200),
-  password: z.union([z.literal(""), z.string().min(10).refine((value) => Buffer.byteLength(value) <= 72)])
+  currentPassword: z.string().max(200).default(""),
+  password: z.union([z.literal(""), z.string().min(10).refine((value) => Buffer.byteLength(value) <= 72)]).default("")
 });
 
 function problem(message: string, status: number) {
@@ -47,7 +47,10 @@ export async function PATCH(req: NextRequest) {
     const parsed = schema.safeParse(await req.json());
     if (!parsed.success) throw problem("Check the email, EIN and password fields. New passwords need at least 10 characters.", 400);
     const { email, phone, mailingAddress, ein, currentPassword, password } = parsed.data;
-    if (!await verifyPassword(currentPassword, login.passwordHash)) throw problem("The current password is incorrect.", 403);
+    const changesSensitiveFields = email !== login.email || Boolean(ein || password);
+    if (changesSensitiveFields && (!currentPassword || !await verifyPassword(currentPassword, login.passwordHash))) {
+      throw problem("Enter your current password to change your email, EIN, or password.", 403);
+    }
     const tax = ownerTinUpdate(ein, "EIN");
     const passwordHash = password ? await hashPassword(password) : login.passwordHash;
     const session = await db.startSession();

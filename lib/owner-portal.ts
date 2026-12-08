@@ -1,5 +1,5 @@
 import { ownerGrossSummaryVisible, ownerReportVisibility } from "@/lib/owner-report-visibility";
-import { ownerStatementHtml } from "@/lib/reporting/sanitize";
+import { ownerStatementHtml, stripReportEditControls } from "@/lib/reporting/sanitize";
 import { connectDb } from "@/lib/db";
 import { getGuestyReservations } from "@/lib/guesty";
 import { reservationQueryForPeriod } from "@/lib/reporting/reservation-query";
@@ -182,7 +182,7 @@ export async function loadOwnerPortal(ownerId: string, year: number, month?: num
     }
   }
 
-  report.html = ownerStatementHtml(report.html, visibility.propertyProgress, visibility.detailedStatement, ownerGrossSummaryVisible(owner));
+  report.html = stripReportEditControls(ownerStatementHtml(report.html, visibility.propertyProgress, visibility.detailedStatement, ownerGrossSummaryVisible(owner)));
   // The portal extracts the overview from the same visibility-filtered HTML as the statement.
   delete report.performanceHtml;
   delete report.yearToDateHtml;

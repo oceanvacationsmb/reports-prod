@@ -37,7 +37,7 @@ export function OwnerRequestDialog({ properties, cleaningFee, kind }: Props) {
   const [availabilityError, setAvailabilityError] = useState("");
   const [submitError, setSubmitError] = useState("");
   const [sending, setSending] = useState(false);
-  const [sent, setSent] = useState<{ test: boolean }>();
+  const [sent, setSent] = useState(false);
   const quotedFee = properties.find((item) => item.name === property)?.cleaningFee ?? cleaningFee;
   const [yearNumber, monthNumber] = month.split("-").map(Number);
   const blocked = years[yearNumber];
@@ -87,10 +87,11 @@ export function OwnerRequestDialog({ properties, cleaningFee, kind }: Props) {
       const details = kind === "general" ? { message } : {
         property, ...dates, agreed, cleaningFeeCents: Math.round(quotedFee * 100)
       };
-      setSent(await requestJson<{ test: boolean }>("/api/owner-portal/requests", {
+      await requestJson("/api/owner-portal/requests", {
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ kind, id: requestId, ...details })
-      }));
+      });
+      setSent(true);
     } catch (error) {
       setSubmitError(error instanceof Error ? error.message : "The request could not be sent.");
     } finally {
@@ -101,7 +102,7 @@ export function OwnerRequestDialog({ properties, cleaningFee, kind }: Props) {
   return (
       <form className="editor-panel owner-portal-form" onSubmit={submit}>
         <h2>{kind === "stay" ? "Request A Stay" : "Contact Us"}</h2>
-        {sent ? <p role="status">{sent.test ? "Test request sent to Ocean Vacations." : "Your request was sent to Ocean Vacations."}</p> : <>
+        {sent ? <p role="status">Thank You ! Message Sent!</p> : <>
           {kind === "general" ? <label>
             Message
             <textarea rows={5} maxLength={4000} required value={message} onChange={(event) => setMessage(event.target.value)} />

@@ -2054,7 +2054,7 @@ select:disabled {
   font-weight: 700;
 }
 
-.owner-statement-preview .report-document {
+.owner-portal-workspace .statement-report-preview .report-document {
   min-width: 0;
 }
 
@@ -2115,7 +2115,7 @@ select:disabled {
     font-size: 0.62rem;
   }
 
-  .owner-statement-preview .report-document {
+  .owner-portal-workspace .statement-report-preview .report-document {
     padding: 16px;
   }
 }
@@ -4914,7 +4914,7 @@ tr:last-child td {
 }
 
 @media screen {
-  .admin-statement-preview .report-hero > h1 {
+  .statement-report-preview .report-hero > h1 {
     display: none;
   }
 }
@@ -5671,9 +5671,6 @@ a.closeout-document {
   margin-bottom: 1rem;
 }
 
-.owner-statement-single-property .property-header {
-  display: none;
-}
 
 .owner-visibility-settings {
   display: grid;
@@ -6153,7 +6150,7 @@ a.closeout-document {
   .owner-portal-sidebar.side-nav { position: static; width: 100%; }
   .owner-portal-sidebar.side-nav .dashboard-navigation { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .owner-portal-home-overviews { grid-template-columns: minmax(0, 1fr); }
-  .owner-portal-workspace .owner-statement-preview .report-document { min-width: 0; }
+  .owner-portal-workspace .statement-report-preview .report-document { min-width: 0; }
 }
 
 .owner-portal-sidebar-greeting { margin: 0; padding-inline: 12px; font-size: 0.88rem; }
