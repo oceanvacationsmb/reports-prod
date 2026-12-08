@@ -6225,8 +6225,20 @@ a.closeout-document {
 .owner-portal-home-summary :is(.payout-statement-lines, .owner-statement-gross > dl) > div:nth-child(odd) {
   background: #eee;
 }
-.owner-portal-home-summary .net-accommodation-note { margin: 0.75rem 0 0; }
+.owner-portal-home-summary :is(.owner-statement-gross, .statement-year-to-date) > .net-accommodation-note {
+  border: 1px solid #a12723;
+  border-radius: 0.25rem;
+  padding: 0.35rem 0.5rem;
+  margin: 0.75rem 0 0;
+  text-align: left;
+}
 .owner-portal-sidebar .owner-nav-divider { border-top: 1px solid #ffffff55; padding-top: 0.5rem; }
 @media print {
   .owner-overview-document .owner-portal-home-summary { break-inside: avoid-page; }
+}
+
+.owner-overview-more[aria-expanded="true"] svg { transform: rotate(180deg); }
+.owner-expanded-annual-review { margin-top: 1rem; min-width: 0; }
+@media print {
+  .owner-overview-print-page .owner-expanded-annual-review { display: none !important; }
 }

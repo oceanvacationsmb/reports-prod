@@ -6,13 +6,14 @@ import { nyCalendarToday } from "@/lib/owner-request-dates";
 
 type Status = { summary: boolean; official1099: boolean; summaryInactive?: boolean; summaryNeedsRepublish?: boolean; official1099Inactive?: boolean };
 
-export function AnnualDocuments({ year, ownerId, ownerName, approve, approvalDisabled, preview }: {
+export function AnnualDocuments({ year, ownerId, ownerName, approve, approvalDisabled, preview, reviewOnly }: {
   year: number;
   ownerId?: string;
   ownerName?: string;
   approve?: () => Promise<boolean>;
   approvalDisabled?: boolean;
   preview?: boolean;
+  reviewOnly?: boolean;
 }) {
   const [adminOpen, setAdminOpen] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
@@ -138,6 +139,18 @@ export function AnnualDocuments({ year, ownerId, ownerName, approve, approvalDis
     </>
   );
 
+  const review = eligible && status?.summary ? <section className="owner-annual-pdf">
+    <a className="icon-button owner-annual-print" href={summaryUrl} target="_blank" rel="noopener"
+      aria-label="Open annual review PDF" title="Open annual review PDF"><Printer size={20} /></a>
+    <iframe src={summaryUrl} title={`Annual Owner Summary ${year}`} />
+  </section> : null;
+
+  if (reviewOnly) {
+    return review || <p role={error ? "alert" : "status"}>
+      {error || statusLabel(false, "", "The annual review is awaiting publication.")}
+    </p>;
+  }
+
   return (
     <>
       <section className="annual-document-actions owner-annual-documents" aria-label={`Annual documents for ${year}`}>
@@ -151,11 +164,7 @@ export function AnnualDocuments({ year, ownerId, ownerName, approve, approvalDis
         </div>
         {error && <p role="alert">{error}</p>}
       </section>
-      {preview && eligible && status?.summary && <section className="owner-annual-pdf">
-        <a className="icon-button owner-annual-print" href={summaryUrl} target="_blank" rel="noopener"
-          aria-label="Print Annual Summary" title="Print Annual Summary"><Printer size={20} /></a>
-        <iframe src={summaryUrl} title={`Annual Owner Summary ${year}`} />
-      </section>}
+      {preview && review}
       {preview && eligible && status?.official1099 && <div className="owner-annual-form-print">
         <a className="icon-button" href={formUrl} target="_blank" rel="noopener"
           aria-label="Print 1099-MISC" title="Print 1099-MISC"><Printer size={20} /></a>

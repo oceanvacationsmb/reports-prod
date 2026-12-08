@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { CalendarDays, ChartNoAxesCombined, ChevronLeft, ChevronRight, Download, FileText, House, LogOut, Mail, Moon, Printer } from "lucide-react";
+import { CalendarDays, ChartNoAxesCombined, ChevronDown, ChevronLeft, ChevronRight, Download, FileText, House, LogOut, Mail, Moon, Printer } from "lucide-react";
 import type { SessionUser } from "@/lib/types";
 import { AnnualDocuments } from "@/components/AnnualDocuments";
 import { OwnerAnnouncements } from "@/components/OwnerMessenger";
@@ -143,6 +143,7 @@ export function OwnerPortal({ user }: { user: SessionUser }) {
   const [year, setYear] = useState(currentYear);
   const [month, setMonth] = useState(String(currentMonth));
   const [annualYear, setAnnualYear] = useState(currentYear);
+  const [reviewOpen, setReviewOpen] = useState(false);
   const [annualOverview, setAnnualOverview] = useState<{ year: number; report: PortalReport }>();
   const [annualError, setAnnualError] = useState("");
   const [calendarYear, setCalendarYear] = useState(currentYear);
@@ -160,6 +161,7 @@ export function OwnerPortal({ user }: { user: SessionUser }) {
   const yearOptions = Array.from({ length: Math.max(2, currentYear - 2026 + 2) }, (_, index) => 2026 + index);
   const selectedMonth = month === "full-year" ? currentMonth : Number(month);
   function navigate(next: PortalView | null) {
+    if (next !== "annual") setReviewOpen(false);
     setView(next);
     window.scrollTo({ top: 0 });
   }
@@ -345,6 +347,11 @@ export function OwnerPortal({ user }: { user: SessionUser }) {
                 {yearOptions.map((option) => <option key={option}>{option}</option>)}
               </select></label>
               {view === "annual" && <div className="owner-statement-export">
+                <button className="secondary-action owner-overview-more" type="button"
+                  aria-expanded={reviewOpen} aria-controls="owner-expanded-annual-review"
+                  onClick={() => setReviewOpen((open) => !open)}>
+                  {reviewOpen ? "Less" : "More"} <ChevronDown size={16} aria-hidden="true" />
+                </button>
                 <button className="icon-button" type="button" aria-label="Download Financial Overview" title="Download Financial Overview"
                   disabled={pdfBusy || !selectedOverview || !(selectedOverview.grossOverview || selectedOverview.netOverview)}
                   onClick={() => void downloadPdf(true)}><Download size={20} /></button>
@@ -354,10 +361,16 @@ export function OwnerPortal({ user }: { user: SessionUser }) {
               </div>}
             </div>
             {view === "annual" ? (
-              <div className="report-document owner-overview-document">
-                {selectedOverview ? <AnnualOverview statement={selectedOverview} /> :
-                  (annualError || (year === annualYear && error)) ? <p role="alert">{annualError || error}</p> : <p role="status">Loading annual overview…</p>}
-              </div>
+              <>
+                <div className="report-document owner-overview-document">
+                  {selectedOverview ? <AnnualOverview statement={selectedOverview} /> :
+                    (annualError || (year === annualYear && error)) ? <p role="alert">{annualError || error}</p> : <p role="status">Loading annual overview…</p>}
+                </div>
+                <section className="owner-expanded-annual-review report-document" id="owner-expanded-annual-review"
+                  aria-label="Full annual review" hidden={!reviewOpen}>
+                  {reviewOpen && <AnnualDocuments key={annualYear} year={annualYear} reviewOnly />}
+                </section>
+              </>
             ) : <AnnualDocuments key={annualYear} year={annualYear} preview />}
           </section>}
           {view === "profile" && <OwnerProfile />}
