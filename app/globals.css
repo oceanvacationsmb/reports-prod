@@ -6267,10 +6267,11 @@ a.closeout-document {
 }
 
 .owner-portal-mobile-bar,
+.admin-mobile-bar,
 .owner-mobile-full-report { display: none; }
 
 @media screen and (max-width: 760px) {
-  .owner-portal-mobile-bar {
+  :is(.owner-portal-mobile-bar, .admin-mobile-bar) {
     display: flex;
     align-items: center;
     gap: 0.75rem;
@@ -6280,7 +6281,7 @@ a.closeout-document {
     border-radius: var(--radius);
     background: var(--panel);
   }
-  .owner-portal-mobile-bar .icon-button { flex: 0 0 auto; }
+  :is(.owner-portal-mobile-bar, .admin-mobile-bar) .icon-button { flex: 0 0 auto; }
   .owner-portal-sidebar.side-nav[data-mobile-open="false"] { display: none; }
   .owner-portal-sidebar.side-nav .dashboard-navigation { grid-template-columns: minmax(0, 1fr); }
   .owner-portal-sidebar .dashboard-navigation .dashboard-nav-group > button {
@@ -6332,4 +6333,35 @@ a.closeout-document {
   .owner-portal-workspace .owner-annual-pdf iframe { display: none; }
   .owner-portal-workspace .owner-mobile-full-report { display: inline-flex; }
   .owner-portal-workspace .owner-annual-pdf { display: flex; align-items: center; flex-wrap: wrap; }
+}
+
+@media screen and (max-width: 760px) {
+  .admin-mobile-bar { margin: 0.5rem 0.65rem; }
+  .admin-mobile-bar strong { min-width: 0; overflow-wrap: anywhere; }
+  .admin-workspace > .admin-side-nav[data-mobile-open="false"] { display: none; }
+  .admin-workspace > .admin-side-nav[data-mobile-open="true"] {
+    display: flex;
+    max-height: min(65dvh, 32rem);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+  .admin-workspace > .admin-side-nav .dashboard-navigation {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    flex: 0 0 auto;
+    overflow: visible;
+  }
+  .admin-workspace > .admin-side-nav .dashboard-navigation .dashboard-nav-group > button,
+  .admin-workspace > .admin-side-nav :is(.dashboard-home, .logout-button) {
+    display: grid;
+    grid-template-columns: 18px minmax(0, 1fr) auto;
+    width: 100%;
+    min-height: 42px;
+    gap: 0.65rem;
+    padding-inline: 0.65rem;
+    align-items: center;
+    text-align: left;
+    font-size: 0.94rem;
+  }
+  .admin-workspace > .admin-side-nav .dashboard-nav-submenu button { align-items: start; text-align: left; }
 }

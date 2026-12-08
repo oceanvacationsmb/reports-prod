@@ -17,6 +17,7 @@ import {
   Lock,
   Unlock,
   LogOut,
+  Menu,
   Plus,
   Save,
   Settings,
@@ -366,6 +367,18 @@ export function DashboardApp({ user }: { user: SessionUser }) {
   if (!isAdmin) return <OwnerPortal user={user} />;
 
   const [tab, setTab] = useState<TabKey | null>(user.role === "admin" ? null : "reports");
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
+  const mobileMenuButton = useRef<HTMLButtonElement>(null);
+
+  function selectDashboardPage(next: TabKey | null) {
+    setTab(next);
+    if (mobileNavOpen) {
+      setMobileNavOpen(false);
+      window.scrollTo({ top: 0 });
+      mobileMenuButton.current?.focus({ preventScroll: true });
+    }
+  }
+
   const [archiveOwnerId, setArchiveOwnerId] = useState("");
   const [statementArchive, setStatementArchive] = useState<{
     ownerId: string;
@@ -2297,9 +2310,24 @@ export function DashboardApp({ user }: { user: SessionUser }) {
       links: [["simpleReports", "GRI"], ["saved", "Saved"]] }
   ];
   return (
-    <main className="app-shell admin-workspace">
-      <aside className={isAdmin ? "side-nav admin-side-nav" : "side-nav"}>
-        <button className="nav-brand dashboard-home" type="button" onClick={() => setTab(null)} aria-label="Dashboard home">
+    <main className="app-shell admin-workspace" onKeyDown={(event) => {
+      if (event.key === "Escape" && mobileNavOpen) {
+        setMobileNavOpen(false);
+        mobileMenuButton.current?.focus();
+      }
+    }}>
+      {isAdmin && <div className="admin-mobile-bar">
+        <button ref={mobileMenuButton} type="button" className="icon-button"
+          aria-controls="admin-dashboard-menu" aria-expanded={mobileNavOpen}
+          aria-label={mobileNavOpen ? "Close navigation menu" : "Open navigation menu"}
+          onClick={() => setMobileNavOpen((current) => !current)}>
+          {mobileNavOpen ? <X size={22} aria-hidden="true" /> : <Menu size={22} aria-hidden="true" />}
+        </button>
+        <strong>{tab ? adminSectionTitles[tab] : "Dashboard"}</strong>
+      </div>}
+      <aside id="admin-dashboard-menu" data-mobile-open={isAdmin ? mobileNavOpen : undefined}
+        className={isAdmin ? "side-nav admin-side-nav" : "side-nav"}>
+        <button className="nav-brand dashboard-home" type="button" onClick={() => selectDashboardPage(null)} aria-label="Dashboard home">
           <Home size={22} />
           <span>Ocean</span>
         </button>
@@ -2311,7 +2339,7 @@ export function DashboardApp({ user }: { user: SessionUser }) {
             {key === "legacyStatements" && <ToolBoxNav refreshKey={tab} />}
             <div className={`dashboard-nav-group${key === "settings" || key === "legacyStatements" ? " dashboard-nav-divider" : ""}`}>
               <button type="button" className={active ? "active" : ""} aria-expanded={links.length ? openNav.includes(key) : undefined} aria-current={!links.length && active ? "page" : undefined} onClick={() => {
-                if (!links.length) setTab(key);
+                if (!links.length) selectDashboardPage(key);
                 else setOpenNav((current) => current.includes(key) ? current.filter((section) => section !== key) : [...current, key]);
               }}>
                 <Icon size={18} />
@@ -2350,7 +2378,7 @@ export function DashboardApp({ user }: { user: SessionUser }) {
                             setArchiveOwnerId(selectedOwnerId);
                           }
                           if (link === "closeouts" && tab !== "closeouts") setCloseoutMonthChoice("");
-                          setTab(link === "summary" || link === "annual1099" ? "reports" : link);
+                          selectDashboardPage(link === "summary" || link === "annual1099" ? "reports" : link);
                         }}>
                         {title}
                       </button>
@@ -2365,11 +2393,11 @@ export function DashboardApp({ user }: { user: SessionUser }) {
                       {expenseSettingsOpen && (
                         <div className="dashboard-nav-submenu" role="group" aria-label="Expenses Settings">
                           <button type="button" className={tab === "vendorSettings" ? "active" : ""}
-                            aria-current={tab === "vendorSettings" ? "page" : undefined} onClick={() => setTab("vendorSettings")}>
+                            aria-current={tab === "vendorSettings" ? "page" : undefined} onClick={() => selectDashboardPage("vendorSettings")}>
                             Vendor Settings
                           </button>
                           <button type="button" className={tab === "expenseTypeSettings" ? "active" : ""}
-                            aria-current={tab === "expenseTypeSettings" ? "page" : undefined} onClick={() => setTab("expenseTypeSettings")}>
+                            aria-current={tab === "expenseTypeSettings" ? "page" : undefined} onClick={() => selectDashboardPage("expenseTypeSettings")}>
                             Type
                           </button>
                         </div>
