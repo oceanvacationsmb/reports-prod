@@ -24,6 +24,10 @@ function labelOwnerTables(root: ParentNode) {
     const headers = Array.from(table.tHead?.rows[0]?.cells ?? [], (cell) => cell.textContent?.trim() || "");
     if (!headers.length) continue;
     table.classList.add("owner-mobile-table");
+    const dateColumns = headers.map((header) => /^check[- ]?(in|out)$/i.test(header));
+    Array.from(table.tHead?.rows[0]?.cells ?? []).forEach((cell, index) => {
+      if (dateColumns[index]) cell.classList.add("owner-statement-date");
+    });
     const sections = [...table.tBodies, ...(table.tFoot ? [table.tFoot] : [])];
     for (const section of sections) {
       for (const row of section.rows) {
@@ -31,6 +35,7 @@ function labelOwnerTables(root: ParentNode) {
         for (const cell of row.cells) {
           if (cell.tagName === "TD" && cell.colSpan === 1 && cell.textContent?.trim()) {
             cell.dataset.mobileLabel = headers[column] || "";
+            if (dateColumns[column]) cell.classList.add("owner-statement-date");
           }
           column += cell.colSpan;
         }
@@ -202,10 +207,36 @@ export function OwnerPortal({ user }: { user: SessionUser }) {
   const [invoiceIndex, setInvoiceIndex] = useState(0);
   const invoiceDialog = useRef<HTMLDialogElement>(null);
   const currentInvoice = invoices[invoiceIndex];
-  const downloadInvoice = currentInvoice ? new URL(currentInvoice) : undefined;
-  if (downloadInvoice && downloadInvoice.origin === window.location.origin && /^\/api\/invoices\//.test(downloadInvoice.pathname)) {
-    downloadInvoice.searchParams.set("download", "1");
+  const [invoiceDownloadBusy, setInvoiceDownloadBusy] = useState(false);
+  const [invoiceDownloadError, setInvoiceDownloadError] = useState("");
+
+  async function downloadInvoice(url: string) {
+    setInvoiceDownloadBusy(true);
+    setInvoiceDownloadError("");
+    try {
+      const source = new URL(url);
+      if (source.origin === window.location.origin && /^\/api\/invoices\//.test(source.pathname)) {
+        source.searchParams.set("download", "1");
+      }
+      const response = await fetch(source);
+      if (!response.ok) throw new Error("Invoice unavailable");
+      const file = await response.blob();
+      const filename = downloadFilename(response, decodeURIComponent(source.pathname.split("/").pop() || "invoice"));
+      const objectUrl = URL.createObjectURL(file);
+      const link = document.createElement("a");
+      link.href = objectUrl;
+      link.download = filename;
+      document.body.append(link);
+      link.click();
+      link.remove();
+      window.setTimeout(() => URL.revokeObjectURL(objectUrl), 30000);
+    } catch {
+      setInvoiceDownloadError("This invoice could not be downloaded here. Open it in a new tab to save it.");
+    } finally {
+      setInvoiceDownloadBusy(false);
+    }
   }
+
   const [calendarYear, setCalendarYear] = useState(currentYear);
   const [calendarMonth, setCalendarMonth] = useState(currentMonth);
   const [calendarProperty, setCalendarProperty] = useState("");
@@ -577,25 +608,29 @@ export function OwnerPortal({ user }: { user: SessionUser }) {
         </div>
       </div>
       <dialog ref={invoiceDialog} className="owner-invoice-dialog" aria-labelledby="owner-invoice-title"
-        onClose={() => setInvoices([])}
+        onClose={() => { setInvoices([]); setInvoiceDownloadError(""); }}
         onClick={(event) => { if (event.target === event.currentTarget) event.currentTarget.close(); }}>
         {currentInvoice && <div className="owner-invoice-content">
           <header>
             <h2 id="owner-invoice-title">Invoice {invoiceIndex + 1} of {invoices.length}</h2>
             <a href={currentInvoice} target="_blank" rel="noopener noreferrer">Open in new tab</a>
-            <a className="icon-button" href={downloadInvoice?.href} download target="_blank" rel="noopener noreferrer" aria-label="Download invoice" title="Download invoice">
+            <button type="button" className="icon-button" disabled={invoiceDownloadBusy}
+              onClick={() => void downloadInvoice(currentInvoice)} aria-label="Download invoice" title="Download invoice">
               <Download size={20} />
-            </a>
+            </button>
             <button type="button" className="icon-button" aria-label="Close invoice" onClick={() => invoiceDialog.current?.close()}>
               <X size={20} />
             </button>
           </header>
-          <OwnerInvoicePreview key={currentInvoice} url={currentInvoice} />
+          <div className="owner-invoice-body">
+            {invoiceDownloadError && <p role="alert" className="owner-invoice-error">{invoiceDownloadError}</p>}
+            <OwnerInvoicePreview key={currentInvoice} url={currentInvoice} />
+          </div>
           <footer>
             <button type="button" className="secondary-action" disabled={invoiceIndex === 0}
-              onClick={() => setInvoiceIndex(invoiceIndex - 1)}><ChevronLeft size={18} /> Previous</button>
+              onClick={() => { setInvoiceDownloadError(""); setInvoiceIndex(invoiceIndex - 1); }}><ChevronLeft size={18} /> Previous</button>
             <button type="button" className="secondary-action" disabled={invoiceIndex === invoices.length - 1}
-              onClick={() => setInvoiceIndex(invoiceIndex + 1)}>Next <ChevronRight size={18} /></button>
+              onClick={() => { setInvoiceDownloadError(""); setInvoiceIndex(invoiceIndex + 1); }}>Next <ChevronRight size={18} /></button>
           </footer>
         </div>}
       </dialog>

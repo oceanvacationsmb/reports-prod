@@ -62,6 +62,8 @@ export async function renderPdf(html: string, title: string, overviewOnly = fals
         .report-document:has(.statement-month-summary) :is(h2, h3) { break-after: avoid-page; }
         .report-document:has(.statement-month-summary) thead { display: table-header-group; }
         .pdf-statement-detail-start { break-before: page; }
+        .report-document:has(.statement-month-summary) .pdf-statement-property-fits { break-inside: avoid-page; }
+        .pdf-statement-property-fits > .property-header { break-after: avoid-page; }
         .pdf-statement-detail { margin-top: 0.8rem; }
         .pdf-statement-detail > h3 { break-after: avoid-page; margin: 0 0 0.4rem; }
         .pdf-statement-detail thead { break-inside: avoid-page; break-after: avoid-page; }
@@ -282,6 +284,11 @@ export async function renderPdf(html: string, title: string, overviewOnly = fals
           }
           section.append(...details.childNodes);
           details.replaceWith(section);
+        }
+        for (const property of report.querySelectorAll<HTMLElement>(".property-section")) {
+          const styles = getComputedStyle(property);
+          const height = property.getBoundingClientRect().height + parseFloat(styles.marginTop) + parseFloat(styles.marginBottom);
+          if (height <= availableHeight) property.classList.add("pdf-statement-property-fits");
         }
       }
     });
