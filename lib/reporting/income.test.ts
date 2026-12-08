@@ -767,3 +767,21 @@ it("applies owner-specific gross access ahead of the shared default", () => {
   assert.equal(ownerReportVisibility({ name: "Sample Owner", allowGrossView: false }, true).detailedStatement, false);
   assert.equal(ownerReportVisibility({ name: "Eran Maron", allowGrossView: false }, false).detailedAnnual, true);
 });
+
+it("fills a single missing locked property amount from the reconciled remainder", () => {
+  const properties = ["NMB - 3104-1", "NMB - 3104-2", "NMB - 3104-3"];
+  const owner: OwnerLike = { name: "Three cottages", type: "payout", properties };
+  const split = (property: string, amount: string) => `<section class="property-section"><span>Property</span><h2>${property}</h2>
+    <span>Net Accommodation</span><strong>${amount}</strong></section>`;
+  const locked = {
+    year: 2026, month: 6, shareId: "june", depositRecorded: true,
+    totals: { netAccommodation: 114725.54, pmc: 0, expenses: 0, recurringCharges: 0, ownerPayout: 114725.54 },
+    htmlSnapshot: split(properties[0], "$46,130.33") + split(properties[1], "$46,750.87")
+  };
+  const render = (htmlSnapshot: string) => buildOwnerReport(owner, [], [], settings, {
+    reportKey: "statement", year: 2026, month: 12, showAccommodationProgress: true,
+    statementYearOverview: "owner", lockedMonths: [{ ...locked, htmlSnapshot }]
+  }).yearToDateHtml || "";
+  assert.match(render(locked.htmlSnapshot), /3104-3<\/th>\s*<td>\$21,844\.34<\/td>/);
+  assert.match(render(split(properties[0], "$46,130.33")), /3104-3<\/th>\s*<td>—<\/td>/);
+});

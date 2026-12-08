@@ -2283,9 +2283,22 @@ export function buildOwnerReport(
           return Math.round(matching.reduce((sum, row) => sum + row.netAccommodation, 0) * 100);
         }
         if (!property) return Math.round(lock.totals.netAccommodation * 100);
-        const matching = splits.get(month)?.filter((split) => samePerformanceProperty(split.property, property));
-        if (!matching?.length) return lock.totals.netAccommodation === 0 ? 0 : null;
-        return matching.reduce((sum, split) => sum + Math.round(split.netAccommodation * 100), 0);
+        const recorded = splits.get(month) ?? [];
+        const matching = recorded.filter((split) => samePerformanceProperty(split.property, property));
+        const sumCents = (items: typeof recorded) =>
+          items.reduce((sum, split) => sum + Math.round(split.netAccommodation * 100), 0);
+        if (matching.length) return sumCents(matching);
+        const total = Math.round(lock.totals.netAccommodation * 100);
+        if (total === 0 && recorded.length === 0) return 0;
+
+        // Only attribute a locked remainder when every other managed property is accounted for.
+        const missing = assigned.filter((listing) =>
+          !recorded.some((split) => samePerformanceProperty(split.property, listing)));
+        if (missing.length !== 1 || !samePerformanceProperty(missing[0], property) ||
+          recorded.some((split) => !assigned.some((listing) => samePerformanceProperty(split.property, listing)))) return null;
+        const remainder = total - sumCents(recorded);
+        if ((total >= 0 && remainder < 0) || (total <= 0 && remainder > 0)) return null;
+        return remainder;
       };
       for (const figuresForProperty of figures) {
         const monthly = months.map((month) => forMonth(month, figuresForProperty.property));
