@@ -586,6 +586,42 @@ function statementHeaderOverview(header: string, overview: string) {
     .replace("</header>", () => overview + "</header>");
 }
 
+// Older snapshots can have empty invoice cells. Match the visible expense fields
+// and only restore a link when the current statement identifies a single row.
+function restoreStatementInvoiceLinks(saved: string, current: string) {
+  const expenseTable = /<table\b[^>]*>[\s\S]*?<\/table>/gi;
+  const invoiceRow = /<tr>\s*((?:<td>[^<]*<\/td>\s*){4,5})<td>([\s\S]*?)<\/td>(?:\s*<td class="row-actions"[^>]*>[\s\S]*?<\/td>)?\s*<\/tr>/gi;
+  const links = new Map<string, string>();
+  for (const [table] of current.matchAll(expenseTable)) {
+    if (!table.includes("<th>Invoice</th>")) continue;
+    for (const [, cells, link] of table.matchAll(invoiceRow)) {
+      const key = cells.replace(/>\s+</g, "><").trim();
+      links.set(key, links.has(key) ? "" : link);
+    }
+  }
+  return saved.replace(expenseTable, (table) => {
+    if (!["Type", "Note", "Vendor", "Amount"].every((header) => table.includes(`<th>${header}</th>`))) return table;
+    if (table.includes("<th>Invoice</th>")) {
+      return table.replace(invoiceRow, (row, cells: string, link: string) => {
+        const replacement = links.get(cells.replace(/>\s+</g, "><").trim());
+        return !link.trim() && replacement ? row.replace(/<td>\s*<\/td>(?=\s*(?:<td class="row-actions"|<\/tr>))/, () => `<td>${replacement}</td>`) : row;
+      });
+    }
+    const body = table.match(/<tbody>[\s\S]*?<\/tbody>/)?.[0];
+    if (!body) return table;
+    let restored = false;
+    const rows = body.replace(/<tr>\s*((?:<td>[^<]*<\/td>\s*){4,5})((?:<td class="row-actions"[^>]*>[\s\S]*?<\/td>)?)\s*<\/tr>/g,
+      (_row, cells: string, actions: string) => {
+        const link = links.get(cells.replace(/>\s+</g, "><").trim());
+        restored ||= Boolean(link);
+        return `<tr>${cells}<td>${link || ""}</td>${actions}</tr>`;
+      });
+    if (!restored) return table;
+    return table.replace(body, () => rows).replace("<th>Amount</th>", "<th>Amount</th><th>Invoice</th>")
+      .replace("</tr></tfoot>", "<td></td></tr></tfoot>");
+  });
+}
+
 export function layoutSavedStatement(html: string, month: number, performance?: string, yearToDate = "", currentStatementHtml?: string) {
   const performanceSection = /<section id="property-performance" class="property-performance"[\s\S]*?<\/section>/;
   const summaryHeading = /<h2 class="statement-month-summary">[\s\S]*?<\/h2>/;
@@ -616,7 +652,7 @@ export function layoutSavedStatement(html: string, month: number, performance?: 
     const withOverview = insertOverview(statementHeader);
     return withOverview.replace("</header>", () => (/Eran Maron/i.test(statementHeader) || overview.includes(netAccommodationNote) ? "" : netAccommodationNote) + "</header>") + intro + statementSummaryHeading(month);
   };
-  let body = html.replace(/<details class="statement-details">/g, '<details class="statement-details" open>').replace(/<button\b[^>]*data-report-action="add-expense"[^>]*>[\s\S]*?<\/button>/gi, "").replace(performanceSection, "").replace(ytdSection, "").replace(summaryHeading, "")
+  let body = (currentStatementHtml ? restoreStatementInvoiceLinks(html, currentStatementHtml) : html).replace(/<details class="statement-details">/g, '<details class="statement-details" open>').replace(/<button\b[^>]*data-report-action="add-expense"[^>]*>[\s\S]*?<\/button>/gi, "").replace(performanceSection, "").replace(ytdSection, "").replace(summaryHeading, "")
     .replace(/(<header class="report-hero[^"]*"[^>]*>[\s\S]*?<h1[^>]*>)[^<]*(<\/h1>)/,
       (_match, start: string, end: string) => `${start}Statement${end}`);
   if (monthlyLines || /<div class="metric"><span>Owner Payout<\/span>/i.test(body)) {
@@ -1378,18 +1414,54 @@ function sumStatementMonths(months: Record<string, number | string>[], keys: str
     sum + Math.round(Number(monthly[key] || 0) * 100), 0) / 100]));
 }
 
+function expenseInvoiceLink(url: unknown) {
+  const safeUrl = safeHttpUrl(url);
+  return safeUrl ? `<a data-invoice-link href="${escapeHtml(safeUrl)}" target="_blank" rel="noopener noreferrer">Invoice</a>` : "";
+}
+
+function annualExpenseDescription(item: ExpenseLike) {
+  return escapeHtml([item.type, item.vendor, item.notes].map((part) => part?.trim()).filter(Boolean).join(" · ") || "Expense");
+}
+
+export function restoreAnnualInvoiceLinks(html: string, expenses: ExpenseLike[]) {
+  const links = new Map<string, string>();
+  for (const expense of expenses) {
+    const month = escapeHtml(monthLabels[expense.month - 1] || String(expense.month));
+    const key = `<td>${month}</td><td>${annualExpenseDescription(expense)}</td><td>${formatMoney(expense.amount)}</td>`;
+    links.set(key, links.has(key) ? "" : expenseInvoiceLink(expense.invoiceUrl));
+  }
+  return html.replace(/(<(?:h3|summary)(?:[^>]*)>(?:<strong>)?(?:Expenses\/Adjustments\/credits|Property Expenses)[^<]*(?:<\/strong>)?<\/(?:h3|summary)>\s*<div class="table-wrap">)(<table><thead><tr><th>Month<\/th><th>Expense<\/th><th>Amount<\/th>(?:<th>Invoice<\/th>)?<\/tr><\/thead>[\s\S]*?<\/table>)/g, (_match, heading: string, table: string) => heading + restoreTable(table));
+
+  function restoreTable(table: string) {
+    const hasColumn = table.includes("<th>Invoice</th>");
+    let restored = false;
+    const rows = table.replace(/<tr>\s*(<td>[^<]*<\/td>)\s*(<td>[^<]*<\/td>)\s*(<td>[^<]*<\/td>)\s*(<td>[\s\S]*?<\/td>)?\s*<\/tr>/g,
+      (row, month, description, amount, invoice) => {
+        if (invoice && invoice !== "<td></td>") return row;
+        const link = links.get(month + description + amount);
+        restored ||= Boolean(link);
+        return `<tr>${month}${description}${amount}<td>${link || ""}</td></tr>`;
+      });
+    if (hasColumn) return rows;
+    if (!restored) return table;
+    return rows.replace("<th>Amount</th>", "<th>Amount</th><th>Invoice</th>")
+      .replace("</tr></tfoot>", "<td></td></tr></tfoot>");
+  }
+}
+
 function annualExpenseLedger(label: string, items: ExpenseLike[], recipientCopy: boolean) {
     if (!items.length) return "";
     const sorted = [...items].sort((a, b) => a.year - b.year || a.month - b.month);
     const total = items.reduce((sum, item) => sum + Math.round(item.amount * 100), 0) / 100;
     const heading = `${label} - ${formatMoney(total)}`;
+    const showInvoice = label !== "Recurring Charges";
     return `${recipientCopy
       ? `<section class="property-section annual-expense-list"><h3>${heading}</h3>`
       : `<details class="property-section" open><summary><strong>${heading}</strong></summary>`}
-      <div class="table-wrap"><table><thead><tr><th>Month</th><th>Expense</th><th>Amount</th></tr></thead>
+      <div class="table-wrap"><table><thead><tr><th>Month</th><th>Expense</th><th>Amount</th>${showInvoice ? "<th>Invoice</th>" : ""}</tr></thead>
       <tbody>${sorted.map((item) => `<tr><td>${escapeHtml(monthLabels[item.month - 1] || String(item.month))}</td>
-        <td>${escapeHtml([item.type, item.vendor, item.notes].map((part) => part?.trim()).filter(Boolean).join(" · ") || "Expense")}</td><td>${formatMoney(item.amount)}</td></tr>`).join("")}</tbody>
-      <tfoot><tr><th scope="row">Totals</th><td></td><td>${formatMoney(total)}</td></tr></tfoot></table></div>${recipientCopy ? "</section>" : "</details>"}`;
+        <td>${annualExpenseDescription(item)}</td><td>${formatMoney(item.amount)}</td>${showInvoice ? `<td>${expenseInvoiceLink(item.invoiceUrl)}</td>` : ""}</tr>`).join("")}</tbody>
+      <tfoot><tr><th scope="row">Totals</th><td></td><td>${formatMoney(total)}</td>${showInvoice ? "<td></td>" : ""}</tr></tfoot></table></div>${recipientCopy ? "</section>" : "</details>"}`;
 }
 
 function current1099Receipt(owner: OwnerLike, rows: CalculatedReservation[], expenses: ExpenseLike[], year: number, statementTotals: Record<string, number>, firstMonth: number, lastMonth: number, recipientCopy = false) {
@@ -1555,7 +1627,6 @@ function expensesTable(
   const body = expenses
     .map((expense) => {
       const kind = String(expense._id || "").includes(":") ? "recurring" : "expense";
-      const invoiceUrl = safeHttpUrl(expense.invoiceUrl);
       return `
       <tr>
         ${includeProperty ? `<td>${escapeHtml(expense.property)}</td>` : ""}
@@ -1563,7 +1634,7 @@ function expensesTable(
         <td>${escapeHtml(expense.notes || "")}</td>
         <td>${escapeHtml(expense.vendor || "")}</td>
         <td>${formatMoney(Number(expense.amount || 0))}</td>
-        ${options.hideInvoice ? "" : `<td>${invoiceUrl ? `<a href="${escapeHtml(invoiceUrl)}" target="_blank" rel="noreferrer">Invoice</a>` : ""}</td>`}
+        ${options.hideInvoice ? "" : `<td>${expenseInvoiceLink(expense.invoiceUrl)}</td>`}
         ${editActions(kind, expense._id, { readOnly: options.readOnly })}
       </tr>`
     })
@@ -2101,7 +2172,13 @@ export function buildOwnerReport(
         const monthStart = monthPeriod.startDate < management.startDate ? management.startDate : monthPeriod.startDate;
         const monthEnd = monthPeriod.endDate > management.endDate ? management.endDate : monthPeriod.endDate;
         expenses.push(...(locked
-          ? (locked.expenses ?? []).map((line) => ({ ...line, ownerId: "", year, month }))
+          ? (locked.expenses ?? []).map((line) => {
+            const matches = rawExpenses.filter((expense) => expense.year === year && expense.month === month &&
+              samePerformanceProperty(expense.property, line.property) && expense.type === line.type &&
+              Math.round(expense.amount * 100) === Math.round(line.amount * 100) &&
+              (expense.notes || "") === (line.notes || "") && (expense.vendor || "") === (line.vendor || ""));
+            return { ...line, ownerId: "", year, month, invoiceUrl: line.invoiceUrl || (matches.length === 1 ? matches[0].invoiceUrl : "") };
+          })
           : filterExpenses(rawExpenses, request, monthStart, monthEnd)));
         charges.push(...(locked
           ? (locked.recurring ?? []).map((line) => ({ ownerId: "", year, month, type: line.label, property: line.property || "Recurring", amount: line.amount }))
@@ -2181,27 +2258,29 @@ export function buildOwnerReport(
     const address = listing ? statementPropertyAddress(listing, properties, reportRows) : "";
     if (eranGrossOverview) {
       const properties = figures.filter((figure) => figure.property);
-      const grossTable = properties.length ? `<div class="table-wrap"><table>
+      const propertyFigures = properties.map((figure) => {
+        const property = figure.property!;
+        const reservations = guests.filter((row) => samePerformanceProperty(row.property, property));
+        const charges = rawExpenses.filter((expense) => samePerformanceProperty(expense.property, property) &&
+          Boolean(performanceEndDate && expenseInPeriod(expense, management.startDate, performanceEndDate)));
+        const ownerStays = rows.filter((row) => samePerformanceProperty(row.property, property) &&
+          Boolean(performanceEndDate && inPeriod(row, management.startDate, performanceEndDate)));
+        const stayCleaning = calculateRows(ownerStays, owner, settings, request)
+          .reduce((sum, row) => row.isOwnerStay ? sum + ownerStayCharge(row) : sum, 0);
+        const propertyTotal = totals(reservations, charges, [], stayCleaning);
+        return { property, amounts: [figure.gross, propertyTotal.cleaning, propertyTotal.websiteVrboFee,
+          propertyTotal.netAccommodation, propertyTotal.pmc, propertyTotal.expenses, propertyTotal.draftDue] };
+      });
+      const moneyCells = (amounts: number[]) => amounts.map((amount) => `<td>${formatMoney(amount)}</td>`).join("");
+      const grossTable = propertyFigures.length ? `<div class="table-wrap"><table>
         <thead><tr><th>Property</th><th>Gross Payout</th><th>Cleaning Fee</th><th>Vrbo/Website Fee</th>
           <th>Net Accommodation</th><th>PMC</th><th>Management Reimbursements</th><th>Draft Due</th></tr></thead>
-        <tbody>${properties.map((figure) => {
-          const property = figure.property!;
-          const reservations = guests.filter((row) => samePerformanceProperty(row.property, property));
-          const charges = rawExpenses.filter((expense) => samePerformanceProperty(expense.property, property) &&
-            Boolean(performanceEndDate && expenseInPeriod(expense, management.startDate, performanceEndDate)));
-          const ownerStays = rows.filter((row) => samePerformanceProperty(row.property, property) &&
-            Boolean(performanceEndDate && inPeriod(row, management.startDate, performanceEndDate)));
-          const stayCleaning = calculateRows(ownerStays, owner, settings, request)
-            .reduce((sum, row) => row.isOwnerStay ? sum + ownerStayCharge(row) : sum, 0);
-          const propertyTotal = totals(reservations, charges, [], stayCleaning);
-          return `<tr><th scope="row">${escapeHtml(property)}</th>
-            ${[figure.gross, propertyTotal.cleaning, propertyTotal.websiteVrboFee, propertyTotal.netAccommodation,
-              propertyTotal.pmc, propertyTotal.expenses, propertyTotal.draftDue]
-              .map((amount) => `<td>${formatMoney(amount)}</td>`).join("")}</tr>`;
-        }).join("")}</tbody>
+        <tbody>${propertyFigures.map(({ property, amounts }) =>
+          `<tr><th scope="row">${escapeHtml(property)}</th>${moneyCells(amounts)}</tr>`).join("")}</tbody>
+        <tfoot><tr><th scope="row">Totals</th>${moneyCells(propertyFigures[0].amounts.map((_, column) =>
+          propertyFigures.reduce((sum, { amounts }) => sum + Math.round(amounts[column] * 100), 0) / 100))}</tr></tfoot>
         </table></div>` : "";
       yearToDateHtml = `<div class="statement-year-to-date"><!-- eran-year-gross-start --><h2>${year} Annual Summary</h2>
-        ${payoutStatementLines({ grossPayout: propertyPerformanceTotals(figures).gross }, pmcPercent(owner))}
         ${grossTable}<!-- eran-year-gross-end --></div><!-- statement-year-overview-end -->`;
     } else if (request.statementYearOverview) {
       const showPropertyGross = showMultiGross || request.statementYearOverview === "admin";

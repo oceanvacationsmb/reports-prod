@@ -68,7 +68,8 @@ function expensesFromDoc(value: unknown): StatementExpenseLine[] {
     type: String(line?.type || ""),
     amount: numberValue(line?.amount),
     notes: String(line?.notes || ""),
-    vendor: String(line?.vendor || "")
+    vendor: String(line?.vendor || ""),
+    ...(line?.invoiceUrl ? { invoiceUrl: String(line.invoiceUrl) } : {})
   }));
 }
 
@@ -134,7 +135,8 @@ function monthExpenseLines(expenses: ExpenseLike[], year: number, month: number)
       type: expense.type || "",
       amount: numberValue(expense.amount),
       notes: expense.notes || "",
-      vendor: expense.vendor || ""
+      vendor: expense.vendor || "",
+      ...(expense.invoiceUrl ? { invoiceUrl: expense.invoiceUrl } : {})
     }));
 }
 

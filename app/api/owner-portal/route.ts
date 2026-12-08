@@ -23,7 +23,7 @@ export async function GET(req: NextRequest) {
         ? monthNumber
         : new Date().getMonth() + 1;
 
-    return ok({ portal: await loadOwnerPortal(ownerId, year, month) }, { headers: { "Cache-Control": "private, no-store" } });
+    return ok({ portal: await loadOwnerPortal(ownerId, year, month, req.nextUrl.searchParams.get("overview") === "1") }, { headers: { "Cache-Control": "private, no-store" } });
   } catch (error) {
     return fail(error);
   }

@@ -10,6 +10,7 @@ export type StatementExpenseLine = {
   amount: number;
   notes?: string;
   vendor?: string;
+  invoiceUrl?: string;
 };
 
 export type StatementTotals = {
@@ -122,7 +123,8 @@ function copyExpense(line: StatementExpenseLine): StatementExpenseLine {
     type: line.type || "",
     amount: cents(line.amount),
     notes: line.notes || "",
-    vendor: line.vendor || ""
+    vendor: line.vendor || "",
+    ...(line.invoiceUrl ? { invoiceUrl: line.invoiceUrl } : {})
   };
 }
 

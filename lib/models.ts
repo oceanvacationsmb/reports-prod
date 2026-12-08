@@ -272,7 +272,8 @@ const statementExpenseLineSchema = new Schema(
     type: { type: String, default: "" },
     amount: { type: Number, required: true },
     notes: { type: String, default: "" },
-    vendor: { type: String, default: "" }
+    vendor: { type: String, default: "" },
+    invoiceUrl: { type: String }
   },
   { _id: false }
 );

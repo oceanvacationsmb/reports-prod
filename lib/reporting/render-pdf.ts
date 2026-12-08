@@ -32,7 +32,7 @@ export async function findLocalChrome() {
   return "";
 }
 
-export async function renderPdf(html: string, title: string, overviewOnly = false) {
+export async function renderPdf(html: string, title: string, overviewOnly = false, origin?: string) {
   const localChrome = await findLocalChrome();
   const css = await readFile(path.join(process.cwd(), "app/globals.css"), "utf8");
 
@@ -41,6 +41,7 @@ export async function renderPdf(html: string, title: string, overviewOnly = fals
   <head>
     <meta charset="utf-8" />
     <title>${escapeHtml(title)}</title>
+    ${origin ? `<base href="${escapeHtml(origin)}/" />` : ""}
     <style>${css}</style>
     <style>
       body { background: #fff; }
@@ -227,10 +228,11 @@ export async function renderPdf(html: string, title: string, overviewOnly = fals
         }
         if (!summaries.children.length) throw new Error("No financial overview is available for this year.");
         overview.append(summaries);
+        for (const section of document.querySelectorAll(".overview-export-details > *")) overview.append(section);
         document.querySelector(".pdf-shell")?.replaceChildren(overview);
       });
     }
-    await page.$$eval("details.statement-details, details.annual-reservations", (sections) => {
+    await page.$$eval("details.statement-details, details.annual-reservations, details:has(> .table-wrap)", (sections) => {
       for (const section of sections) if (section instanceof HTMLDetailsElement) section.open = true;
     });
     // Measure against the same letter-size content area used by the PDF.

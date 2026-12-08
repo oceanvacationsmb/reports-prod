@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useId, useMemo, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
+import type { MouseEvent } from "react";
 import { CalendarDays, ChartNoAxesCombined, ChevronDown, ChevronLeft, ChevronRight, Download, FileText, House, LogOut, Mail, Menu, Moon, Printer, X } from "lucide-react";
 import type { SessionUser } from "@/lib/types";
 import { AnnualDocuments } from "@/components/AnnualDocuments";
@@ -69,9 +70,11 @@ function OverviewCard({ html, kind, year, netReviewHtml }: { html: string; kind:
       </button>
     </div>
     <section className="owner-expanded-annual-review" id={reviewId} aria-label={label} hidden={!expanded}>
-      {expanded && (kind === "gross" ? <AnnualDocuments year={year} reviewKind="gross" /> :
-        netReviewHtml ? <div dangerouslySetInnerHTML={{ __html: netReviewHtml }} /> :
-          <p>No itemized expenses or recurring charges are available for this period.</p>)}
+      {expanded && <>
+        {kind === "gross" && <AnnualDocuments year={year} reviewKind="gross" />}
+        {netReviewHtml ? <div dangerouslySetInnerHTML={{ __html: netReviewHtml }} /> :
+          <p>No itemized expenses or recurring charges are available for this period.</p>}
+      </>}
     </section>
   </div>;
 }
@@ -79,7 +82,7 @@ function OverviewCard({ html, kind, year, netReviewHtml }: { html: string; kind:
 function AnnualOverview({ statement, year }: { statement: ReturnType<typeof statementOverview>; year: number }) {
   if (!statement.grossOverview && !statement.netOverview) return <p>No annual overview is available for this year.</p>;
   return <section className="owner-portal-home-overviews" aria-label="Annual overview">
-    {statement.grossOverview && <OverviewCard key={`gross-${year}`} html={statement.grossOverview} kind="gross" year={year} />}
+    {statement.grossOverview && <OverviewCard key={`gross-${year}`} html={statement.grossOverview} kind="gross" year={year} netReviewHtml={statement.netReviewHtml} />}
     {statement.netOverview && <OverviewCard key={`net-${year}`} html={statement.netOverview} kind="net" year={year} netReviewHtml={statement.netReviewHtml} />}
   </section>;
 }
@@ -107,6 +110,7 @@ type CalendarRow = {
 
 type PortalData = {
   owner: {
+    hide1099?: boolean;
     greetingName?: string;
     id: string;
     name: string;
@@ -193,6 +197,10 @@ export function OwnerPortal({ user }: { user: SessionUser }) {
   const [annualYear, setAnnualYear] = useState(currentYear);
   const [annualOverview, setAnnualOverview] = useState<{ year: number; report: PortalReport }>();
   const [annualError, setAnnualError] = useState("");
+  const [invoices, setInvoices] = useState<string[]>([]);
+  const [invoiceIndex, setInvoiceIndex] = useState(0);
+  const invoiceDialog = useRef<HTMLDialogElement>(null);
+  const currentInvoice = invoices[invoiceIndex];
   const [calendarYear, setCalendarYear] = useState(currentYear);
   const [calendarMonth, setCalendarMonth] = useState(currentMonth);
   const [calendarProperty, setCalendarProperty] = useState("");
@@ -208,6 +216,32 @@ export function OwnerPortal({ user }: { user: SessionUser }) {
   const [error, setError] = useState("");
   const yearOptions = Array.from({ length: Math.max(2, currentYear - 2026 + 2) }, (_, index) => 2026 + index);
   const selectedMonth = month === "full-year" ? currentMonth : Number(month);
+  const overviewMonth = annualYear === currentYear ? currentMonth : annualYear > currentYear ? 1 : 12;
+  const overviewParams = `year=${annualYear}&month=${overviewMonth}&overview=1`;
+  const overviewPdfUrl = `/api/owner-portal/pdf?${overviewParams}`;
+
+  function openInvoice(event: MouseEvent<HTMLElement>) {
+    if (event.defaultPrevented || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+    const clicked = event.target instanceof Element ? event.target.closest<HTMLAnchorElement>("a[href]") : null;
+    const isInvoice = (link: HTMLAnchorElement) =>
+      /^https?:$/.test(link.protocol) && (link.hasAttribute("data-invoice-link") || (link.target === "_blank" && link.textContent?.trim() === "Invoice") ||
+        (link.origin === window.location.origin && /^\/api\/invoices\/[a-f0-9]{24}$/i.test(link.pathname)));
+    if (!clicked || !isInvoice(clicked)) return;
+    const links = [...event.currentTarget.querySelectorAll<HTMLAnchorElement>("a[href]")]
+      .filter((link) => isInvoice(link) && link.getClientRects().length > 0);
+    const urls = [...new Set(links.map((link) => link.href))];
+    const index = urls.indexOf(clicked.href);
+    if (index < 0 || !invoiceDialog.current) return;
+    event.preventDefault();
+    setInvoices(urls);
+    setInvoiceIndex(index);
+  }
+
+  useEffect(() => {
+    const dialog = invoiceDialog.current;
+    if (currentInvoice && dialog && !dialog.open) dialog.showModal();
+  }, [currentInvoice]);
+
   function navigate(next: PortalView) {
     setMenuOpen(false);
     setView(next);
@@ -241,15 +275,16 @@ export function OwnerPortal({ user }: { user: SessionUser }) {
   }, [year, month]);
 
   useEffect(() => {
-    if (view !== "annual" || annualYear === year || annualOverview?.year === annualYear) return;
+    if (view !== "annual") return;
     const controller = new AbortController();
     setAnnualError("");
-    api<{ portal: PortalData }>(`/api/owner-portal?year=${annualYear}&month=${annualYear === currentYear ? currentMonth : annualYear > currentYear ? 1 : 12}`,
+    setAnnualOverview(undefined);
+    api<{ portal: PortalData }>(`/api/owner-portal?${overviewParams}`,
       { signal: controller.signal })
-      .then(({ portal }) => setAnnualOverview({ year: annualYear, report: portal.report }))
+      .then(({ portal }) => { if (!controller.signal.aborted) setAnnualOverview({ year: annualYear, report: portal.report }); })
       .catch((err: Error) => { if (!controller.signal.aborted) setAnnualError(err.message); });
     return () => controller.abort();
-  }, [annualOverview?.year, annualYear, currentMonth, currentYear, view, year]);
+  }, [annualYear, overviewParams, view]);
 
   useEffect(() => {
     setCalendarYear(year);
@@ -328,9 +363,7 @@ export function OwnerPortal({ user }: { user: SessionUser }) {
     setError("");
     try {
       const downloadYear = overview ? annualYear : year;
-      const downloadMonth = overview && annualYear !== year
-        ? (annualYear === currentYear ? currentMonth : annualYear > currentYear ? 1 : 12) : month;
-      const response = await fetch(`/api/owner-portal/pdf?year=${downloadYear}&month=${downloadMonth}${overview ? "&overview=1" : ""}`);
+      const response = await fetch(overview ? overviewPdfUrl : `/api/owner-portal/pdf?year=${year}&month=${month}`);
       if (!response.ok) throw new Error((await response.text()) || "Unable to generate PDF.");
       const blob = await response.blob();
       const url = URL.createObjectURL(blob);
@@ -356,10 +389,9 @@ export function OwnerPortal({ user }: { user: SessionUser }) {
 
   const selectedProperty = data?.calendarProperties.find((property) => property.name === calendarProperty);
 
-  const statement = useMemo(() => data ? statementOverview(data.report) : null, [data]);
   const statementPreview = useMemo(() => data && view === "statements" ? ownerReportPreview(data.report.html) : "", [data, view]);
   const archivedOverview = useMemo(() => annualOverview ? statementOverview(annualOverview.report) : null, [annualOverview]);
-  const selectedOverview = year === annualYear ? (busy ? null : statement) : annualOverview?.year === annualYear ? archivedOverview : null;
+  const selectedOverview = annualOverview?.year === annualYear ? archivedOverview : null;
   const profileName = data?.owner.greetingName || (data?.owner.name || user.displayName || "").trim().split(/\s+/)[0] || "Profile";
   const initials = (data?.owner.name || user.displayName || user.email).trim().split(/\s+/)
     .filter(Boolean).filter((_, index, words) => index === 0 || index === words.length - 1)
@@ -383,7 +415,7 @@ export function OwnerPortal({ user }: { user: SessionUser }) {
             <span>{profileName}</span>
           </button>
           <nav className="dashboard-navigation" aria-label="Owner portal">
-            {portalViews.map(([key, label, Icon]) => <div key={key} className={`dashboard-nav-group${key === "stay" ? " owner-nav-divider" : ""}`}>
+            {portalViews.filter(([key]) => key !== "1099" || (data && !data.owner.hide1099)).map(([key, label, Icon]) => <div key={key} className={`dashboard-nav-group${key === "stay" ? " owner-nav-divider" : ""}`}>
               <button type="button" className={view === key ? "active" : ""} aria-current={view === key ? "page" : undefined}
                 onClick={() => navigate(key)}><Icon size={18} /><span>{label}</span></button>
             </div>)}
@@ -392,7 +424,7 @@ export function OwnerPortal({ user }: { user: SessionUser }) {
         </aside>
         <div className="owner-portal-content">
           {view === "annual" && user.role === "owner" && <OwnerAnnouncements />}
-        <section className="owner-portal-frame" key={view}>
+        <section className="owner-portal-frame" key={view} onClick={openInvoice}>
           {error && <div className="message error" role="alert">{error}</div>}
           {(view === "annual" || view === "1099") && <section>
             <div className="owner-annual-controls">
@@ -405,14 +437,14 @@ export function OwnerPortal({ user }: { user: SessionUser }) {
                   onClick={() => void downloadPdf(true)}><Download size={20} /></button>
                 <button className="icon-button owner-annual-print" type="button"
                 aria-label="Print Overview" title="Print Overview" disabled={!selectedOverview || !(selectedOverview.grossOverview || selectedOverview.netOverview)}
-                onClick={() => window.print()}><Printer size={20} /></button>
+                onClick={() => window.open(`${overviewPdfUrl}&inline=1`, "_blank", "noopener")}><Printer size={20} /></button>
               </div>}
             </div>
             {view === "annual" ? (
               <>
                 <div className="report-document owner-overview-document">
                   {selectedOverview ? <AnnualOverview statement={selectedOverview} year={annualYear} /> :
-                    (annualError || (year === annualYear && error)) ? <p role="alert">{annualError || error}</p> : <p role="status">Loading annual overview…</p>}
+                    annualError ? <p role="alert">{annualError}</p> : <p role="status">Loading annual overview…</p>}
                 </div>
               </>
             ) : <AnnualDocuments key={annualYear} year={annualYear} preview />}
@@ -539,6 +571,26 @@ export function OwnerPortal({ user }: { user: SessionUser }) {
         </section>
         </div>
       </div>
+      <dialog ref={invoiceDialog} className="owner-invoice-dialog" aria-labelledby="owner-invoice-title"
+        onClose={() => setInvoices([])}
+        onClick={(event) => { if (event.target === event.currentTarget) event.currentTarget.close(); }}>
+        {currentInvoice && <div className="owner-invoice-content">
+          <header>
+            <h2 id="owner-invoice-title">Invoice {invoiceIndex + 1} of {invoices.length}</h2>
+            <a href={currentInvoice} target="_blank" rel="noopener noreferrer">Open in new tab</a>
+            <button type="button" className="icon-button" aria-label="Close invoice" onClick={() => invoiceDialog.current?.close()}>
+              <X size={20} />
+            </button>
+          </header>
+          <iframe key={currentInvoice} src={currentInvoice} title={`Invoice ${invoiceIndex + 1}`} />
+          <footer>
+            <button type="button" className="secondary-action" disabled={invoiceIndex === 0}
+              onClick={() => setInvoiceIndex(invoiceIndex - 1)}><ChevronLeft size={18} /> Previous</button>
+            <button type="button" className="secondary-action" disabled={invoiceIndex === invoices.length - 1}
+              onClick={() => setInvoiceIndex(invoiceIndex + 1)}>Next <ChevronRight size={18} /></button>
+          </footer>
+        </div>}
+      </dialog>
     </main>
   );
 }

@@ -682,7 +682,7 @@ it("builds live net review charges from locked months and current drafts", () =>
     recurringCharges: [{ label: "Pest Control", amount: 385 }] };
   const expenses = [
     { ownerId: "test", property: "Cottage", type: "Edited January Repair", amount: 999, year: 2027, month: 1 },
-    { ownerId: "test", property: "Cottage", type: "February Repair", amount: 80, year: 2027, month: 2 },
+    { ownerId: "test", property: "Cottage", type: "February Repair", amount: 80, year: 2027, month: 2, invoiceUrl: "/api/invoices/1234567890abcdef12345678" },
     { ownerId: "test", property: "Cottage", type: "March Repair", amount: 141, year: 2027, month: 3 }
   ];
   const report = buildOwnerReport(owner, [], expenses, settings, {
@@ -690,11 +690,13 @@ it("builds live net review charges from locked months and current drafts", () =>
     lockedMonths: [{
       year: 2027, month: 1, shareId: "january", depositRecorded: true,
       totals: { netAccommodation: 0, pmc: 0, expenses: 40, recurringCharges: 300, ownerPayout: -340 },
-      expenses: [{ property: "Cottage", type: "Locked January Repair", amount: 40 }],
+      expenses: [{ property: "Cottage", type: "Locked January Repair", amount: 40, invoiceUrl: "/api/invoices/abcdef1234567890abcdef12" }],
       recurring: [{ label: "Locked Pest Control", amount: 300 }]
     }]
   });
   assert.match(report.netReviewHtml || "", /Property Expenses - \$120\.00[\s\S]*Locked January Repair[\s\S]*February Repair/);
+  assert.match(report.netReviewHtml || "", /Locked January Repair[\s\S]*?href="\/api\/invoices\/abcdef1234567890abcdef12"/);
+  assert.match(report.netReviewHtml || "", /February Repair[\s\S]*?href="\/api\/invoices\/1234567890abcdef12345678"/);
   assert.match(report.netReviewHtml || "", /Recurring Charges - \$685\.00[\s\S]*Locked Pest Control/);
   assert.doesNotMatch(report.netReviewHtml || "", /Edited January Repair|March Repair/);
 });
@@ -728,11 +730,12 @@ it("shows draft property figures in Eran's full-year summary", () => {
   const rows = [reservation("Cottage A", 4000, "2027-07-10", 1), reservation("Cottage B", 3000, "2027-08-10", 2)];
   for (const view of ["admin", "owner"] as const) {
     const report = buildOwnerReport(owner, rows, [], settings, {
-      reportKey: "statement", year: 2027, month: 12, lockedMonths: [], showAccommodationProgress: true,
+      reportKey: "statement", year: 2027, ...(view === "admin" ? { month: 12 } : {}), lockedMonths: [], showAccommodationProgress: true,
       statementYearOverview: view, ownerDetailedStatement: true
     });
     const overview = report.yearToDateHtml || "";
-    assert.match(overview, /Gross Payout[\s\S]*?\$7,000\.00/i);
+    assert.match(overview, /<tfoot><tr><th scope="row">Totals<\/th><td>\$7,000\.00<\/td>(?:<td>[^<]+<\/td>){6}<\/tr><\/tfoot>/);
+    assert.doesNotMatch(overview, /<dt>Gross Payout<\/dt>/);
     assert.match(overview, /Cottage A<\/th>[\s\S]*?\$4,000\.00/);
     assert.match(overview, /Cleaning Fee[\s\S]*Vrbo\/Website Fee[\s\S]*Net Accommodation[\s\S]*PMC[\s\S]*Draft Due/);
     assert.doesNotMatch(overview, /Recurring Charges/);

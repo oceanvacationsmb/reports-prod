@@ -127,11 +127,12 @@ export type OwnerCalendarRow = {
 };
 
 
-export async function loadOwnerPortal(ownerId: string, year: number, month?: number | null) {
+export async function loadOwnerPortal(ownerId: string, year: number, month?: number | null, overview = false) {
   await connectDb();
   const owner = asPlain(await Owner.findById(ownerId).lean()) as OwnerLike | null;
   if (!owner) throw Object.assign(new Error("Owner not found."), { status: 404 });
 
+  if (overview && ownerReservationGrossVisible(owner)) month = null;
   const fullYear = ownerPortalPeriod(year);
   const [settings, properties, expenses, fetchedRows, lockedMonths] = await Promise.all([
     getSettings(),
@@ -210,6 +211,7 @@ export async function loadOwnerPortal(ownerId: string, year: number, month?: num
     owner: {
       id: String(owner._id || owner.id || ""),
       name: owner.name,
+      hide1099: /^eran maron$/i.test(owner.name.trim()),
       greetingName: owner.portalGreetingName?.trim() || "",
       email: owner.email || "",
       cleaningFee: Math.max(0, Number(owner.cleaningFee) || 0)

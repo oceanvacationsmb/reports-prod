@@ -9,7 +9,9 @@ import { PDFDocument } from "pdf-lib";
 import { assertAdmin, assertUser, isPrimaryAdmin } from "@/lib/auth";
 import { connectDb } from "@/lib/db";
 import { fail, ok } from "@/lib/http";
-import { Owner } from "@/lib/models";
+import { restoreAnnualInvoiceLinks } from "@/lib/reporting/reports";
+import type { ExpenseLike } from "@/lib/types";
+import { Expense, Owner } from "@/lib/models";
 import { eligibleForAnnual1099 } from "@/lib/reporting/annual-source-import";
 import { annualDocumentLimit, annualDocumentStatus, availableAnnualYear, readAnnualDocument, saveAnnualDocument, setAnnualDocumentActive } from "@/lib/annual-documents";
 
@@ -41,8 +43,11 @@ export async function GET(req: NextRequest) {
     const requestedReview = req.nextUrl.searchParams.get("review");
     const reviewRestricted = !admin && requestedReview === "gross" &&
       !(detailed && (progress || grossOverview));
+    const hide1099 = Boolean(owner && /^eran maron$/i.test(owner.name.trim()));
+    if (hide1099 && kind === "1099") throw problem("Document unavailable.", 404);
     if (!kind) {
       const status = await annualDocumentStatus(ownerId, year, admin, admin);
+      if (hide1099) status.official1099 = false;
       return ok(reviewRestricted ? { ...status, summary: false, reviewRestricted } : status, { headers: privateHeaders });
     }
     if (reviewRestricted) throw problem("The gross annual report is unavailable under your current report settings.", 403);
@@ -65,7 +70,9 @@ export async function GET(req: NextRequest) {
               : html.replace(/(<div class="annual-owner-details">\s*<strong>[^<]*<\/strong>(?:\s*<div class="annual-owner-dba">[^<]*<\/div>)?)/, `$1${line}`);
           }
         }
-        pdf = Buffer.from(await renderPdf(html, `Annual Owner Summary ${year}`));
+        const expenses = await Expense.find({ ownerId, year }).lean() as unknown as ExpenseLike[];
+        html = restoreAnnualInvoiceLinks(html, expenses);
+        pdf = Buffer.from(await renderPdf(html, `Annual Owner Summary ${year}`, false, req.nextUrl.origin));
       } else {
         throw problem("The annual report needs to be republished.", 404);
       }
