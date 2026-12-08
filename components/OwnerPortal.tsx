@@ -390,44 +390,44 @@ export function OwnerPortal({ user }: { user: SessionUser }) {
             kind={view === "stay" ? "stay" : "general"} properties={data.calendarProperties} cleaningFee={data.owner.cleaningFee} />}
           {view === "statements" && <>
             <section className="control-grid owner-statement-controls">
-        <div className="owner-statement-period">
-          <label>
-          Period
-          <select value={month} onChange={(event) => setMonth(event.target.value)}>
-            <option value="full-year">Full year</option>
-            {monthNames.map((name, index) => (
-              <option key={name} value={String(index + 1)}>{name}</option>
-            ))}
-          </select>
-          </label>
-          <div className="owner-statement-month-arrows">
-            <button type="button" className="icon-button" aria-label="Previous statement month" title="Previous month"
-              disabled={year === yearOptions[0] && selectedMonth === 1} onClick={() => stepStatementMonth(-1)}><ChevronLeft size={18} /></button>
-            <button type="button" className="icon-button" aria-label="Next statement month" title="Next month"
-              disabled={year === yearOptions.at(-1) && selectedMonth === 12} onClick={() => stepStatementMonth(1)}><ChevronRight size={18} /></button>
-          </div>
-        </div>
-        <label>
-          Year
-          <select value={year} onChange={(event) => setYear(Number(event.target.value))}>
-            {yearOptions.map((option) => (
-              <option key={option} value={option}>{option}</option>
-            ))}
-          </select>
-        </label>
-        <div className="owner-statement-export">
-          <button className="icon-button" aria-label="Download statement PDF" title="Download statement PDF"
-            type="button" onClick={() => void downloadPdf()} disabled={busy || pdfBusy || !data}><Download size={20} /></button>
-          <a className="icon-button" aria-label="Print statement" title="Print statement" target="_blank" rel="noopener"
-            aria-disabled={busy || !data} href={!busy && data ? `/api/owner-portal/pdf?year=${year}&month=${month}&inline=1` : undefined}><Printer size={20} /></a>
-        </div>
-      </section>
-      <section className="owner-statement-stage" aria-busy={busy}>
-        {busy && <div className="owner-statement-status"><FileText size={20} /> Loading statement…</div>}
-        {!busy && data && <div className="report-preview statement-report-preview"
-          dangerouslySetInnerHTML={{ __html: data.report.html }} />}
-      </section>
-      </>}
+              <div className="owner-statement-period">
+                <label>
+                  Period
+                  <select value={month} onChange={(event) => setMonth(event.target.value)}>
+                    <option value="full-year">Full year</option>
+                    {monthNames.map((name, index) => (
+                      <option key={name} value={String(index + 1)}>{name}</option>
+                    ))}
+                  </select>
+                </label>
+                <div className="owner-statement-month-arrows">
+                  <button type="button" className="icon-button" aria-label="Previous statement month" title="Previous month"
+                    disabled={year === yearOptions[0] && selectedMonth === 1} onClick={() => stepStatementMonth(-1)}><ChevronLeft size={18} /></button>
+                  <button type="button" className="icon-button" aria-label="Next statement month" title="Next month"
+                    disabled={year === yearOptions.at(-1) && selectedMonth === 12} onClick={() => stepStatementMonth(1)}><ChevronRight size={18} /></button>
+                </div>
+              </div>
+              <div className="owner-statement-year-actions">
+                <label>
+                  Year
+                  <select value={year} onChange={(event) => setYear(Number(event.target.value))}>
+                    {yearOptions.map((option) => <option key={option} value={option}>{option}</option>)}
+                  </select>
+                </label>
+                <div className="owner-statement-export">
+                  <button className="icon-button" aria-label="Download statement PDF" title="Download statement PDF"
+                    type="button" onClick={() => void downloadPdf()} disabled={busy || pdfBusy || !data}><Download size={20} /></button>
+                  <a className="icon-button" aria-label="Print statement" title="Print statement" target="_blank" rel="noopener"
+                    aria-disabled={busy || !data} href={!busy && data ? `/api/owner-portal/pdf?year=${year}&month=${month}&inline=1` : undefined}><Printer size={20} /></a>
+                </div>
+              </div>
+            </section>
+            <section className="owner-statement-stage" aria-busy={busy}>
+              {busy && <div className="owner-statement-status"><FileText size={20} /> Loading statement…</div>}
+              {!busy && data && <div className="report-preview statement-report-preview"
+                dangerouslySetInnerHTML={{ __html: data.report.html }} />}
+            </section>
+          </>}
 
       {!busy && !error && data && data.calendarProperties.length > 0 && calendarOpen && (
         <section className="owner-calendar-panel" id="owner-booking-calendar">
