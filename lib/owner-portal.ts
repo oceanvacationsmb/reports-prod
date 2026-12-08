@@ -1,5 +1,5 @@
 import { ownerGrossSummaryVisible, ownerReportVisibility } from "@/lib/owner-report-visibility";
-import { ownerStatementHtml, stripReportEditControls } from "@/lib/reporting/sanitize";
+import { ownerStatementHtml, stripReportEditControls, stripStatementOverview } from "@/lib/reporting/sanitize";
 import { connectDb } from "@/lib/db";
 import { getGuestyReservations } from "@/lib/guesty";
 import { reservationQueryForPeriod } from "@/lib/reporting/reservation-query";
@@ -180,7 +180,7 @@ export async function loadOwnerPortal(ownerId: string, year: number, month?: num
 
   const overviewHtml = ownerStatementHtml(report.yearToDateHtml || "", visibility.propertyProgress,
     visibility.detailedStatement, ownerGrossSummaryVisible(owner, settings.allowGrossView));
-  report.html = stripReportEditControls(ownerStatementHtml(report.html, visibility.propertyProgress, visibility.detailedStatement));
+  report.html = stripReportEditControls(ownerStatementHtml(stripStatementOverview(report.html), visibility.propertyProgress, visibility.detailedStatement));
   delete report.performanceHtml;
   delete report.yearToDateHtml;
   delete report.summary.bookedNights;

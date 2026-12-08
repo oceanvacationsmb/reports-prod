@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { addTableDataLabels, ownerStatementHtml } from "@/lib/reporting/sanitize";
+import { addTableDataLabels, ownerStatementHtml, stripStatementOverview } from "@/lib/reporting/sanitize";
 
 describe("shared statement tables", () => {
   it("labels every charge row and hides an empty invoice cell", () => {
@@ -31,4 +31,18 @@ it("removes booked night totals from owner statements while preserving reservati
   const copy = ownerStatementHtml(report, false);
   assert.doesNotMatch(copy, /Booked nights|129/i);
   assert.match(copy, /<th>Nights<\/th>[\s\S]*<td>4<\/td>/);
+});
+
+it("removes nested overview details from current and older statements without removing monthly details", () => {
+  const header = '<header data-monthly-statement data-annual-summary-in-header><h1>Statement</h1>' +
+    '<div class="statement-year-to-date"><h2>Annual Summary</h2><dl><div><dt>Net Accommodation</dt><dd>$700</dd></div></dl>' +
+    '<div class="table-wrap"><table><tr><td>Overview property</td></tr></table></div></div>';
+  const statement = '</header><h2 class="statement-month-summary">December Summary</h2>' +
+    '<div class="payout-monthly-lines">Monthly figures</div><details><summary>Reservations</summary></details>';
+  for (const marker of ["", "<!-- statement-year-overview-end -->"]) {
+    const source = header + marker + '<section id="property-performance" class="property-performance">Projection</section>' + statement;
+    const clean = stripStatementOverview(source);
+    assert.doesNotMatch(clean, /Annual Summary|Overview property|Projection|data-annual-summary-in-header/);
+    assert.match(clean, /<h1>Statement<\/h1>[\s\S]*December Summary[\s\S]*Monthly figures[\s\S]*Reservations/);
+  }
 });

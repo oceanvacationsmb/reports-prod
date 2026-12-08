@@ -45,6 +45,32 @@ export function removeOwnerPropertyProgress(html: string) {
   return html.replace(/<section(?: id="property-performance")? class="property-performance\b[^"]*"[^>]*>[\s\S]*?<\/section>/gi, "");
 }
 
+export function stripStatementOverview(html: string) {
+  const statement = removeOwnerPropertyProgress(html)
+    .replace(/<!-- owner-statement-gross-start -->[\s\S]*?<!-- owner-statement-gross-end -->/g, "")
+    .replace(/<!-- admin-year-gross-start -->[\s\S]*?<!-- admin-year-gross-end -->/g, "")
+    .replace(/ data-annual-summary-in-header\b/g, "");
+  const overview = /<div class="statement-year-to-date"[^>]*>/g;
+  const divTag = /<div\b[^>]*>|<\/div\s*>/gi;
+  let cursor = 0;
+  let result = "";
+  for (const section of statement.matchAll(overview)) {
+    if (section.index < cursor) continue;
+    divTag.lastIndex = section.index + section[0].length;
+    let depth = 1;
+    let tag: RegExpExecArray | null;
+    while ((tag = divTag.exec(statement))) {
+      depth += tag[0].startsWith("</") ? -1 : 1;
+      if (depth === 0) {
+        result += statement.slice(cursor, section.index);
+        cursor = divTag.lastIndex;
+        break;
+      }
+    }
+  }
+  return result + statement.slice(cursor);
+}
+
 export function ownerStatementHtml(html: string, progress: boolean, detailed = false, grossSummary = false) {
   const ownerHtml = stripBookedNights(html);
   const allowedHtml = grossSummary ? ownerHtml : ownerHtml.replace(/<!-- owner-statement-gross-start -->[\s\S]*?<!-- owner-statement-gross-end -->/g, "");

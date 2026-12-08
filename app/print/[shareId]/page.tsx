@@ -5,7 +5,7 @@ import { asPlain } from "@/lib/http";
 import { connectDb } from "@/lib/db";
 import { SavedReport } from "@/lib/models";
 import { layoutSavedMonthlyReport } from "@/lib/reporting/reports";
-import { prepareSharedReportHtml } from "@/lib/reporting/sanitize";
+import { prepareSharedReportHtml, stripStatementOverview } from "@/lib/reporting/sanitize";
 
 export default async function PrintReportPage({
   params,
@@ -35,7 +35,7 @@ export default async function PrintReportPage({
       </div>
       <section
         className="print-report-document"
-        dangerouslySetInnerHTML={{ __html: prepareSharedReportHtml(html, shareId) }}
+        dangerouslySetInnerHTML={{ __html: prepareSharedReportHtml(savedReport.reportKey === "statement" ? stripStatementOverview(html) : html, shareId) }}
       />
       <script
         dangerouslySetInnerHTML={{
