@@ -100,7 +100,7 @@ export function OwnerRequestDialog({ properties, cleaningFee, kind }: Props) {
 
   return (
       <form className="editor-panel owner-portal-form" onSubmit={submit}>
-        <h2>{kind === "stay" ? "Request Owner Stay" : "Message Management"}</h2>
+        <h2>{kind === "stay" ? "Request A Stay" : "Contact Us"}</h2>
         {sent ? <p role="status">{sent.test ? "Test request sent to Ocean Vacations." : "Your request was sent to Ocean Vacations."}</p> : <>
           {kind === "general" ? <label>
             Message

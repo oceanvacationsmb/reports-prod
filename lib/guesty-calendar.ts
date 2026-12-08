@@ -44,8 +44,9 @@ type GuestyListingCache = {
 
 export type GuestyCalendarRate = {
   date: string;
-  rate: number;
+  rate: number | null;
   currency: string;
+  minNights?: number;
 };
 
 let pendingToken: Promise<GuestyToken> | null = null;
@@ -305,9 +306,12 @@ async function fetchCalendarRates(listingId: string, year: number, month: number
     const allotment = typeof day.allotment === "number" ? day.allotment : null;
     const available = allotment === null ? text(day.status).toLowerCase() === "available" : allotment > 0;
     const date = text(day.date).slice(0, 10);
-    const rate = typeof day.price === "number" ? day.price : Number(day.price);
-    if (!available || !date || !Number.isFinite(rate)) return [];
-    return [{ date, rate, currency: text(day.currency) || "USD" }];
+    const rate = typeof day.price === "number" ? day.price : Number.parseFloat(text(day.price));
+    const nightlyRate = available && Number.isFinite(rate) ? rate : null;
+    const minNights = Number(day.minNights);
+    const minimum = Number.isSafeInteger(minNights) && minNights > 0 ? minNights : undefined;
+    if (!date || (nightlyRate === null && minimum === undefined)) return [];
+    return [{ date, rate: nightlyRate, currency: text(day.currency) || "USD", minNights: minimum }];
   });
 
   return rates;

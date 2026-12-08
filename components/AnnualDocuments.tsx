@@ -6,12 +6,13 @@ import { nyCalendarToday } from "@/lib/owner-request-dates";
 
 type Status = { summary: boolean; official1099: boolean; summaryInactive?: boolean; summaryNeedsRepublish?: boolean; official1099Inactive?: boolean };
 
-export function AnnualDocuments({ year, ownerId, ownerName, approve, approvalDisabled }: {
+export function AnnualDocuments({ year, ownerId, ownerName, approve, approvalDisabled, kind }: {
   year: number;
   ownerId?: string;
   ownerName?: string;
   approve?: () => Promise<boolean>;
   approvalDisabled?: boolean;
+  kind?: "summary" | "1099";
 }) {
   const [adminOpen, setAdminOpen] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
@@ -135,16 +136,16 @@ export function AnnualDocuments({ year, ownerId, ownerName, approve, approvalDis
 
   return (
     <section className="annual-document-actions" aria-label={`Annual documents for ${year}`}>
-      <div>
+      {kind !== "1099" && <div>
         {download("summary", eligible && !!status?.summary, `Download Annual Summary ${year}`)}
         {eligible && status?.summary && <a className="secondary-action" href={`${url}&download=summary&inline=1`}
           target="_blank" rel="noopener">View or print Annual Summary</a>}
         <small>{statusLabel(!!status?.summary, "Approved")}</small>
-      </div>
-      <div>
+      </div>}
+      {kind !== "summary" && <div>
         {download("1099", eligible && !!status?.official1099, `Download 1099-${year}`)}
         <small>{statusLabel(!!status?.official1099, "Available")}</small>
-      </div>
+      </div>}
       {error && <p role="alert">{error}</p>}
     </section>
   );
