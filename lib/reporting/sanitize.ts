@@ -71,28 +71,37 @@ export function stripStatementOverview(html: string) {
   return result + statement.slice(cursor);
 }
 
-export function ownerStatementHtml(html: string, progress: boolean, detailed = false, grossSummary = false) {
+export function ownerStatementHtml(html: string, progress: boolean, detailed = false, grossSummary = false, reservationGross = false) {
   const ownerHtml = stripBookedNights(html);
   const allowedHtml = grossSummary ? ownerHtml : ownerHtml.replace(/<!-- owner-statement-gross-start -->[\s\S]*?<!-- owner-statement-gross-end -->/g, "");
   const visibleHtml = allowedHtml.replace(/<!-- admin-year-gross-start -->[\s\S]*?<!-- admin-year-gross-end -->/g, "")
     .replace(/<(th|td) data-admin-year-gross>[\s\S]*?<\/\1>/g, "");
   const statement = progress ? visibleHtml : removeOwnerPropertyProgress(visibleHtml)
     .replace(/<div class="statement-year-to-date"><!-- eran-year-gross-start -->[\s\S]*?<!-- eran-year-gross-end --><\/div><!-- statement-year-overview-end -->/g, "");
-  if (detailed) return statement;
-  return statement
-    .replace(/<div class="(?:property-)?metric"><span>Gross payout<\/span>[\s\S]*?<\/div>/gi, "")
+  const metrics = reservationGross ? statement
+    : statement
+      .replace(/<div class="(?:property-)?metric"><span>Gross payout<\/span>[\s\S]*?<\/div>/gi, "")
+      .replace(/<div(?: class="statement-vrbo-total")?><dt>Gross payout<\/dt><dd>[^<]*<\/dd><\/div>/gi, "");
+  return metrics
     .replace(/<table\b[^>]*>[\s\S]*?<\/table>/gi, (table) => {
-      const headers = [...table.matchAll(/<th\b[^>]*>([\s\S]*?)<\/th>/gi)];
-      const columns = headers.flatMap((header, index) =>
-        /data-statement-detail/.test(header[0]) || cellText(header[1]).toLowerCase() === "gross payout" ? [index] : []);
+      const headerRow = table.match(/<thead\b[^>]*>[\s\S]*?<\/thead>/i)?.[0]
+        || table.match(/<tr\b[^>]*>\s*<th\b[\s\S]*?<\/tr>/i)?.[0] || "";
+      const headers = [...headerRow.matchAll(/<th\b[^>]*>([\s\S]*?)<\/th>/gi)];
+      const columns = headers.flatMap(([header, label], index) => {
+        if (cellText(label).toLowerCase() === "gross payout") return reservationGross ? [] : [index];
+        return !detailed && /data-statement-detail/.test(header) ? [index] : [];
+      });
       if (!columns.length || /<th data-owner-gross>/.test(table)) return table;
       return table.replace(/<tr\b[^>]*>[\s\S]*?<\/tr>/gi, (row) => {
         let index = 0;
         return row.replace(/<(th|td)\b[^>]*>[\s\S]*?<\/\1>/gi, (cell) => {
-          if (/\bcolspan="/i.test(cell)) {
-            return cell.replace(/colspan="(\d+)"/i, (_, count: string) => `colspan="${Math.max(1, Number(count) - columns.length)}"`);
-          }
-          return columns.includes(index++) ? "" : cell;
+          const colspan = cell.match(/\bcolspan="(\d+)"/i);
+          const width = Math.max(1, Number(colspan?.[1] || 1));
+          const start = index;
+          index += width;
+          const remaining = width - columns.filter((column) => column >= start && column < index).length;
+          if (!remaining) return "";
+          return colspan ? cell.replace(colspan[0], `colspan="${remaining}"`) : cell;
         });
       });
     });

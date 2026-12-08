@@ -46,3 +46,15 @@ it("removes nested overview details from current and older statements without re
     assert.match(clean, /<h1>Statement<\/h1>[\s\S]*December Summary[\s\S]*Monthly figures[\s\S]*Reservations/);
   }
 });
+
+it("removes reservation gross amounts and totals even with detailed owner access", () => {
+  const report = '<table><thead><tr><th>Guest Name</th><th data-statement-detail>Gross Payout</th>' +
+    '<th data-statement-detail>Cleaning Fee</th><th>Net Acc.</th></tr></thead>' +
+    '<tbody><tr><td>Sample Guest</td><td>$975.00</td><td>$125.00</td><td>$850.00</td></tr></tbody>' +
+    '<tfoot><tr><th>Totals</th><td>$975.00</td><td>$125.00</td><td>$850.00</td></tr></tfoot></table>';
+  const visible = ownerStatementHtml(report, false, true);
+  assert.doesNotMatch(visible, /Gross Payout|\$975\.00/);
+  assert.match(visible, /<td>Sample Guest<\/td><td>\$125\.00<\/td><td>\$850\.00<\/td>/);
+  assert.match(visible, /<th>Totals<\/th><td>\$125\.00<\/td><td>\$850\.00<\/td>/);
+  assert.match(ownerStatementHtml(report, true, true, false, true), /Gross Payout[\s\S]*\$975\.00/);
+});

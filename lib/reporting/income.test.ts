@@ -608,7 +608,7 @@ it("defaults detailed reports and full-year progress only for Eran and GHO and h
     detailedStatement: true, detailedAnnual: false, propertyProgress: false
   });
   const full = '<section id="property-performance" class="property-performance">$1,000</section><div class="metric"><span>Gross payout</span><strong>$500</strong></div>';
-  assert.match(ownerStatementHtml(full, false, true), /Gross payout/);
+  assert.doesNotMatch(ownerStatementHtml(full, false, true), /Gross payout/);
   assert.doesNotMatch(ownerStatementHtml(full, false, true), /property-performance/);
 });
 

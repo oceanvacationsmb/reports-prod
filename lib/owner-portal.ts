@@ -1,4 +1,4 @@
-import { ownerGrossSummaryVisible, ownerReportVisibility } from "@/lib/owner-report-visibility";
+import { ownerGrossSummaryVisible, ownerReportVisibility, ownerReservationGrossVisible } from "@/lib/owner-report-visibility";
 import { ownerStatementHtml, stripReportEditControls, stripStatementOverview } from "@/lib/reporting/sanitize";
 import { connectDb } from "@/lib/db";
 import { getGuestyReservations } from "@/lib/guesty";
@@ -178,13 +178,14 @@ export async function loadOwnerPortal(ownerId: string, year: number, month?: num
     }
   }
 
+  const reservationGross = ownerReservationGrossVisible(owner);
   const overviewHtml = ownerStatementHtml(report.yearToDateHtml || "", visibility.propertyProgress,
-    visibility.detailedStatement, ownerGrossSummaryVisible(owner, settings.allowGrossView));
-  report.html = stripReportEditControls(ownerStatementHtml(stripStatementOverview(report.html), visibility.propertyProgress, visibility.detailedStatement));
+    visibility.detailedStatement, ownerGrossSummaryVisible(owner, settings.allowGrossView), reservationGross);
+  report.html = stripReportEditControls(ownerStatementHtml(stripStatementOverview(report.html), visibility.propertyProgress, visibility.detailedStatement, false, reservationGross));
   delete report.performanceHtml;
   delete report.yearToDateHtml;
   delete report.summary.bookedNights;
-  if (!visibility.detailedStatement && "grossPayout" in report.summary) delete report.summary.grossPayout;
+  if (!reservationGross) delete report.summary.grossPayout;
 
   const calendarRows = rows
     .map((row) => calculateReservation(row, owner, settings, { calculationSource: "reports" }))

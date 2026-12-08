@@ -1,5 +1,6 @@
 type VisibilityOwner = {
   name?: string;
+  type?: string;
   w9LegalName?: string;
   w9BusinessName?: string;
   allowDetailedStatement?: boolean;
@@ -7,6 +8,10 @@ type VisibilityOwner = {
   allowStatementGrossSummary?: boolean;
   reportVisibilityConfigured?: boolean;
 };
+
+export function ownerReservationGrossVisible(owner: VisibilityOwner) {
+  return owner.type === "draft" && /^eran maron$/i.test(owner.name?.trim() || "");
+}
 
 export function hasFullYearPropertyProgress(owner: VisibilityOwner) {
   return [owner.name, owner.w9LegalName, owner.w9BusinessName].some((name) =>
