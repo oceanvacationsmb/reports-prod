@@ -1,3 +1,7 @@
+function stripBookedNights(html: string) {
+  return html.replace(/<div(?: class="(?:property-)?metric")?>\s*<(dt|span)>Booked Nights<\/\1>\s*<(dd|strong)>[^<]*<\/\2>\s*<\/div>/gi, "");
+}
+
 export function stripAnnualInternalFees(html: string) {
   return html.replace(/<!-- annual-admin-paf-start -->[\s\S]*?<!-- annual-admin-paf-end -->/g, "")
     .replace(/<span data-owner-booking-fees="(-?\$[\d,.]+)">[^<]*<\/span>/g, "$1")
@@ -23,7 +27,7 @@ export function ownerAnnualReportHtml(html: string, detailed: boolean, progress:
   const performance = /<!-- annual-progress-start -->[\s\S]*?<!-- annual-progress-end -->/;
   if (!gross.test(html) || !performance.test(html)) return null;
   // Also remove the unmarked reservation sections in previously approved HTML snapshots.
-  const ownerCopy = stripAnnualInternalFees(html).replace(/<section class="property-section"><h2>[^<]* Reservations<\/h2>\s*<div class="table-wrap">\s*<table[\s\S]*?<\/section>/gi, "");
+  const ownerCopy = stripBookedNights(stripAnnualInternalFees(html)).replace(/<section class="property-section"><h2>[^<]* Reservations<\/h2>\s*<div class="table-wrap">\s*<table[\s\S]*?<\/section>/gi, "");
   const ownerWithoutComparisons = ownerCopy
     .replace(/<(tr|th|td) data-annual-statement-comparison>[\s\S]*?<\/\1>/gi, "")
     .replace(/<div data-annual-ach-receipt-row><dt>Remaining ACH balance<\/dt>[\s\S]*?<\/div>/gi, "")
@@ -42,7 +46,8 @@ export function removeOwnerPropertyProgress(html: string) {
 }
 
 export function ownerStatementHtml(html: string, progress: boolean, detailed = false, grossSummary = false) {
-  const allowedHtml = grossSummary ? html : html.replace(/<!-- owner-statement-gross-start -->[\s\S]*?<!-- owner-statement-gross-end -->/g, "");
+  const ownerHtml = stripBookedNights(html);
+  const allowedHtml = grossSummary ? ownerHtml : ownerHtml.replace(/<!-- owner-statement-gross-start -->[\s\S]*?<!-- owner-statement-gross-end -->/g, "");
   const visibleHtml = allowedHtml.replace(/<!-- admin-year-gross-start -->[\s\S]*?<!-- admin-year-gross-end -->/g, "")
     .replace(/<(th|td) data-admin-year-gross>[\s\S]*?<\/\1>/g, "");
   const statement = progress ? visibleHtml : removeOwnerPropertyProgress(visibleHtml)

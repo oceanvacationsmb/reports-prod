@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useId, useMemo, useState } from "react";
 import { CalendarDays, ChartNoAxesCombined, ChevronDown, ChevronLeft, ChevronRight, Download, FileText, House, LogOut, Mail, Moon, Printer } from "lucide-react";
 import type { SessionUser } from "@/lib/types";
 import { AnnualDocuments } from "@/components/AnnualDocuments";
@@ -10,9 +10,9 @@ import { OwnerRequestDialog } from "@/components/OwnerRequestDialog";
 import { calendarCells, nyCalendarToday } from "@/lib/owner-request-dates";
 
 const portalViews = [
-  ["statements", "Statements", FileText], ["calendar", "Rates & Calendar", CalendarDays],
-  ["annual", "Financial Overview", ChartNoAxesCombined], ["1099", "1099-MISC", FileText], ["stay", "Request A Stay", House],
-  ["message", "Contact Us", Mail]
+  ["statements", "Statement", FileText], ["annual", "Overview", ChartNoAxesCombined],
+  ["calendar", "Calendar", CalendarDays], ["1099", "1099-MISC", FileText],
+  ["stay", "Request A Stay", House], ["message", "Contact Us", Mail]
 ] as const;
 
 type PortalView = typeof portalViews[number][0] | "profile";
@@ -27,11 +27,31 @@ function statementOverview(report: PortalReport) {
   return { grossOverview, netOverview };
 }
 
-function AnnualOverview({ statement }: { statement: ReturnType<typeof statementOverview> }) {
+function OverviewCard({ html, kind, year }: { html: string; kind: "gross" | "net"; year: number }) {
+  const [expanded, setExpanded] = useState(false);
+  const reviewId = useId();
+  const label = kind === "gross" ? "gross annual report" : "net annual report";
+
+  return <div className="owner-portal-home-summary">
+    <div className="owner-summary-content" dangerouslySetInnerHTML={{ __html: html }} />
+    <div className="owner-summary-review-controls">
+      <button className="icon-button owner-overview-more" type="button"
+        aria-label={`${expanded ? "Hide" : "Show"} ${label}`} title={`${expanded ? "Hide" : "Show"} ${label}`}
+        aria-expanded={expanded} aria-controls={reviewId} onClick={() => setExpanded((current) => !current)}>
+        <ChevronDown size={16} aria-hidden="true" />
+      </button>
+    </div>
+    <section className="owner-expanded-annual-review" id={reviewId} aria-label={label} hidden={!expanded}>
+      {expanded && <AnnualDocuments year={year} reviewKind={kind} />}
+    </section>
+  </div>;
+}
+
+function AnnualOverview({ statement, year }: { statement: ReturnType<typeof statementOverview>; year: number }) {
   if (!statement.grossOverview && !statement.netOverview) return <p>No annual overview is available for this year.</p>;
   return <section className="owner-portal-home-overviews" aria-label="Annual overview">
-    {[statement.grossOverview, statement.netOverview].filter(Boolean).map((html, index) =>
-      <div className="owner-portal-home-summary" key={index} dangerouslySetInnerHTML={{ __html: html }} />)}
+    {statement.grossOverview && <OverviewCard key={`gross-${year}`} html={statement.grossOverview} kind="gross" year={year} />}
+    {statement.netOverview && <OverviewCard key={`net-${year}`} html={statement.netOverview} kind="net" year={year} />}
   </section>;
 }
 
@@ -140,7 +160,6 @@ export function OwnerPortal({ user }: { user: SessionUser }) {
   const [year, setYear] = useState(currentYear);
   const [month, setMonth] = useState(String(currentMonth));
   const [annualYear, setAnnualYear] = useState(currentYear);
-  const [reviewOpen, setReviewOpen] = useState(false);
   const [annualOverview, setAnnualOverview] = useState<{ year: number; report: PortalReport }>();
   const [annualError, setAnnualError] = useState("");
   const [calendarYear, setCalendarYear] = useState(currentYear);
@@ -158,7 +177,6 @@ export function OwnerPortal({ user }: { user: SessionUser }) {
   const yearOptions = Array.from({ length: Math.max(2, currentYear - 2026 + 2) }, (_, index) => 2026 + index);
   const selectedMonth = month === "full-year" ? currentMonth : Number(month);
   function navigate(next: PortalView | null) {
-    if (next !== "annual") setReviewOpen(false);
     setView(next);
     window.scrollTo({ top: 0 });
   }
@@ -333,7 +351,7 @@ export function OwnerPortal({ user }: { user: SessionUser }) {
         </aside>
         <div className="owner-portal-content">
           {!view && statement && <div className="owner-statement-header owner-portal-top">
-            <AnnualOverview statement={statement} />
+            <AnnualOverview statement={statement} year={year} />
           </div>}
           {!view && user.role === "owner" && <OwnerAnnouncements />}
         <section className="owner-portal-frame" key={view}>
@@ -344,11 +362,6 @@ export function OwnerPortal({ user }: { user: SessionUser }) {
                 {yearOptions.map((option) => <option key={option}>{option}</option>)}
               </select></label>
               {view === "annual" && <div className="owner-statement-export">
-                <button className="secondary-action owner-overview-more" type="button"
-                  aria-expanded={reviewOpen} aria-controls="owner-expanded-annual-review"
-                  onClick={() => setReviewOpen((open) => !open)}>
-                  {reviewOpen ? "Less" : "More"} <ChevronDown size={16} aria-hidden="true" />
-                </button>
                 <button className="icon-button" type="button" aria-label="Download Financial Overview" title="Download Financial Overview"
                   disabled={pdfBusy || !selectedOverview || !(selectedOverview.grossOverview || selectedOverview.netOverview)}
                   onClick={() => void downloadPdf(true)}><Download size={20} /></button>
@@ -360,13 +373,9 @@ export function OwnerPortal({ user }: { user: SessionUser }) {
             {view === "annual" ? (
               <>
                 <div className="report-document owner-overview-document">
-                  {selectedOverview ? <AnnualOverview statement={selectedOverview} /> :
+                  {selectedOverview ? <AnnualOverview statement={selectedOverview} year={annualYear} /> :
                     (annualError || (year === annualYear && error)) ? <p role="alert">{annualError || error}</p> : <p role="status">Loading annual overview…</p>}
                 </div>
-                <section className="owner-expanded-annual-review report-document" id="owner-expanded-annual-review"
-                  aria-label="Full annual review" hidden={!reviewOpen}>
-                  {reviewOpen && <AnnualDocuments key={annualYear} year={annualYear} reviewOnly />}
-                </section>
               </>
             ) : <AnnualDocuments key={annualYear} year={annualYear} preview />}
           </section>}

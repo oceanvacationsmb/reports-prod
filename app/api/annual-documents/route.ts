@@ -1,5 +1,5 @@
 import { readOwnerTin } from "@/lib/owner-w9";
-import { ownerReportVisibility } from "@/lib/owner-report-visibility";
+import { ownerGrossSummaryVisible, ownerReportVisibility } from "@/lib/owner-report-visibility";
 import type { OwnerLike } from "@/lib/types";
 import { ownerAnnualReportHtml } from "@/lib/reporting/sanitize";
 import { renderPdf } from "@/lib/reporting/render-pdf";
@@ -32,10 +32,16 @@ export async function GET(req: NextRequest) {
     const { admin, ownerId, year, kind } = selection(req);
     await connectDb();
     const owner = admin ? null : await Owner.findById(ownerId)
-      .select("name w9LegalName w9BusinessName allowDetailedStatement allowDetailedAnnualStatement reportVisibilityConfigured").lean() as OwnerLike | null;
+      .select("name w9LegalName w9BusinessName allowDetailedStatement allowDetailedAnnualStatement allowStatementGrossSummary reportVisibilityConfigured").lean() as OwnerLike | null;
     const { detailedAnnual: detailed, propertyProgress: progress } = ownerReportVisibility(owner ?? {});
-    const allowLegacySummary = admin || (detailed && progress);
-    if (!kind) return ok(await annualDocumentStatus(ownerId, year, admin, allowLegacySummary), { headers: privateHeaders });
+    const requestedReview = req.nextUrl.searchParams.get("review");
+    const reviewRestricted = !admin && requestedReview === "gross" &&
+      !(detailed && (progress || ownerGrossSummaryVisible(owner ?? {})));
+    if (!kind) {
+      const status = await annualDocumentStatus(ownerId, year, admin, admin);
+      return ok(reviewRestricted ? { ...status, summary: false, reviewRestricted } : status, { headers: privateHeaders });
+    }
+    if (reviewRestricted) throw problem("The gross annual report is unavailable under your current report settings.", 403);
     if (!availableAnnualYear(year) || (kind !== "summary" && kind !== "1099")) throw problem("Document unavailable.", 404);
     const document = await readAnnualDocument(ownerId, year, kind);
     if (!document) throw problem("Document unavailable.", 404);
@@ -43,7 +49,7 @@ export async function GET(req: NextRequest) {
     let pdf = Buffer.from(document.pdf, "base64");
     if (!admin && kind === "summary") {
       if (document.summaryHtml) {
-        let html = ownerAnnualReportHtml(document.summaryHtml, detailed, progress);
+        let html = ownerAnnualReportHtml(document.summaryHtml, detailed && requestedReview !== "net", progress);
         if (!html) throw problem("Document unavailable.", 404);
         if (owner && !/^eran maron$/i.test(owner.name.trim()) && !html.includes('class="annual-owner-tax-id"')) {
           const taxRecord = await Owner.findOne({ _id: ownerId, w9TinType: "EIN" }).select("+w9TinType +w9TinEncrypted").lean();
@@ -56,8 +62,8 @@ export async function GET(req: NextRequest) {
           }
         }
         pdf = Buffer.from(await renderPdf(html, `Annual Owner Summary ${year}`));
-      } else if (!allowLegacySummary) {
-        throw problem("Document unavailable under the current visibility settings.", 404);
+      } else {
+        throw problem("The annual report needs to be republished.", 404);
       }
     }
     const disposition = req.nextUrl.searchParams.get("inline") === "1" ? "inline" : "attachment";

@@ -552,7 +552,8 @@ it("keeps the approved annual statement figures while independently controlling 
       assert.match(copy, /Net accommodation[\s\S]*PMC[\s\S]*Owner net[\s\S]*ACH processed/);
       assert.doesNotMatch(copy, /Remaining ACH balance|Statement amount|Full-year statement total/);
       assert.match(copy, /Net ACH received/);
-      assert.match(copy, /Repairs[\s\S]*Booked nights[\s\S]*Owner stays/);
+      assert.match(copy, /Repairs[\s\S]*Owner stays/);
+      assert.doesNotMatch(copy, /Booked nights/i);
       assert.doesNotMatch(copy, /annual-fee-review/);
     }
   }

@@ -4,16 +4,16 @@ import { ChevronDown, ChevronUp, Download, FileText, Printer, Upload } from "luc
 import { useEffect, useRef, useState } from "react";
 import { nyCalendarToday } from "@/lib/owner-request-dates";
 
-type Status = { summary: boolean; official1099: boolean; summaryInactive?: boolean; summaryNeedsRepublish?: boolean; official1099Inactive?: boolean };
+type Status = { summary: boolean; official1099: boolean; summaryInactive?: boolean; summaryNeedsRepublish?: boolean; official1099Inactive?: boolean; reviewRestricted?: boolean };
 
-export function AnnualDocuments({ year, ownerId, ownerName, approve, approvalDisabled, preview, reviewOnly }: {
+export function AnnualDocuments({ year, ownerId, ownerName, approve, approvalDisabled, preview, reviewKind }: {
   year: number;
   ownerId?: string;
   ownerName?: string;
   approve?: () => Promise<boolean>;
   approvalDisabled?: boolean;
   preview?: boolean;
-  reviewOnly?: boolean;
+  reviewKind?: "gross" | "net";
 }) {
   const [adminOpen, setAdminOpen] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
@@ -22,7 +22,7 @@ export function AnnualDocuments({ year, ownerId, ownerName, approve, approvalDis
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const eligible = year >= 2026 && year <= Number(nyCalendarToday().slice(0, 4));
-  const url = `/api/annual-documents?${new URLSearchParams({ year: String(year), ...(ownerId ? { ownerId } : {}) })}`;
+  const url = `/api/annual-documents?${new URLSearchParams({ year: String(year), ...(ownerId ? { ownerId } : {}), ...(reviewKind ? { review: reviewKind } : {}) })}`;
 
   useEffect(() => {
     if (!eligible) return;
@@ -145,9 +145,9 @@ export function AnnualDocuments({ year, ownerId, ownerName, approve, approvalDis
     <iframe src={summaryUrl} title={`Annual Owner Summary ${year}`} />
   </section> : null;
 
-  if (reviewOnly) {
+  if (reviewKind) {
     return review || <p role={error ? "alert" : "status"}>
-      {error || statusLabel(false, "", "The annual review is awaiting publication.")}
+      {error || (status?.reviewRestricted ? "The gross annual report is unavailable under your current report settings." : statusLabel(false, "", "The annual review is awaiting publication."))}
     </p>;
   }
 

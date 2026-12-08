@@ -186,6 +186,7 @@ export async function loadOwnerPortal(ownerId: string, year: number, month?: num
   // The portal extracts the overview from the same visibility-filtered HTML as the statement.
   delete report.performanceHtml;
   delete report.yearToDateHtml;
+  delete report.summary.bookedNights;
   if (!visibility.detailedStatement && "grossPayout" in report.summary) delete report.summary.grossPayout;
 
   const calendarRows = rows

@@ -6134,7 +6134,7 @@ a.closeout-document {
 .owner-portal-home-summary { min-width: 0; border: 1px solid var(--line-strong); border-radius: 0.55rem; padding: 0.8rem; }
 
 .owner-portal-home-summary :is(h2, h3) { text-align: center; margin: 0 0 0.6rem; }
-.owner-portal-home-summary > .owner-statement-gross { border: 0; margin: 0; padding: 0; }
+.owner-portal-home-summary .owner-statement-gross { border: 0; margin: 0; padding: 0; }
 .owner-portal-home-summary .gross-projection-comparison span { color: inherit; font-size: inherit; }
 .owner-portal-home-summary .table-wrap { max-width: 100%; }
 .owner-portal-workspace .owner-statement-controls { display: flex; align-items: end; flex-wrap: wrap; gap: 0.65rem; }
@@ -6210,7 +6210,7 @@ a.closeout-document {
   .annual-report-hero[data-annual-receipt-in-header] { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto; }
 }
 
-.owner-portal-home-summary > :is(.owner-statement-gross, .statement-year-to-date) > :is(h2, h3) {
+.owner-portal-home-summary :is(.owner-statement-gross, .statement-year-to-date) > :is(h2, h3) {
   color: inherit;
   font: 700 1.2rem/1.25 Arial, "Segoe UI", sans-serif;
   margin: 0 0 0.6rem;
@@ -6222,10 +6222,10 @@ a.closeout-document {
 .owner-portal-home-summary :is(.payout-statement-lines, .owner-statement-gross > dl) > div:nth-child(odd) {
   background: #eee;
 }
-.owner-portal-home-summary :is(.owner-statement-gross, .statement-year-to-date) > .net-accommodation-note {
-  border: 1px solid #a12723;
-  border-radius: 0.25rem;
-  padding: 0.35rem 0.5rem;
+.owner-portal-home-summary :is(.owner-statement-gross, .statement-year-to-date) > .net-accommodation-note,
+.owner-portal-workspace .statement-report-preview .net-accommodation-note {
+  border: 0;
+  padding: 0;
   margin: 0.75rem 0 0;
   text-align: left;
 }
@@ -6238,4 +6238,10 @@ a.closeout-document {
 .owner-expanded-annual-review { margin-top: 1rem; min-width: 0; }
 @media print {
   .owner-overview-print-page .owner-expanded-annual-review { display: none !important; }
+}
+
+.owner-summary-review-controls { display: flex; justify-content: center; margin-top: 0.5rem; }
+.owner-summary-review-controls .icon-button { width: 2rem; min-height: 2rem; padding: 0; }
+@media print {
+  .owner-summary-review-controls, .owner-expanded-annual-review { display: none !important; }
 }
