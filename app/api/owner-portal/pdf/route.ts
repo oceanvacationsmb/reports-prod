@@ -24,10 +24,12 @@ export async function GET(req: NextRequest) {
         ? monthNumber
         : new Date().getMonth() + 1;
     const portal = await loadOwnerPortal(ownerId, year, month);
-    const pdf = await renderPdf(stripReportEditControls(portal.report.html), portal.report.title);
+    const overviewOnly = req.nextUrl.searchParams.get("overview") === "1";
+    const pdf = await renderPdf(stripReportEditControls(portal.report.html),
+      overviewOnly ? `Financial Overview ${year}` : portal.report.title, overviewOnly);
     const period = month ? `${year}-${String(month).padStart(2, "0")}` : String(year);
     const ownerName = portal.owner.name.replace(/[^a-z0-9]+/gi, "-").replace(/^-|-$/g, "") || "owner";
-    const filename = `${ownerName}-Statement-${period}.pdf`;
+    const filename = overviewOnly ? `${ownerName}-Financial-Overview-${year}.pdf` : `${ownerName}-Statement-${period}.pdf`;
 
     return new Response(pdf, {
       headers: {

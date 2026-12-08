@@ -32,7 +32,7 @@ export async function findLocalChrome() {
   return "";
 }
 
-export async function renderPdf(html: string, title: string) {
+export async function renderPdf(html: string, title: string, overviewOnly = false) {
   const localChrome = await findLocalChrome();
   const css = await readFile(path.join(process.cwd(), "app/globals.css"), "utf8");
 
@@ -209,6 +209,27 @@ export async function renderPdf(html: string, title: string) {
   try {
     const page = await browser.newPage();
     await page.setContent(htmlDocument, { waitUntil: "load" });
+    if (overviewOnly) {
+      await page.evaluate(() => {
+        const gross = document.querySelector(".owner-statement-gross");
+        const net = document.querySelector(".statement-year-to-date");
+        gross?.remove();
+        const overview = document.createElement("article");
+        overview.className = "report-document owner-overview-document";
+        const summaries = document.createElement("section");
+        summaries.className = "owner-portal-home-overviews";
+        for (const chart of [gross, net]) {
+          if (!chart) continue;
+          const wrapper = document.createElement("div");
+          wrapper.className = "owner-portal-home-summary";
+          wrapper.append(chart);
+          summaries.append(wrapper);
+        }
+        if (!summaries.children.length) throw new Error("No financial overview is available for this year.");
+        overview.append(summaries);
+        document.querySelector(".pdf-shell")?.replaceChildren(overview);
+      });
+    }
     await page.$$eval("details.statement-details, details.annual-reservations", (sections) => {
       for (const section of sections) if (section instanceof HTMLDetailsElement) section.open = true;
     });

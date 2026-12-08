@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { CalendarDays, ChevronLeft, ChevronRight, Download, FileText, FolderOpen, House, LogOut, Mail, Moon, Printer } from "lucide-react";
+import { CalendarDays, ChartNoAxesCombined, ChevronLeft, ChevronRight, Download, FileText, House, LogOut, Mail, Moon, Printer } from "lucide-react";
 import type { SessionUser } from "@/lib/types";
 import { AnnualDocuments } from "@/components/AnnualDocuments";
 import { OwnerAnnouncements } from "@/components/OwnerMessenger";
@@ -10,8 +10,8 @@ import { OwnerRequestDialog } from "@/components/OwnerRequestDialog";
 import { calendarCells, nyCalendarToday } from "@/lib/owner-request-dates";
 
 const portalViews = [
-  ["statements", "Statements", FileText], ["calendar", "See Calendar", CalendarDays],
-  ["annual", "Overview", FolderOpen], ["1099", "1099-MISC", FileText], ["stay", "Request A Stay", House],
+  ["statements", "Statements", FileText], ["calendar", "Rates & Calendar", CalendarDays],
+  ["annual", "Financial Overview", ChartNoAxesCombined], ["1099", "1099-MISC", FileText], ["stay", "Request A Stay", House],
   ["message", "Contact Us", Mail]
 ] as const;
 
@@ -25,7 +25,7 @@ function splitStatement(report: PortalReport) {
   gross?.remove();
   const netOverview = annual?.outerHTML || "";
   annual?.remove();
-  document.querySelectorAll(".statement-period, .annual-report-hero > .net-accommodation-note").forEach((node) => node.remove());
+  document.querySelectorAll(".annual-report-hero > .net-accommodation-note").forEach((node) => node.remove());
   document.querySelector("[data-annual-summary-in-header]")?.removeAttribute("data-annual-summary-in-header");
   return { grossOverview, netOverview, html: document.body.innerHTML };
 }
@@ -273,17 +273,20 @@ export function OwnerPortal({ user }: { user: SessionUser }) {
     window.location.href = "/login";
   }
 
-  async function downloadPdf() {
+  async function downloadPdf(overview = false) {
     setPdfBusy(true);
     setError("");
     try {
-      const response = await fetch(`/api/owner-portal/pdf?year=${year}&month=${month}`);
+      const downloadYear = overview ? annualYear : year;
+      const downloadMonth = overview && annualYear !== year
+        ? (annualYear === currentYear ? currentMonth : 12) : month;
+      const response = await fetch(`/api/owner-portal/pdf?year=${downloadYear}&month=${downloadMonth}${overview ? "&overview=1" : ""}`);
       if (!response.ok) throw new Error((await response.text()) || "Unable to generate PDF.");
       const blob = await response.blob();
       const url = URL.createObjectURL(blob);
       const link = document.createElement("a");
       link.href = url;
-      link.download = downloadFilename(response, `Owner-Statement-${year}.pdf`);
+      link.download = downloadFilename(response, `Owner-${overview ? "Financial-Overview" : "Statement"}-${downloadYear}.pdf`);
       document.body.appendChild(link);
       link.click();
       link.remove();
@@ -322,7 +325,7 @@ export function OwnerPortal({ user }: { user: SessionUser }) {
             <span>{profileName}</span>
           </button>
           <nav className="dashboard-navigation" aria-label="Owner portal">
-            {portalViews.map(([key, label, Icon]) => <div key={key} className="dashboard-nav-group">
+            {portalViews.map(([key, label, Icon]) => <div key={key} className={`dashboard-nav-group${key === "stay" ? " owner-nav-divider" : ""}`}>
               <button type="button" className={view === key ? "active" : ""} aria-current={view === key ? "page" : undefined}
                 onClick={() => navigate(key)}><Icon size={18} /><span>{label}</span></button>
             </div>)}
@@ -341,9 +344,14 @@ export function OwnerPortal({ user }: { user: SessionUser }) {
               <label>Report Year<select value={annualYear} onChange={(event) => setAnnualYear(Number(event.target.value))}>
                 {yearOptions.map((option) => <option key={option}>{option}</option>)}
               </select></label>
-              {view === "annual" && <button className="icon-button owner-annual-print" type="button"
+              {view === "annual" && <div className="owner-statement-export">
+                <button className="icon-button" type="button" aria-label="Download Financial Overview" title="Download Financial Overview"
+                  disabled={pdfBusy || !selectedOverview || !(selectedOverview.grossOverview || selectedOverview.netOverview)}
+                  onClick={() => void downloadPdf(true)}><Download size={20} /></button>
+                <button className="icon-button owner-annual-print" type="button"
                 aria-label="Print Overview" title="Print Overview" disabled={!selectedOverview || !(selectedOverview.grossOverview || selectedOverview.netOverview)}
-                onClick={() => window.print()}><Printer size={20} /></button>}
+                onClick={() => window.print()}><Printer size={20} /></button>
+              </div>}
             </div>
             {view === "annual" ? (
               <div className="report-document owner-overview-document">
@@ -386,7 +394,7 @@ export function OwnerPortal({ user }: { user: SessionUser }) {
         </label>
         <div className="owner-statement-export">
           <button className="icon-button" aria-label="Download statement PDF" title="Download statement PDF"
-            type="button" onClick={downloadPdf} disabled={busy || pdfBusy || !data}><Download size={20} /></button>
+            type="button" onClick={() => void downloadPdf()} disabled={busy || pdfBusy || !data}><Download size={20} /></button>
           <a className="icon-button" aria-label="Print statement" title="Print statement" target="_blank" rel="noopener"
             aria-disabled={busy || !data} href={!busy && data ? `/api/owner-portal/pdf?year=${year}&month=${month}&inline=1` : undefined}><Printer size={20} /></a>
         </div>

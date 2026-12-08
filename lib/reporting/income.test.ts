@@ -636,6 +636,23 @@ it("shows future bookings in the full-year overview while keeping the statement 
   assert.equal(july.summary.netAccommodation, 4000);
 });
 
+it("limits the owner overview to recurring charges and income through the selected month", () => {
+  const owner: OwnerLike = { name: "Sample Owner", type: "payout", percent: 0.12, properties: ["Cottage"],
+    allowStatementGrossSummary: true, recurringCharges: [{ label: "Pest Control", amount: 45 }] };
+  const rows = [
+    reservation("Cottage", 700, "2027-01-03", 0),
+    reservation("Cottage", 1200, "2027-02-03", 0)
+  ];
+  const request = { reportKey: "statement" as const, year: 2027, month: 1, lockedMonths: [],
+    showAccommodationProgress: true, statementYearOverview: "owner" as const };
+  const january = buildOwnerReport(owner, rows, [], settings, { ...request, overviewThroughMonth: 1 });
+  const february = buildOwnerReport(owner, rows, [], settings, { ...request, month: 2, overviewThroughMonth: 2 });
+  assert.match(january.yearToDateHtml || "", /Recurring Charges<\/dt><dd>-\$45\.00/);
+  assert.match(february.yearToDateHtml || "", /Recurring Charges<\/dt><dd>-\$90\.00/);
+  assert.match(january.yearToDateHtml || "", /Net Accommodation<\/dt><dd>\$700\.00/);
+  assert.match(february.yearToDateHtml || "", /Net Accommodation<\/dt><dd>\$1,900\.00/);
+});
+
 it("optionally shows a reconciled gross summary without enabling detailed statements", () => {
   const owner: OwnerLike = { name: "Example Owner", type: "payout", percent: 0.12, properties: ["Cottage"], projectedRevenue: 90000 };
   const rows = [{ ...reservation("Cottage", 700, "2026-07-01", 0), totalPayout: 1000, cleaningFare: 100 }];

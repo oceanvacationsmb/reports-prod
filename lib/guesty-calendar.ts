@@ -16,6 +16,7 @@ type GuestyToken = {
 };
 
 type GuestyCalendarCache = {
+  includesMinimumNights?: boolean;
   rates: GuestyCalendarRate[];
   fetchedAt: string;
   freshUntil: string;
@@ -478,7 +479,7 @@ async function waitForCalendarRefresh(key: string, fallback: GuestyCalendarCache
   for (let attempt = 0; attempt < 8; attempt += 1) {
     await sleep(250);
     const cache = await readCalendarCache(key);
-    if (cache && dateValue(cache.freshUntil) > Date.now()) return calendarResult(cache, false);
+    if (cache?.includesMinimumNights && dateValue(cache.freshUntil) > Date.now()) return calendarResult(cache, false);
   }
   return { rates: [] as GuestyCalendarRate[], cached: false, stale: false, throttled: false };
 }
@@ -487,7 +488,7 @@ async function cachedCalendarRates(listingId: string, year: number, month: numbe
   const clientId = text(process.env.GUESTY_CLIENT_ID);
   const key = calendarSettingsKey(listingId, year, month);
   const cached = await readCalendarCache(key);
-  if (cached && dateValue(cached.freshUntil) > Date.now()) return calendarResult(cached, false);
+  if (cached?.includesMinimumNights && dateValue(cached.freshUntil) > Date.now()) return calendarResult(cached, false);
 
   if (await pricingCooldownActive(clientId)) {
     if (cached && dateValue(cached.staleUntil) > Date.now()) return calendarResult(cached, true, true);
@@ -504,11 +505,12 @@ async function cachedCalendarRates(listingId: string, year: number, month: numbe
 
     try {
       const refreshed = await readCalendarCache(key);
-      if (refreshed && dateValue(refreshed.freshUntil) > Date.now()) return calendarResult(refreshed, false);
+      if (refreshed?.includesMinimumNights && dateValue(refreshed.freshUntil) > Date.now()) return calendarResult(refreshed, false);
 
       const rates = await fetchCalendarRates(listingId, year, month);
       const fetchedAt = new Date();
       const value: GuestyCalendarCache = {
+        includesMinimumNights: true,
         rates,
         fetchedAt: fetchedAt.toISOString(),
         freshUntil: new Date(fetchedAt.getTime() + cacheMinutes() * 60_000).toISOString(),

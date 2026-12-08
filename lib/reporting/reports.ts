@@ -34,6 +34,7 @@ export type ReportRequest = {
   showAccommodationProgress?: boolean;
   ownerDetailedStatement?: boolean;
   statementYearOverview?: "admin" | "owner";
+  overviewThroughMonth?: number;
   recurringOverride?: { label: string; amount: number }[];
   lockedMonths?: FinalMonthInput[];
   tenNinetyNineBasis?: TenNinetyNineBasis;
@@ -932,7 +933,7 @@ function statementGrossSummaryHtml(year: number, figures: PropertyPerformance[],
     <div><dt>Guest Cleaning Fees</dt><dd>${formatMoney(-cleaning / 100)}</dd></div>
     <div><dt>Taxes, Channel Fees, Processing Fees, and Other Adjustments</dt><dd>${formatMoney(-feesAndAdjustments / 100)}</dd></div>
     <div><dt>Net Accommodation${figures.some((figure) => figure.directVrboDeposit) ? " (Incl. Vrbo)" : ""}</dt><dd>${formatMoney(net / 100)}</dd></div>
-    </dl></section><!-- owner-statement-gross-end -->`;
+    </dl><div class="net-accommodation-note"><strong>Note:</strong> Gross Revenue includes cleaning fees, taxes, channel fees, credit card processing fees, damage insurance, and booking fees.</div></section><!-- owner-statement-gross-end -->`;
 }
 
 function payoutStatementLines(summary: Record<string, number | string>, percent: number) {
@@ -974,7 +975,9 @@ function payoutPropertyDetails(listings: string[], properties: PropertyLike[], r
 function reportShell(title: string, period: string, body: string, summary: Record<string, number | string>, headerDetails = "", heading?: string, summaryIntro = "", summaryLines?: string, headerOverview = "", showNetNote = true) {
   const summaryRows = reportSummaryMetrics(summary);
   const monthlyStatement = heading === "Statement";
-  const periodDisplay = (monthlyStatement || summaryLines !== undefined) ? period.replace(
+  const periodDisplay = monthlyStatement && /^\d{4}$/.test(period)
+    ? `Period: 01/01/${period} - 12/31/${period}`
+    : (monthlyStatement || summaryLines !== undefined) ? period.replace(
     /^([A-Za-z]+) (\d{1,2}) [-–] ([A-Za-z]+) (\d{1,2}), (\d{4})$/,
     (_label, firstMonth: string, firstDay: string, lastMonth: string, lastDay: string, year: string) => {
       const date = (month: string, day: string) => `${String(monthLabels.indexOf(month) + 1).padStart(2, "0")}/${day.padStart(2, "0")}/${year}`;
@@ -2043,9 +2046,16 @@ export function buildOwnerReport(
     const management = ownerManagementWindow(owner, year);
     const assigned = performanceListings(owner, [...rows.map((row) => row.property), ...rawExpenses.map((expense) => expense.property)]);
     const fullYearProgress = hasFullYearPropertyProgress(owner);
-    const performanceEndDate = fullYearProgress || request.statementYearOverview ? management.endDate : endDate;
-    const guests = cleanCanceledRows(calculateRows(filterRows(rows, request, management.startDate, performanceEndDate), owner, settings, request))
-      .filter((row) => !row.isOwnerStay);
+    const overviewCutoff = request.overviewThroughMonth;
+    const performanceEndDate = overviewCutoff !== undefined
+      ? overviewCutoff < management.firstMonth ? "" : periodFromRequest({
+        reportKey: "statement", year, month: Math.min(overviewCutoff, management.lastMonth)
+      }).endDate
+      : fullYearProgress || request.statementYearOverview ? management.endDate : endDate;
+    const guests = performanceEndDate
+      ? cleanCanceledRows(calculateRows(filterRows(rows, request, management.startDate, performanceEndDate), owner, settings, request))
+        .filter((row) => !row.isOwnerStay)
+      : [];
     const gross = (property?: string) => guests.reduce((sum, row) =>
       !property || samePerformanceProperty(row.property, property) ? sum + row.grossPayout : sum, 0);
     const figures: PropertyPerformance[] = assigned.length > 1
@@ -2075,7 +2085,7 @@ export function buildOwnerReport(
       (request.statementYearOverview === "admin" || request.ownerDetailedStatement);
     if (request.showAccommodationProgress && !eranGrossOverview) {
       const selectedMonth = request.month;
-      const throughMonth = request.statementYearOverview ? management.lastMonth : Math.min(selectedMonth ?? 12, management.lastMonth);
+      const throughMonth = Math.min(overviewCutoff ?? (request.statementYearOverview ? 12 : selectedMonth ?? 12), management.lastMonth);
       const months = Array.from({ length: Math.max(0, throughMonth - management.firstMonth + 1) }, (_, index) => management.firstMonth + index);
       const locks = new Map(request.lockedMonths.filter((lock) => lock.year === year).map((lock) => [lock.month, lock]));
       if (selectedMonth || request.statementYearOverview) {
@@ -2155,9 +2165,9 @@ export function buildOwnerReport(
           const property = figure.property!;
           const reservations = guests.filter((row) => samePerformanceProperty(row.property, property));
           const charges = rawExpenses.filter((expense) => samePerformanceProperty(expense.property, property) &&
-            expenseInPeriod(expense, management.startDate, management.endDate));
+            Boolean(performanceEndDate && expenseInPeriod(expense, management.startDate, performanceEndDate)));
           const ownerStays = rows.filter((row) => samePerformanceProperty(row.property, property) &&
-            inPeriod(row, management.startDate, management.endDate));
+            Boolean(performanceEndDate && inPeriod(row, management.startDate, performanceEndDate)));
           const stayCleaning = calculateRows(ownerStays, owner, settings, request)
             .reduce((sum, row) => row.isOwnerStay ? sum + ownerStayCharge(row) : sum, 0);
           const propertyTotal = totals(reservations, charges, [], stayCleaning);

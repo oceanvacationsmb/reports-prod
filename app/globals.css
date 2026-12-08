@@ -6088,7 +6088,8 @@ a.closeout-document {
   text-align: center;
 }
 .annual-report-hero[data-annual-summary-in-header] > .owner-statement-gross { grid-area: 5 / 1; }
-.statement-year-to-date > .net-accommodation-note {
+.statement-year-to-date > .net-accommodation-note,
+.owner-statement-gross > .net-accommodation-note {
   border: 1px solid #a12723;
   border-radius: 0.25rem;
   margin: 0.35rem 0 0;
@@ -6210,4 +6211,22 @@ a.closeout-document {
 .annual-header-breakdown .annual-single-property { display: none; }
 @media screen and (max-width: 650px) {
   .annual-report-hero[data-annual-receipt-in-header] { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto; }
+}
+
+.owner-portal-home-summary > :is(.owner-statement-gross, .statement-year-to-date) > :is(h2, h3) {
+  color: inherit;
+  font: 700 1.2rem/1.25 Arial, "Segoe UI", sans-serif;
+  margin: 0 0 0.6rem;
+}
+.owner-portal-home-summary :is(.payout-statement-lines, .owner-statement-gross > dl) > div {
+  padding: 0.45rem 0.65rem;
+  background: #fff;
+}
+.owner-portal-home-summary :is(.payout-statement-lines, .owner-statement-gross > dl) > div:nth-child(odd) {
+  background: #eee;
+}
+.owner-portal-home-summary .net-accommodation-note { margin: 0.75rem 0 0; }
+.owner-portal-sidebar .owner-nav-divider { border-top: 1px solid #ffffff55; padding-top: 0.5rem; }
+@media print {
+  .owner-overview-document .owner-portal-home-summary { break-inside: avoid-page; }
 }
