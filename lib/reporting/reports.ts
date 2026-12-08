@@ -927,7 +927,7 @@ function statementGrossSummaryHtml(year: number, figures: PropertyPerformance[],
   const arrow = variance > 0 ? "▲" : variance < 0 ? "▼" : "";
   return `<!-- owner-statement-gross-start --><section class="owner-statement-gross"><h3>${year} Gross Revenue Summary</h3><dl>
     <div><dt>Projected Gross Revenue</dt><dd>${comparable ? formatMoney(projected) : "—"}</dd></div>
-    <div><dt>Actual Gross Rentals (including taxes, fees, and channel commissions)</dt><dd>${formatMoney(gross)}</dd></div>
+    <div><dt>Actual Gross Rentals (Incl. taxes, fees, booking fees)</dt><dd>${formatMoney(gross)}</dd></div>
     ${comparable ? `<div class="gross-projection-comparison ${direction}"><dt>${comparison}</dt><dd>${arrow ? `<span aria-hidden="true">${arrow}</span> ` : ""}${formatMoney(Math.abs(variance) / 100)}</dd></div>` : ""}
     <div><dt>Guest Cleaning Fees</dt><dd>${formatMoney(-cleaning / 100)}</dd></div>
     <div><dt>Taxes, Channel Fees, Processing Fees, and Other Adjustments</dt><dd>${formatMoney(-feesAndAdjustments / 100)}</dd></div>

@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { ArrowDown, ChevronLeft, ChevronRight, Download, FileText, LogOut, Printer } from "lucide-react";
+import { CalendarDays, ChevronLeft, ChevronRight, Download, FileText, FolderOpen, House, LogOut, Mail, Printer } from "lucide-react";
 import type { SessionUser } from "@/lib/types";
 import { AnnualDocuments } from "@/components/AnnualDocuments";
 import { OwnerAnnouncements } from "@/components/OwnerMessenger";
@@ -10,22 +10,24 @@ import { OwnerRequestDialog } from "@/components/OwnerRequestDialog";
 import { calendarCells, nyCalendarToday } from "@/lib/owner-request-dates";
 
 const portalViews = [
-  ["statements", "Statements"], ["annual", "Annual Reports"], ["calendar", "See Calendar"],
-  ["stay", "Request Owner Stay"], ["message", "Message Management"], ["profile", "Profile"]
+  ["statements", "Statements", FileText], ["calendar", "See Calendar", CalendarDays],
+  ["annual", "Annual Reports", FolderOpen], ["stay", "Request Owner Stay", House],
+  ["message", "Message Management", Mail]
 ] as const;
 
-type PortalView = typeof portalViews[number][0];
+type PortalView = typeof portalViews[number][0] | "profile";
 
 function splitStatement(report: PortalReport) {
   const document = new DOMParser().parseFromString(report.html, "text/html");
   const gross = document.querySelector(".owner-statement-gross");
   const annual = document.querySelector(".statement-year-to-date");
-  const overview = gross?.outerHTML || annual?.outerHTML || "";
+  const grossOverview = gross?.outerHTML || "";
   gross?.remove();
+  const netOverview = annual?.outerHTML || "";
   annual?.remove();
   document.querySelectorAll(".statement-period, .annual-report-hero > .net-accommodation-note").forEach((node) => node.remove());
   document.querySelector("[data-annual-summary-in-header]")?.removeAttribute("data-annual-summary-in-header");
-  return { overview, html: document.body.innerHTML };
+  return { grossOverview, netOverview, html: document.body.innerHTML };
 }
 
 type PortalReport = {
@@ -147,6 +149,11 @@ export function OwnerPortal({ user }: { user: SessionUser }) {
   const [error, setError] = useState("");
   const yearOptions = Array.from({ length: Math.max(2, currentYear - 2026 + 2) }, (_, index) => 2026 + index);
   const selectedMonth = month === "full-year" ? currentMonth : Number(month);
+  function navigate(next: PortalView | null) {
+    setView(next);
+    window.scrollTo({ top: 0 });
+  }
+
   function stepStatementMonth(offset: number) {
     const next = new Date(Date.UTC(year, selectedMonth - 1 + offset, 1));
     if (!yearOptions.includes(next.getUTCFullYear())) return;
@@ -281,23 +288,36 @@ export function OwnerPortal({ user }: { user: SessionUser }) {
 
   return (
     <main className="owner-statement-shell owner-portal-workspace">
-      {user.role === "owner" && <OwnerAnnouncements />}
-      <header className="owner-statement-header owner-portal-top">
-        <h1>{portalGreeting()}{data?.owner.greetingName ? `, ${data.owner.greetingName}` : ""}</h1>
-        <button className="secondary-action" type="button" onClick={logout}><LogOut size={18} /> Sign out</button>
-      </header>
-      {statement?.overview && <section className="report-document owner-portal-overview"
-        aria-label="Annual overview" dangerouslySetInnerHTML={{ __html: statement.overview }} />}
       <div className="owner-portal-layout">
-        <nav className="owner-portal-navigation" aria-label="Owner portal">
-          {!view && <p className="owner-portal-start"><ArrowDown size={16} /> Click Statements to start</p>}
-          {portalViews.map(([key, label]) => <button key={key} type="button" aria-current={view === key ? "page" : undefined}
-            onClick={() => setView(key)}>
-            {key === "profile" && <span className="owner-portal-initials" aria-hidden="true">{initials}</span>}
-            {label}
-          </button>)}
-        </nav>
-        <section className="owner-portal-frame">
+        <aside className="side-nav admin-side-nav owner-portal-sidebar">
+          <button className="nav-brand owner-portal-profile" type="button"
+            aria-current={view === "profile" ? "page" : undefined} onClick={() => navigate("profile")}>
+            <span className="owner-portal-initials" aria-hidden="true">{initials}</span>
+            <span>Profile</span>
+          </button>
+          <nav className="dashboard-navigation" aria-label="Owner portal">
+            {portalViews.map(([key, label, Icon]) => <div key={key} className="dashboard-nav-group">
+              <button type="button" className={view === key ? "active" : ""} aria-current={view === key ? "page" : undefined}
+                onClick={() => navigate(key)}><Icon size={18} /><span>{label}</span></button>
+            </div>)}
+          </nav>
+        </aside>
+        <div className="owner-portal-content">
+          <header className="owner-statement-header owner-portal-top">
+            <div className="owner-portal-greeting">
+              <h1><button type="button" onClick={() => navigate(null)} aria-label="Owner portal home">
+                {portalGreeting()}{data?.owner.greetingName ? `, ${data.owner.greetingName}` : ""}
+              </button></h1>
+              <button className="secondary-action" type="button" onClick={logout}><LogOut size={18} /> Sign out</button>
+            </div>
+            {!view && statement && (statement.netOverview || statement.grossOverview) &&
+              <section className="owner-portal-home-overviews" aria-label="Annual overview">
+                {[statement.grossOverview, statement.netOverview].filter(Boolean).map((html, index) =>
+                  <div className="owner-portal-home-summary" key={index} dangerouslySetInnerHTML={{ __html: html }} />)}
+              </section>}
+          </header>
+          {!view && user.role === "owner" && <OwnerAnnouncements />}
+        <section className="owner-portal-frame" key={view}>
           {error && <div className="message error" role="alert">{error}</div>}
           {view === "annual" && <div className="owner-portal-form">
             <label>Report Year<select value={annualYear} onChange={(event) => setAnnualYear(Number(event.target.value))}>
@@ -416,6 +436,7 @@ export function OwnerPortal({ user }: { user: SessionUser }) {
       )}
 
         </section>
+        </div>
       </div>
     </main>
   );
