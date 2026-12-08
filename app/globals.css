@@ -6407,3 +6407,5 @@ a.closeout-document {
 .owner-email-attachment { position: relative; }
 .owner-email-notice { position: absolute; inset-block-start: calc(100% + 0.35rem); inset-inline-end: 0; z-index: 2; width: min(15rem, 65vw); padding: 0.55rem; border: 1px solid var(--line); border-radius: 0.4rem; background: var(--panel, #fff); font-size: 0.85rem; }
 .owner-invoice-dialog .owner-email-notice { inset-inline-end: auto; inset-inline-start: 50%; transform: translateX(-60%); }
+
+.annual-admin-paf small { display: block; margin-top: 0.25rem; }

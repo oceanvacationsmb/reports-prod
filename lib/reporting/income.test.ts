@@ -418,7 +418,8 @@ it("groups the annual booking deductions without changing recorded amounts or ex
   assert.match(pdf.html, /Guest cleaning fees<\/dt><dd>-\$100\.00/);
   assert.match(pdf.html, /Booking fees, taxes, linens, channel commission, credit card processing fees, insurance<\/dt><dd>-\$200\.00/);
   assert.doesNotMatch(pdf.html, /annual-fee-review|Was -\$20\.00/);
-  assert.match(screen.html, /insurance<\/dt><dd><span data-owner-booking-fees="-\$200\.00">-\$20\.00/);
+  assert.match(screen.html, /insurance<\/dt><dd>-\$200\.00/);
+  assert.match(screen.html, /Original fees \$20\.00 · PAF added \$180\.00 · Displayed fees \$200\.00/);
   assert.match(screen.html, /<strong>PAF<\/strong> \$180\.00/);
   assert.doesNotMatch(ownerAnnualReportHtml(screen.html, true, true) || "", /annual-admin-paf|\$180\.00/);
   assert.match(ownerAnnualReportHtml(screen.html, true, true) || "", /insurance<\/dt><dd>-\$200\.00/);

@@ -1571,9 +1571,7 @@ function current1099Receipt(owner: OwnerLike, rows: CalculatedReservation[], exp
       ${receiptLine("Gross Payout", formatMoney(total.grossPayout), true)}
       ${receiptLine("Guest cleaning fees", formatMoney(-cleaningCents / 100))}
       ${receiptLine("Booking fees, taxes, linens, channel commission, credit card processing fees, insurance",
-        internalFee
-          ? `<span data-owner-booking-fees="${formatMoney(-groupedBookingFeeCents / 100)}">${formatMoney(-previousBookingFeeCents / 100)}</span>`
-          : formatMoney(-groupedBookingFeeCents / 100))}
+        formatMoney(-groupedBookingFeeCents / 100))}
     ` : `
     ${receiptLine("Gross Rentals", formatMoney(total.grossPayout))}
     ${showDirectVrbo ? receiptLine("Vrbo direct deposit to owner", directVrboDeposit === null ? "—" : formatMoney(directVrboDeposit)) : ""}
@@ -1608,7 +1606,8 @@ function current1099Receipt(owner: OwnerLike, rows: CalculatedReservation[], exp
       ${receiptLine("Total Net To Owner (incl. VRBO)", formatMoney(totalWithDirectVrbo(ownerPayout, directVrboDeposit!)), true)}
     `}
     <!-- annual-ach-summary -->
-  </dl>${directVrboOwnerNet === null ? "" : vrboCleaningPaymentNote}${internalFee ? `<!-- annual-admin-paf-start --><div class="annual-admin-paf"><strong>PAF</strong> ${formatMoney(bookingFeeDifference / 100)}</div><!-- annual-admin-paf-end -->` : ""}</section>
+  </dl>${directVrboOwnerNet === null ? "" : vrboCleaningPaymentNote}${internalFee ? `<!-- annual-admin-paf-start --><div class="annual-admin-paf"><strong>PAF</strong> ${formatMoney(bookingFeeDifference / 100)}
+    <small>Original fees ${formatMoney(previousBookingFeeCents / 100)} · PAF added ${formatMoney(bookingFeeDifference / 100)} · Displayed fees ${formatMoney(groupedBookingFeeCents / 100)}</small></div><!-- annual-admin-paf-end -->` : ""}</section>
   `;
   const ledgers = annualExpenseLedger("Expenses/Adjustments/credits", repairsAndExpenses, recipientCopy) + annualExpenseLedger("Recurring Charges", recurringItems, recipientCopy);
   return { body, ledgers, directVrboDeposit, internalPaf: usesGroupedBookingFees ? bookingFeeDifference / 100 : undefined, summary: { ownerPayout, pmc, grossPayout: total.grossPayout, combinedGrossPayout,
