@@ -1,50 +1,7 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
-import { eranCleaningReminderPeriod, type CleaningPaymentSplit } from "@/lib/eran-cleaning";
-import { nyCalendarToday } from "@/lib/owner-request-dates";
-
-export function EranCleaningReminder({ adminId }: { adminId: string }) {
-  const dialog = useRef<HTMLDialogElement>(null);
-  const [period, setPeriod] = useState("");
-
-  useEffect(() => {
-    const refresh = () => {
-      const current = eranCleaningReminderPeriod(nyCalendarToday());
-      if (!current) return;
-      try {
-        if (localStorage.getItem(`eran-cleaning-reminder:${adminId}:${current}`)) return;
-      } catch {
-        // The reminder still works with local storage disabled.
-      }
-      setPeriod(current);
-      if (dialog.current && !dialog.current.open) dialog.current.showModal();
-    };
-    refresh();
-    window.addEventListener("focus", refresh);
-    const interval = window.setInterval(refresh, 60_000);
-    return () => {
-      window.removeEventListener("focus", refresh);
-      window.clearInterval(interval);
-    };
-  }, [adminId]);
-
-  function dismiss() {
-    dialog.current?.close();
-    if (!period) return;
-    try {
-      localStorage.setItem(`eran-cleaning-reminder:${adminId}:${period}`, "dismissed");
-    } catch {
-      // Closing the reminder requires no storage access.
-    }
-  }
-
-  return <dialog ref={dialog} className="panel owner-announcement" onCancel={dismiss} aria-labelledby="eran-cleaning-reminder-title">
-    <h2 id="eran-cleaning-reminder-title">Eran’s cleaning payment is due on the 15th</h2>
-    <p>Review the cleaning fees for check-ins from the 1st through the 15th. Confirm the amount on Eran’s monthly statement once payment arrives.</p>
-    <button className="secondary-action" type="button" onClick={dismiss}>Dismiss</button>
-  </dialog>;
-}
+import { useState } from "react";
+import type { CleaningPaymentSplit } from "@/lib/eran-cleaning";
 
 export function EranCleaningPaymentControl({ ownerId, split, onSaved, locked }: {
   ownerId: string;

@@ -375,7 +375,7 @@ export function OwnerPortal({ user }: { user: SessionUser }) {
           </button>
           <strong>{view === "profile" ? "Profile" : portalViews.find(([key]) => key === view)?.[1]}</strong>
         </div>
-        <aside id="owner-portal-menu" className="side-nav admin-side-nav owner-portal-sidebar" data-mobile-open={menuOpen}>
+        <aside id="owner-portal-menu" className="side-nav admin-side-nav compact-dashboard-nav owner-portal-sidebar" data-mobile-open={menuOpen}>
           <p className="owner-portal-sidebar-greeting">{portalGreeting()}</p>
           <button className="nav-brand owner-portal-profile" type="button"
             aria-current={view === "profile" ? "page" : undefined} onClick={() => navigate("profile")}>

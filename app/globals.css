@@ -6122,7 +6122,7 @@ a.closeout-document {
 
 
 .owner-portal-workspace .owner-portal-top { display: block; text-align: left; margin-bottom: 1rem; }
-.owner-portal-layout { display: grid; grid-template-columns: minmax(11rem, 14rem) minmax(0, 1fr); gap: 1rem; align-items: start; }
+.owner-portal-layout { display: grid; grid-template-columns: 248px minmax(0, 1fr); gap: 1rem; align-items: start; }
 .owner-portal-sidebar.side-nav { position: sticky; top: 1rem; min-height: 0; height: auto; align-self: start; }
 .owner-portal-sidebar .owner-portal-profile { width: 100%; grid-template-columns: 2rem minmax(0, 1fr); text-align: left; justify-content: flex-start; border: 0; border-bottom: 1px solid #ffffff55; padding-bottom: 0.85rem; background: transparent; color: inherit; }
 .owner-portal-sidebar .owner-portal-profile[aria-current="page"] { background: #ffffff20; }
@@ -6149,6 +6149,7 @@ a.closeout-document {
 .dashboard-home { width: 100%; cursor: pointer; border: 0; color: inherit; background: transparent; }
 .admin-reminders h1, .admin-reminders li { display: flex; align-items: center; gap: 0.65rem; }
 .admin-reminders ul { list-style: none; padding: 0; }
+.admin-reminders-request { min-width: 0; text-align: left; overflow-wrap: anywhere; }
 .admin-reminders li { justify-content: space-between; border-bottom: 1px solid var(--line); padding: 0.5rem 0; }
 @media (max-width: 760px) {
   .owner-portal-layout { grid-template-columns: minmax(0, 1fr); }
@@ -6282,12 +6283,6 @@ a.closeout-document {
     background: var(--panel);
   }
   :is(.owner-portal-mobile-bar, .admin-mobile-bar) .icon-button { flex: 0 0 auto; }
-  .owner-portal-sidebar.side-nav[data-mobile-open="false"] { display: none; }
-  .owner-portal-sidebar.side-nav .dashboard-navigation { grid-template-columns: minmax(0, 1fr); }
-  .owner-portal-sidebar .dashboard-navigation .dashboard-nav-group > button {
-    grid-template-columns: 18px minmax(0, 1fr);
-    justify-items: start;
-  }
   .owner-portal-workspace :is(.report-preview, .report-document, .table-wrap) {
     min-width: 0 !important;
     max-width: 100%;
@@ -6338,21 +6333,21 @@ a.closeout-document {
 @media screen and (max-width: 760px) {
   .admin-mobile-bar { margin: 0.5rem 0.65rem; }
   .admin-mobile-bar strong { min-width: 0; overflow-wrap: anywhere; }
-  .admin-workspace > .admin-side-nav[data-mobile-open="false"] { display: none; }
-  .admin-workspace > .admin-side-nav[data-mobile-open="true"] {
+  .side-nav.compact-dashboard-nav[data-mobile-open="false"] { display: none; }
+  .side-nav.compact-dashboard-nav[data-mobile-open="true"] {
     display: flex;
     max-height: min(65dvh, 32rem);
     overflow-y: auto;
     overscroll-behavior: contain;
   }
-  .admin-workspace > .admin-side-nav .dashboard-navigation {
+  .side-nav.compact-dashboard-nav .dashboard-navigation {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
     flex: 0 0 auto;
     overflow: visible;
   }
-  .admin-workspace > .admin-side-nav .dashboard-navigation .dashboard-nav-group > button,
-  .admin-workspace > .admin-side-nav :is(.dashboard-home, .logout-button) {
+  .side-nav.compact-dashboard-nav .dashboard-navigation .dashboard-nav-group > button,
+  .side-nav.compact-dashboard-nav :is(.dashboard-home, .logout-button, .owner-portal-profile) {
     display: grid;
     grid-template-columns: 18px minmax(0, 1fr) auto;
     width: 100%;
@@ -6363,7 +6358,7 @@ a.closeout-document {
     text-align: left;
     font-size: 0.94rem;
   }
-  .admin-workspace > .admin-side-nav .dashboard-nav-submenu button { align-items: start; text-align: left; }
+  .side-nav.compact-dashboard-nav .dashboard-nav-submenu button { align-items: start; text-align: left; }
 }
 
 @media print {

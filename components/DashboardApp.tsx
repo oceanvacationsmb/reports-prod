@@ -35,7 +35,7 @@ import {
 import { Closeouts } from "@/components/Closeouts";
 import { LegacyReportArchive } from "@/components/LegacyReportArchive";
 import { AnnualDocuments } from "@/components/AnnualDocuments";
-import { EranCleaningPaymentControl, EranCleaningReminder } from "@/components/EranCleaningPayment";
+import { EranCleaningPaymentControl } from "@/components/EranCleaningPayment";
 import type { CleaningPaymentSplit } from "@/lib/eran-cleaning";
 import { OwnerPasswordCopy } from "@/components/OwnerPasswordCopy";
 import { OwnerMessenger } from "@/components/OwnerMessenger";
@@ -2326,13 +2326,11 @@ export function DashboardApp({ user }: { user: SessionUser }) {
         <strong>{tab ? adminSectionTitles[tab] : "Dashboard"}</strong>
       </div>}
       <aside id="admin-dashboard-menu" data-mobile-open={isAdmin ? mobileNavOpen : undefined}
-        className={isAdmin ? "side-nav admin-side-nav" : "side-nav"}>
+        className={isAdmin ? "side-nav admin-side-nav compact-dashboard-nav" : "side-nav"}>
         <button className="nav-brand dashboard-home" type="button" onClick={() => selectDashboardPage(null)} aria-label="Dashboard home">
           <Home size={22} />
           <span>Ocean</span>
         </button>
-        {isAdmin && visibleOwners.some((owner) => owner.name.trim().toUpperCase() === "ERAN MARON") &&
-          <EranCleaningReminder adminId={user.id} />}
         <nav className="dashboard-navigation" aria-label="Dashboard">
           {navSections.map(({ key, label, icon: Icon, active, links }) => (
             <Fragment key={key}>
@@ -2416,7 +2414,9 @@ export function DashboardApp({ user }: { user: SessionUser }) {
         </button>
       </aside>
 
-      {isAdmin && !tab && <AdminReminders adminId={user.id} />}
+      {isAdmin && !tab && <AdminReminders adminId={user.id}
+        showEran={visibleOwners.some((owner) => /^eran maron$/i.test(owner.name.trim()))}
+        onOpenRequests={() => selectDashboardPage("messenger")} />}
       {tab && <section className={tab === "reports" ? "workspace statement-workspace" : "workspace"}>
         <header className={isAdmin ? "topbar admin-section-topbar" : "topbar"} hidden={!isAdmin && statementPickerActive}>
           <div>
