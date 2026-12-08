@@ -18,7 +18,7 @@ const portalViews = [
 type PortalView = typeof portalViews[number][0] | "profile";
 
 function statementOverview(report: PortalReport) {
-  const document = new DOMParser().parseFromString(report.html, "text/html");
+  const document = new DOMParser().parseFromString(report.overviewHtml, "text/html");
   const gross = document.querySelector(".owner-statement-gross");
   const annual = document.querySelector(".statement-year-to-date");
   const grossOverview = gross?.outerHTML || "";
@@ -59,6 +59,7 @@ type PortalReport = {
   title: string;
   periodLabel: string;
   html: string;
+  overviewHtml: string;
   summary: Record<string, number | string>;
 };
 
@@ -211,7 +212,7 @@ export function OwnerPortal({ user }: { user: SessionUser }) {
     if (view !== "annual" || annualYear === year || annualOverview?.year === annualYear) return;
     const controller = new AbortController();
     setAnnualError("");
-    api<{ portal: PortalData }>(`/api/owner-portal?year=${annualYear}&month=${annualYear === currentYear ? currentMonth : 12}`,
+    api<{ portal: PortalData }>(`/api/owner-portal?year=${annualYear}&month=${annualYear === currentYear ? currentMonth : annualYear > currentYear ? 1 : 12}`,
       { signal: controller.signal })
       .then(({ portal }) => setAnnualOverview({ year: annualYear, report: portal.report }))
       .catch((err: Error) => { if (!controller.signal.aborted) setAnnualError(err.message); });
@@ -296,7 +297,7 @@ export function OwnerPortal({ user }: { user: SessionUser }) {
     try {
       const downloadYear = overview ? annualYear : year;
       const downloadMonth = overview && annualYear !== year
-        ? (annualYear === currentYear ? currentMonth : 12) : month;
+        ? (annualYear === currentYear ? currentMonth : annualYear > currentYear ? 1 : 12) : month;
       const response = await fetch(`/api/owner-portal/pdf?year=${downloadYear}&month=${downloadMonth}${overview ? "&overview=1" : ""}`);
       if (!response.ok) throw new Error((await response.text()) || "Unable to generate PDF.");
       const blob = await response.blob();

@@ -4914,7 +4914,7 @@ tr:last-child td {
 }
 
 @media screen {
-  .statement-report-preview .report-hero > h1 {
+  .statement-report-preview .report-hero:not([data-monthly-statement]) > h1 {
     display: none;
   }
 }
@@ -6244,4 +6244,19 @@ a.closeout-document {
 .owner-summary-review-controls .icon-button { width: 2rem; min-height: 2rem; padding: 0; }
 @media print {
   .owner-summary-review-controls, .owner-expanded-annual-review { display: none !important; }
+}
+
+.annual-report-hero[data-monthly-statement] > h1 { grid-area: 1 / 1; }
+.annual-report-hero[data-monthly-statement] > .statement-period {
+  grid-area: 1 / 2;
+  justify-self: end;
+  align-self: start;
+  text-align: right;
+  font-weight: 700;
+  color: inherit;
+  margin: 0;
+}
+@media screen and (max-width: 650px) {
+  .annual-report-hero[data-monthly-statement] { grid-template-columns: minmax(0, 1fr); }
+  .annual-report-hero[data-monthly-statement] > .statement-period { grid-area: 1 / 1; font-size: 0.8rem; max-width: 52%; }
 }

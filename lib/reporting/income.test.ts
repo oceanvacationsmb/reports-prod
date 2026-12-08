@@ -256,7 +256,7 @@ it("shows separate property targets above the December statement totals", () => 
   assert.match(portal.performanceHtml || "", /property-target-status reached">\+\$1,000\.00<\/small>/);
   assert.match(portal.performanceHtml || "", /property-target-status">-\$1,000\.00<\/small>/);
   assert.match(report.performanceHtml || "", /<tfoot><tr><th scope="row">Total<\/th><td>\$7,000\.00<\/td>\s*<td><strong>\$7,000\.00/);
-  assert.match(report.html, /<\/header>\s*<section id="property-performance"[\s\S]*<h2 class="statement-month-summary">December Summary<span class="statement-period">Period: 12\/01\/2026 - 12\/31\/2026<\/span><\/h2>\s*<dl class="payout-statement-lines payout-monthly-lines">/);
+  assert.match(report.html, /<\/header>\s*<section id="property-performance"[\s\S]*<h2 class="statement-month-summary">December Summary<\/h2>\s*<dl class="payout-statement-lines payout-monthly-lines">/);
   assert.equal(report.summary.ownerPayout, 2000);
 });
 
@@ -615,21 +615,26 @@ it("keeps Eran and GHO gross progress fixed across statement months without chan
   }
 });
 
-it("shows future bookings in the full-year overview while keeping the statement month separate", () => {
+it("shows bookings through the selected statement month and keeps the full-year view available", () => {
   const owner: OwnerLike = { name: "Example Owner", type: "payout", percent: 0.1, properties: ["Cottage A", "Cottage B"] };
   const rows = [reservation("Cottage A", 4000, "2027-07-10", 1), reservation("Cottage B", 3000, "2027-08-10", 2)];
   const request = { reportKey: "statement" as const, year: 2027, lockedMonths: [], showAccommodationProgress: true };
   const january = buildOwnerReport(owner, rows, [], settings, { ...request, month: 1, statementYearOverview: "owner" });
   const july = buildOwnerReport(owner, rows, [], settings, { ...request, month: 7, statementYearOverview: "owner" });
   const admin = buildOwnerReport(owner, rows, [], settings, { ...request, month: 1, statementYearOverview: "admin" });
-  assert.equal(january.yearToDateHtml, july.yearToDateHtml);
-  assert.match(january.html, /<header[^>]+data-annual-summary-in-header[\s\S]*?Annual Summary[\s\S]*?<\/header>[\s\S]*?January Summary<span class="statement-period">Period: 01\/01\/2027 - 01\/31\/2027<\/span>/);
+  assert.notEqual(january.yearToDateHtml, july.yearToDateHtml);
+  assert.match(january.html, /<header[^>]+data-annual-summary-in-header[\s\S]*?<h1>Statement<\/h1>\s*<p>Ocean Vacations Inc<\/p>\s*<span class="statement-period">Period: 01\/01\/2027 - 01\/31\/2027<\/span>[\s\S]*?<\/header>[\s\S]*?January Summary<\/h2>/);
   const saved = layoutSavedStatement(january.html, 1, "", january.yearToDateHtml, january.html);
   assert.equal(saved.match(/<h2>2027 Annual Summary<\/h2>/g)?.length, 1);
+  assert.match(saved, /<header[^>]*>[\s\S]*?class="statement-period"[\s\S]*?<\/header>[\s\S]*?January Summary<\/h2>/);
+  assert.equal(saved.match(/class="statement-period"/g)?.length, 1);
   assert.match(january.html, /Booked Nights[\s\S]*?<strong>Note:<\/strong> Net Accommodation represents rental revenue after the exclusion of cleaning fees, taxes, channel fees, credit card processing fees, damage insurance, and booking fees\.<\/div>[\s\S]*?<\/header>/);
   assert.equal(saved.match(/class="net-accommodation-note"/g)?.length, 1);
-  assert.match(january.yearToDateHtml || "", /Annual Summary[\s\S]*?\$7,000\.00/);
-  assert.match(january.yearToDateHtml || "", /Cottage A<\/th>[\s\S]*?\$4,000\.00/);
+  assert.doesNotMatch(january.yearToDateHtml || "", /\$4,000\.00|\$3,000\.00/);
+  assert.match(july.yearToDateHtml || "", /Cottage A<\/th>[\s\S]*?\$4,000\.00/);
+  assert.doesNotMatch(july.yearToDateHtml || "", /\$3,000\.00/);
+  const fullYear = buildOwnerReport(owner, rows, [], settings, { ...request, statementYearOverview: "owner" });
+  assert.match(fullYear.yearToDateHtml || "", /Annual Summary[\s\S]*?\$7,000\.00/);
   assert.doesNotMatch(january.yearToDateHtml || "", /Gross Payout|Projected/);
   assert.match(admin.yearToDateHtml || "", /<th data-admin-year-gross>Gross Payout/);
   assert.doesNotMatch(ownerStatementHtml(admin.html, false), /Gross Payout/);
@@ -639,7 +644,7 @@ it("shows future bookings in the full-year overview while keeping the statement 
 
 it("limits the owner overview to recurring charges and income through the selected month", () => {
   const owner: OwnerLike = { name: "Sample Owner", type: "payout", percent: 0.12, properties: ["Cottage"],
-    allowStatementGrossSummary: true, recurringCharges: [{ label: "Pest Control", amount: 45 }] };
+    allowStatementGrossSummary: true, recurringCharges: [{ label: "Pest Control", amount: 385 }] };
   const rows = [
     reservation("Cottage", 700, "2027-01-03", 0),
     reservation("Cottage", 1200, "2027-02-03", 0)
@@ -648,8 +653,8 @@ it("limits the owner overview to recurring charges and income through the select
     showAccommodationProgress: true, statementYearOverview: "owner" as const };
   const january = buildOwnerReport(owner, rows, [], settings, { ...request, overviewThroughMonth: 1 });
   const february = buildOwnerReport(owner, rows, [], settings, { ...request, month: 2, overviewThroughMonth: 2 });
-  assert.match(january.yearToDateHtml || "", /Recurring Charges<\/dt><dd>-\$45\.00/);
-  assert.match(february.yearToDateHtml || "", /Recurring Charges<\/dt><dd>-\$90\.00/);
+  assert.match(january.yearToDateHtml || "", /Recurring Charges<\/dt><dd>-\$385\.00/);
+  assert.match(february.yearToDateHtml || "", /Recurring Charges<\/dt><dd>-\$770\.00/);
   assert.match(january.yearToDateHtml || "", /Net Accommodation<\/dt><dd>\$700\.00/);
   assert.match(february.yearToDateHtml || "", /Net Accommodation<\/dt><dd>\$1,900\.00/);
 });
@@ -661,17 +666,18 @@ it("optionally shows a reconciled gross summary without enabling detailed statem
     statementYearOverview: "owner" as const };
   const standard = buildOwnerReport(owner, rows, [], settings, request);
   const optedIn = buildOwnerReport({ ...owner, allowStatementGrossSummary: true }, rows, [], settings, request);
-  const ownerCopy = ownerStatementHtml(optedIn.html, false, false, true);
+  const ownerCopy = ownerStatementHtml(optedIn.yearToDateHtml || "", false, false, true);
   assert.deepEqual(optedIn.summary, standard.summary);
   assert.doesNotMatch(standard.html, /2026 Gross Revenue Summary/);
   const admin = buildOwnerReport(owner, rows, [], settings, { ...request, statementYearOverview: "admin" });
   assert.match(admin.html, /data-statement-detail>Accommodation taxes/);
   const limitedCopy = ownerStatementHtml(admin.html, false);
   assert.doesNotMatch(limitedCopy, /data-statement-detail|Accommodation taxes<\/th>|2026 Gross Revenue Summary/);
-  assert.doesNotMatch(ownerStatementHtml(optedIn.html, false), /2026 Gross Revenue Summary/);
+  assert.doesNotMatch(optedIn.html, /2026 Gross Revenue Summary/);
+  assert.doesNotMatch(ownerStatementHtml(optedIn.yearToDateHtml || "", false), /2026 Gross Revenue Summary/);
   assert.match(ownerCopy, /Projected Gross Revenue<\/dt><dd>\$90,000\.00/);
   assert.match(ownerCopy, /Actual Gross Rentals[\s\S]*?gross-projection-comparison down[^>]*><dt>Below Projection<\/dt><dd><span aria-hidden="true">▼<\/span> \$89,000\.00/);
-  assert.match(buildOwnerReport({ ...owner, projectedRevenue: 800, allowStatementGrossSummary: true }, rows, [], settings, request).html,
+  assert.match(buildOwnerReport({ ...owner, projectedRevenue: 800, allowStatementGrossSummary: true }, rows, [], settings, request).yearToDateHtml || "",
     /gross-projection-comparison up[^>]*><dt>Above Projection<\/dt><dd><span aria-hidden="true">▲<\/span> \$200\.00/);
   assert.match(ownerCopy, /Gross Rentals[^<]*<\/dt><dd>\$1,000\.00[\s\S]*Guest Cleaning Fees<\/dt><dd>-\$100\.00[\s\S]*Other Adjustments<\/dt><dd>-\$200\.00[\s\S]*Net Accommodation<\/dt><dd>\$700\.00/);
   assert.doesNotMatch(buildOwnerReport({ ...owner, name: "GHO Revocable Trust", allowStatementGrossSummary: true }, rows, [], settings, request).html, /2026 Gross Revenue Summary/);
@@ -682,7 +688,7 @@ it("shows draft property figures in Eran's full-year summary", () => {
   const rows = [reservation("Cottage A", 4000, "2027-07-10", 1), reservation("Cottage B", 3000, "2027-08-10", 2)];
   for (const view of ["admin", "owner"] as const) {
     const report = buildOwnerReport(owner, rows, [], settings, {
-      reportKey: "statement", year: 2027, month: 1, lockedMonths: [], showAccommodationProgress: true,
+      reportKey: "statement", year: 2027, month: 12, lockedMonths: [], showAccommodationProgress: true,
       statementYearOverview: view, ownerDetailedStatement: true
     });
     const overview = report.yearToDateHtml || "";

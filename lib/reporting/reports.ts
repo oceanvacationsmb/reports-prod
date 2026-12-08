@@ -566,8 +566,8 @@ function eranCleaningSplitHtml(split: CleaningPaymentSplit) {
   </section>`;
 }
 
-export function statementSummaryHeading(month?: number, period = "") {
-  return `<h2 class="statement-month-summary">${monthLabels[(month ?? 0) - 1] || "Full Year"} Summary${period ? `<span class="statement-period">${period}</span>` : ""}</h2>`;
+export function statementSummaryHeading(month?: number) {
+  return `<h2 class="statement-month-summary">${monthLabels[(month ?? 0) - 1] || "Full Year"} Summary</h2>`;
 }
 
 function ownerMailingAddressHtml(owner: Pick<OwnerLike, "mailingAddress">) {
@@ -582,8 +582,7 @@ const adminYearGrossSection = /<!-- admin-year-gross-start -->[\s\S]*?<!-- admin
 
 function statementHeaderOverview(header: string, overview: string) {
   return header.replace(adminYearGrossSection, "")
-    .replace("</header>", () => overview.replace(adminYearGrossSection, "").replace(propertyPerformanceBox, "") +
-      (overview.match(propertyPerformanceBox)?.[0] ?? "") + "</header>");
+    .replace("</header>", () => overview + "</header>");
 }
 
 export function layoutSavedStatement(html: string, month: number, performance?: string, yearToDate = "", currentStatementHtml?: string) {
@@ -600,16 +599,21 @@ export function layoutSavedStatement(html: string, month: number, performance?: 
   const currentHeader = currentStatementHtml?.match(hero)?.[0].replace(
     /<div class="statement-year-to-date">[\s\S]*?<!-- statement-year-overview-end -->/, ""
   );
-  const overview = yearToDate || savedYearToDate;
+  const overview = (yearToDate || savedYearToDate).replace(adminYearGrossSection, "").replace(propertyPerformanceBox, "");
   const overviewInHeader = Boolean(overview && (currentStatementHtml?.includes('data-annual-summary-in-header') || html.includes('data-annual-summary-in-header')));
   const intro = (performance ?? savedPerformance) + (overviewInHeader ? "" : overview);
   const insertOverview = (header: string) => overviewInHeader ? statementHeaderOverview(header, overview) : header;
   const headerAndSummary = (header: string) => {
-    const headerPeriod = /(<p>[^<]*<\/p>\s*)<span>([^<]*)<\/span>/;
+    const headerPeriod = /(<p>[^<]*<\/p>\s*)<span(?: class="statement-period")?>([^<]*)<\/span>/;
     const date = currentStatementHtml?.match(period)?.[1] ?? header.match(headerPeriod)?.[2] ?? html.match(period)?.[1];
-    const statementHeader = header.replace(headerPeriod, "$1").replace(propertyPerformanceBox, "").replace(/<div class="net-accommodation-note">[\s\S]*?<\/div>/g, "");
+    const statementHeader = header.replace(headerPeriod, "$1").replace(propertyPerformanceBox, "")
+      .replace(/<div class="net-accommodation-note">[\s\S]*?<\/div>/g, "")
+      .replace(/<header\b([^>]*)>/, (opening, attributes: string) =>
+        attributes.includes("data-monthly-statement") ? opening : `<header${attributes} data-monthly-statement>`)
+      .replace(/(<p>[^<]*<\/p>)/, (_paragraph, company: string) =>
+        company + (date ? `<span class="statement-period">${date}</span>` : ""));
     const withOverview = insertOverview(statementHeader);
-    return withOverview.replace("</header>", () => (/Eran Maron/i.test(statementHeader) || overview.includes(netAccommodationNote) ? "" : netAccommodationNote) + "</header>") + intro + statementSummaryHeading(month, date);
+    return withOverview.replace("</header>", () => (/Eran Maron/i.test(statementHeader) || overview.includes(netAccommodationNote) ? "" : netAccommodationNote) + "</header>") + intro + statementSummaryHeading(month);
   };
   let body = html.replace(/<details class="statement-details">/g, '<details class="statement-details" open>').replace(/<button\b[^>]*data-report-action="add-expense"[^>]*>[\s\S]*?<\/button>/gi, "").replace(performanceSection, "").replace(ytdSection, "").replace(summaryHeading, "")
     .replace(/(<header class="report-hero[^"]*"[^>]*>[\s\S]*?<h1[^>]*>)[^<]*(<\/h1>)/,
@@ -990,14 +994,12 @@ function reportShell(title: string, period: string, body: string, summary: Recor
         ${heading ? `<h1>${escapeHtml(heading)}</h1>` : ""}
         <p>${heading ? "Ocean Vacations Inc" : "Ocean Vacations"}</p>
         ${heading ? "" : `<h1>${escapeHtml(title)}</h1>`}
-        ${monthlyStatement ? "" : `<span>${escapeHtml(periodDisplay)}</span>`}
+        ${monthlyStatement ? `<span class="statement-period">${escapeHtml(periodDisplay)}</span>` : `<span>${escapeHtml(periodDisplay)}</span>`}
         ${headerDetails}
         ${headerOverview.replace(adminYearGrossSection, "").replace(propertyPerformanceBox, "")}
-        ${headerOverview.match(propertyPerformanceBox)?.[0] ?? ""}
         ${monthlyStatement && showNetNote && !headerOverview.includes(netAccommodationNote) ? netAccommodationNote : ""}
       </header>
-      ${monthlyStatement ? summaryIntro.replace(/(<h2 class="statement-month-summary">[^<]*)(<\/h2>)/,
-        (_heading, title: string, close: string) => `${title}<span class="statement-period">${escapeHtml(periodDisplay)}</span>${close}`) : summaryIntro}
+      ${monthlyStatement ? summaryIntro.replace(propertyPerformanceBox, "") : summaryIntro}
       ${summaryLines ?? (summaryRows ? `<section class="metric-grid">${summaryRows}</section>` : "")}
       ${body}
     </article>
@@ -2046,7 +2048,7 @@ export function buildOwnerReport(
     const management = ownerManagementWindow(owner, year);
     const assigned = performanceListings(owner, [...rows.map((row) => row.property), ...rawExpenses.map((expense) => expense.property)]);
     const fullYearProgress = hasFullYearPropertyProgress(owner);
-    const overviewCutoff = request.overviewThroughMonth;
+    const overviewCutoff = request.overviewThroughMonth ?? (year >= 2027 && request.statementYearOverview ? request.month : undefined);
     const performanceEndDate = overviewCutoff !== undefined
       ? overviewCutoff < management.firstMonth ? "" : periodFromRequest({
         reportKey: "statement", year, month: Math.min(overviewCutoff, management.lastMonth)
@@ -2093,7 +2095,7 @@ export function buildOwnerReport(
           ? ["netAccommodation", "pmc", "expenses", "recurringCharges", "draftDue", "ownerStay"]
           : ["netAccommodation", "pmc", "expenses", "recurringCharges", "ownerPayout", "bookedNights", "ownerStay"];
         const monthSummaries = months.map((month) => {
-          const monthly = month === selectedMonth && !request.statementYearOverview ? summary : buildOwnerReport(owner, rows, rawExpenses, settings, {
+          const monthly = month === selectedMonth ? summary : buildOwnerReport(owner, rows, rawExpenses, settings, {
             ...request, month, lockedMonths: undefined, recurringOverride: undefined, showAccommodationProgress: false, statementYearOverview: undefined
           }, properties).summary;
           return statementMonthTotals(owner, monthly, locks.get(month));

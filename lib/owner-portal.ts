@@ -8,7 +8,6 @@ import { Expense, Owner, Property, ReservationSeen } from "@/lib/models";
 import { findFinalStatement, listFinalMonths } from "@/lib/locked-statement-store";
 import { calculateReservation, ownerStayCleaningFee } from "@/lib/reporting/formulas";
 import { buildOwnerReport, layoutSavedStatement, samePerformanceProperty } from "@/lib/reporting/reports";
-import { nyCalendarToday } from "@/lib/owner-request-dates";
 import { ownerPortalProperties } from "@/lib/reporting/report-options";
 import { getSettings } from "@/lib/settings";
 import type { CalculatedReservation, ExpenseLike, NormalizedReservation, OwnerLike, PropertyLike } from "@/lib/types";
@@ -151,8 +150,6 @@ export async function loadOwnerPortal(ownerId: string, year: number, month?: num
     /^(?:owner|recurring)?$/i.test(expense.property?.trim() || "") || Boolean(assignedName(expense.property)));
   const rows = await addFirstSeenStatus(ownerId, year, fetchedRows.filter((row) => Boolean(assignedName(row.property))));
   const visibility = ownerReportVisibility(owner);
-  const [currentYear, currentMonth] = nyCalendarToday().split("-").map(Number);
-  const elapsedMonths = year < currentYear ? 12 : year === currentYear ? currentMonth : 0;
   const report = buildOwnerReport(
     owner,
     rows,
@@ -167,7 +164,6 @@ export async function loadOwnerPortal(ownerId: string, year: number, month?: num
       hideZeroReservations: true,
       showAccommodationProgress: true,
       statementYearOverview: "owner",
-      overviewThroughMonth: year >= 2027 ? Math.min(month ?? 12, elapsedMonths) : undefined,
       ownerDetailedStatement: visibility.detailedStatement,
       lockedMonths
     },
@@ -182,8 +178,9 @@ export async function loadOwnerPortal(ownerId: string, year: number, month?: num
     }
   }
 
-  report.html = stripReportEditControls(ownerStatementHtml(report.html, visibility.propertyProgress, visibility.detailedStatement, ownerGrossSummaryVisible(owner)));
-  // The portal extracts the overview from the same visibility-filtered HTML as the statement.
+  const overviewHtml = ownerStatementHtml(report.yearToDateHtml || "", visibility.propertyProgress,
+    visibility.detailedStatement, ownerGrossSummaryVisible(owner));
+  report.html = stripReportEditControls(ownerStatementHtml(report.html, visibility.propertyProgress, visibility.detailedStatement));
   delete report.performanceHtml;
   delete report.yearToDateHtml;
   delete report.summary.bookedNights;
@@ -216,7 +213,7 @@ export async function loadOwnerPortal(ownerId: string, year: number, month?: num
       email: owner.email || "",
       cleaningFee: Math.max(0, Number(owner.cleaningFee) || 0)
     },
-    report,
+    report: { ...report, overviewHtml },
     calendarRows,
     calendarProperties
   };
