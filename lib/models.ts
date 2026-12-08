@@ -95,6 +95,7 @@ const ownerSchema = new Schema(
     allowStatementGrossSummary: Boolean,
     reportVisibilityConfigured: Boolean,
     mailingAddress: ownerMailingAddressField,
+    phone: { type: String, default: "", trim: true, maxlength: 40 },
     cleaningPaymentConfirmations: { type: Schema.Types.Mixed, default: () => ({}) },
     email: { type: String, default: "", trim: true },
     type: { type: String, enum: ["draft", "payout", "split"], required: true, default: "draft" },

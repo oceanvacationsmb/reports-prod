@@ -36,7 +36,7 @@ export async function renderPdf(html: string, title: string) {
   const localChrome = await findLocalChrome();
   const css = await readFile(path.join(process.cwd(), "app/globals.css"), "utf8");
 
-  const document = `<!doctype html>
+  const htmlDocument = `<!doctype html>
 <html>
   <head>
     <meta charset="utf-8" />
@@ -60,6 +60,15 @@ export async function renderPdf(html: string, title: string) {
         }
         .report-document:has(.statement-month-summary) :is(h2, h3) { break-after: avoid-page; }
         .report-document:has(.statement-month-summary) thead { display: table-header-group; }
+        .pdf-statement-detail-start { break-before: page; }
+        .pdf-statement-detail { margin-top: 0.8rem; }
+        .pdf-statement-detail > h3 { break-after: avoid-page; margin: 0 0 0.4rem; }
+        .pdf-statement-detail thead { break-inside: avoid-page; break-after: avoid-page; }
+        .pdf-statement-detail tbody tr, .pdf-statement-detail tfoot { break-inside: avoid-page; }
+        .pdf-statement-detail table { min-width: 0 !important; width: 100%; }
+        .pdf-statement-detail :is(th, td) { white-space: normal; overflow-wrap: anywhere; }
+        .pdf-statement-detail .table-wrap { overflow: visible !important; }
+        .pdf-statement-cover { display: flow-root; }
         .annual-expense-list,
         .annual-expense-list .table-wrap, .annual-expense-list table {
           break-inside: auto;
@@ -199,9 +208,48 @@ export async function renderPdf(html: string, title: string) {
 
   try {
     const page = await browser.newPage();
-    await page.setContent(document, { waitUntil: "load" });
+    await page.setContent(htmlDocument, { waitUntil: "load" });
     await page.$$eval("details.statement-details, details.annual-reservations", (sections) => {
       for (const section of sections) if (section instanceof HTMLDetailsElement) section.open = true;
+    });
+    // Measure against the same letter-size content area used by the PDF.
+    await page.setViewport({ width: 730, height: 970 });
+    await page.emulateMediaType("print");
+    await page.evaluate(async () => {
+      await document.fonts.ready;
+      for (const report of document.querySelectorAll(".report-document")) {
+        if (!report.querySelector(".statement-month-summary")) continue;
+        const firstDetail = report.querySelector("details.statement-details");
+        if (!firstDetail) continue;
+        let detailStart: Element = firstDetail;
+        while (detailStart.parentElement && detailStart.parentElement !== report) detailStart = detailStart.parentElement;
+        detailStart.classList.add("pdf-statement-detail-start");
+
+        const cover = document.createElement("div");
+        cover.className = "pdf-statement-cover";
+        report.prepend(cover);
+        while (cover.nextElementSibling && cover.nextElementSibling !== detailStart) {
+          cover.append(cover.nextElementSibling);
+        }
+        const availableHeight = 10.1 * 96 - 20;
+        const coverHeight = cover.getBoundingClientRect().height;
+        if (coverHeight > availableHeight) cover.style.zoom = String(availableHeight / coverHeight);
+
+        for (const details of report.querySelectorAll("details.statement-details")) {
+          const section = document.createElement("section");
+          section.className = "pdf-statement-detail";
+          if (details === detailStart) section.classList.add("pdf-statement-detail-start");
+          const summary = details.querySelector(":scope > summary");
+          if (summary) {
+            const heading = document.createElement("h3");
+            heading.textContent = summary.textContent;
+            summary.remove();
+            section.append(heading);
+          }
+          section.append(...details.childNodes);
+          details.replaceWith(section);
+        }
+      }
     });
     const pdf = await page.pdf({
       displayHeaderFooter: false,

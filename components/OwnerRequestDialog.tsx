@@ -1,12 +1,13 @@
 "use client";
 
-import { useEffect, useRef, useState, type FormEvent } from "react";
-import { CalendarDays, ChevronLeft, ChevronRight, Send } from "lucide-react";
+import { useEffect, useState, type FormEvent } from "react";
+import { CalendarDays, ChevronLeft, ChevronRight } from "lucide-react";
 import { calendarCells, nyCalendarToday, overlapsStay, type StayDates } from "@/lib/owner-request-dates";
 
 type Props = {
   properties: { name: string; address: string; cleaningFee?: number }[];
   cleaningFee: number;
+  kind: "general" | "stay";
 };
 
 async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
@@ -22,15 +23,12 @@ const monthLabel = new Intl.DateTimeFormat("en-US", { month: "long", year: "nume
 const shortDate = (value: string) => dayLabel.format(new Date(`${value}T00:00:00Z`));
 const weekdays = ["Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"];
 
-export function OwnerRequestDialog({ properties, cleaningFee }: Props) {
-  const dialog = useRef<HTMLDialogElement>(null);
-  const requestId = useRef("");
+export function OwnerRequestDialog({ properties, cleaningFee, kind }: Props) {
+  const [requestId] = useState(() => crypto.randomUUID());
   const today = nyCalendarToday();
   const currentMonth = today.slice(0, 7);
-  const [open, setOpen] = useState(false);
-  const [kind, setKind] = useState<"general" | "stay">("general");
   const [message, setMessage] = useState("");
-  const [property, setProperty] = useState("");
+  const [property, setProperty] = useState(properties[0]?.name ?? "");
   const [dates, setDates] = useState<StayDates>({ checkIn: "", checkOut: "" });
   const [agreed, setAgreed] = useState(false);
   const [calendarOpen, setCalendarOpen] = useState(false);
@@ -45,7 +43,7 @@ export function OwnerRequestDialog({ properties, cleaningFee }: Props) {
   const blocked = years[yearNumber];
 
   useEffect(() => {
-    if (!open || !calendarOpen || !property || blocked) return;
+    if (!calendarOpen || !property || blocked) return;
     let active = true;
     setAvailabilityError("");
     const query = new URLSearchParams({ year: String(yearNumber), property });
@@ -55,23 +53,7 @@ export function OwnerRequestDialog({ properties, cleaningFee }: Props) {
       if (active) setAvailabilityError(error.message);
     });
     return () => { active = false; };
-  }, [open, calendarOpen, property, yearNumber, blocked]);
-
-  function show() {
-    requestId.current = crypto.randomUUID();
-    setKind("general");
-    setMessage("");
-    setProperty(properties[0]?.name ?? "");
-    setDates({ checkIn: "", checkOut: "" });
-    setAgreed(false);
-    setCalendarOpen(false);
-    setYears({});
-    setMonth(currentMonth);
-    setSubmitError("");
-    setSent(undefined);
-    setOpen(true);
-    dialog.current?.showModal();
-  }
+  }, [calendarOpen, property, yearNumber, blocked]);
 
   function shiftMonth(offset: number) {
     setMonth(new Date(Date.UTC(yearNumber, monthNumber - 1 + offset, 1)).toISOString().slice(0, 7));
@@ -107,7 +89,7 @@ export function OwnerRequestDialog({ properties, cleaningFee }: Props) {
       };
       setSent(await requestJson<{ test: boolean }>("/api/owner-portal/requests", {
         method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ kind, id: requestId.current, ...details })
+        body: JSON.stringify({ kind, id: requestId, ...details })
       }));
     } catch (error) {
       setSubmitError(error instanceof Error ? error.message : "The request could not be sent.");
@@ -116,24 +98,10 @@ export function OwnerRequestDialog({ properties, cleaningFee }: Props) {
     }
   }
 
-  return <>
-    <button type="button" className="primary-action" onClick={show}><Send size={16} /> Send a request</button>
-    <dialog ref={dialog} className="owner-request-dialog" aria-labelledby="owner-request-title"
-      onClose={() => setOpen(false)} onCancel={(event) => { if (sending) event.preventDefault(); }}>
-      <form className="editor-panel" onSubmit={submit}>
-        <h2 id="owner-request-title">Send a request</h2>
+  return (
+      <form className="editor-panel owner-portal-form" onSubmit={submit}>
+        <h2>{kind === "stay" ? "Request Owner Stay" : "Message Management"}</h2>
         {sent ? <p role="status">{sent.test ? "Test request sent to Ocean Vacations." : "Your request was sent to Ocean Vacations."}</p> : <>
-          <label>
-            Request type
-            <select value={kind} onChange={(event) => {
-              setKind(event.target.value === "stay" ? "stay" : "general");
-              setCalendarOpen(false);
-              setSubmitError("");
-            }}>
-              <option value="general">General</option>
-              <option value="stay" disabled={!properties.length}>Owner Stay Request</option>
-            </select>
-          </label>
           {kind === "general" ? <label>
             Message
             <textarea rows={5} maxLength={4000} required value={message} onChange={(event) => setMessage(event.target.value)} />
@@ -184,13 +152,11 @@ export function OwnerRequestDialog({ properties, cleaningFee }: Props) {
           {submitError && <p role="alert" className="message error">{submitError}</p>}
         </>}
         <div className="owner-request-actions">
-          <button type="button" className="secondary-action" disabled={sending} onClick={() => dialog.current?.close()}>{sent ? "Close" : "Cancel"}</button>
           {!sent && <button type="submit" className="primary-action"
             disabled={sending || (kind === "general" ? !message.trim() : !property || !dates.checkOut || !agreed)}>
             {sending ? "Sending…" : "Send request"}
           </button>}
         </div>
       </form>
-    </dialog>
-  </>;
+  );
 }

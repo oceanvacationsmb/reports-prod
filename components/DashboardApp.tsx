@@ -1,5 +1,6 @@
 "use client";
 
+import { AdminReminders } from "@/components/AdminReminders";
 import { ownerReportVisibility } from "@/lib/owner-report-visibility";
 
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -61,6 +62,7 @@ type Owner = {
   allowDetailedAnnualStatement?: boolean;
   allowStatementGrossSummary?: boolean;
   mailingAddress?: string;
+  phone?: string;
   w9LegalName?: string;
   projectedRevenue?: number;
   propertyRevenueProjections?: { property: string; amount: number }[];
@@ -370,7 +372,7 @@ export function DashboardApp({ user }: { user: SessionUser }) {
   }, [isAdmin]);
   if (!isAdmin) return <OwnerPortal user={user} />;
 
-  const [tab, setTab] = useState<TabKey | null>("reports");
+  const [tab, setTab] = useState<TabKey | null>(user.role === "admin" ? null : "reports");
   const [archiveOwnerId, setArchiveOwnerId] = useState("");
   const [statementArchive, setStatementArchive] = useState<{
     ownerId: string;
@@ -2290,10 +2292,10 @@ export function DashboardApp({ user }: { user: SessionUser }) {
   return (
     <main className="app-shell admin-workspace">
       <aside className={isAdmin ? "side-nav admin-side-nav" : "side-nav"}>
-        <div className="nav-brand">
+        <button className="nav-brand dashboard-home" type="button" onClick={() => setTab(null)} aria-label="Dashboard home">
           <Home size={22} />
           <span>Ocean</span>
-        </div>
+        </button>
         {isAdmin && visibleOwners.some((owner) => owner.name.trim().toUpperCase() === "ERAN MARON") &&
           <EranCleaningReminder adminId={user.id} />}
         <nav className="dashboard-navigation" aria-label="Dashboard">
@@ -2379,6 +2381,7 @@ export function DashboardApp({ user }: { user: SessionUser }) {
         </button>
       </aside>
 
+      {isAdmin && !tab && <AdminReminders adminId={user.id} />}
       {tab && <section className={tab === "reports" ? "workspace statement-workspace" : "workspace"}>
         <header className={isAdmin ? "topbar admin-section-topbar" : "topbar"} hidden={!isAdmin && statementPickerActive}>
           <div>
@@ -2839,6 +2842,10 @@ export function DashboardApp({ user }: { user: SessionUser }) {
                   <textarea value={ownerForm.mailingAddress} maxLength={500} rows={3}
                     onChange={(event) => setOwnerForm({ ...ownerForm, mailingAddress: event.target.value })} />
                 </label>
+                {owners.find((owner) => owner._id === ownerEditingId)?.phone && <label>
+                  Phone Number
+                  <input readOnly value={owners.find((owner) => owner._id === ownerEditingId)?.phone || ""} />
+                </label>}
                 <label>
                   Email
                   <input value={ownerForm.email} onChange={(event) => setOwnerForm({ ...ownerForm, email: event.target.value })} type="email" />

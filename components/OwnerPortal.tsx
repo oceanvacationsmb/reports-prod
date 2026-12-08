@@ -1,19 +1,37 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { CalendarDays, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Download, FileText, FolderOpen, LogOut } from "lucide-react";
+import { ArrowDown, ChevronLeft, ChevronRight, Download, FileText, LogOut, Printer } from "lucide-react";
 import type { SessionUser } from "@/lib/types";
 import { AnnualDocuments } from "@/components/AnnualDocuments";
 import { OwnerAnnouncements } from "@/components/OwnerMessenger";
+import { OwnerProfile } from "@/components/OwnerProfile";
 import { OwnerRequestDialog } from "@/components/OwnerRequestDialog";
 import { calendarCells, nyCalendarToday } from "@/lib/owner-request-dates";
+
+const portalViews = [
+  ["statements", "Statements"], ["annual", "Annual Reports"], ["calendar", "See Calendar"],
+  ["stay", "Request Owner Stay"], ["message", "Message Management"], ["profile", "Profile"]
+] as const;
+
+type PortalView = typeof portalViews[number][0];
+
+function splitStatement(report: PortalReport) {
+  const document = new DOMParser().parseFromString(report.html, "text/html");
+  const gross = document.querySelector(".owner-statement-gross");
+  const annual = document.querySelector(".statement-year-to-date");
+  const overview = gross?.outerHTML || annual?.outerHTML || "";
+  gross?.remove();
+  annual?.remove();
+  document.querySelectorAll(".statement-period, .annual-report-hero > .net-accommodation-note").forEach((node) => node.remove());
+  document.querySelector("[data-annual-summary-in-header]")?.removeAttribute("data-annual-summary-in-header");
+  return { overview, html: document.body.innerHTML };
+}
 
 type PortalReport = {
   title: string;
   periodLabel: string;
   html: string;
-  performanceHtml?: string;
-  yearToDateHtml?: string;
   summary: Record<string, number | string>;
 };
 
@@ -114,13 +132,14 @@ export function OwnerPortal({ user }: { user: SessionUser }) {
   const [currentYear, currentMonth] = nyCalendarToday().split("-").map(Number);
   const [year, setYear] = useState(currentYear);
   const [month, setMonth] = useState(String(currentMonth));
+  const [annualYear, setAnnualYear] = useState(currentYear);
   const [calendarYear, setCalendarYear] = useState(currentYear);
   const [calendarMonth, setCalendarMonth] = useState(currentMonth);
   const [calendarProperty, setCalendarProperty] = useState("");
-  const [calendarOpen, setCalendarOpen] = useState(false);
+  const [view, setView] = useState<PortalView | null>(null);
+  const calendarOpen = view === "calendar";
   const [data, setData] = useState<PortalData | null>(null);
   const [calendarPricing, setCalendarPricing] = useState<CalendarPricing | null>(null);
-  const [annualDocumentsOpen, setAnnualDocumentsOpen] = useState(false);
   const [rateBusy, setRateBusy] = useState(false);
   const [rateNotice, setRateNotice] = useState("");
   const [busy, setBusy] = useState(true);
@@ -255,45 +274,44 @@ export function OwnerPortal({ user }: { user: SessionUser }) {
 
   const selectedProperty = data?.calendarProperties.find((property) => property.name === calendarProperty);
 
-  const report = data?.report;
-  const inlineSummary = report?.html.includes('class="report-document payout-statement"');
-  const overview = inlineSummary ? "" : (report?.performanceHtml || "") + (report?.yearToDateHtml || "");
-  const statementHtml = inlineSummary ? report?.html : report?.html.replace(report.performanceHtml || "", "").replace(report.yearToDateHtml || "", "");
+  const statement = useMemo(() => data ? splitStatement(data.report) : null, [data]);
+  const initials = (data?.owner.name || user.displayName || user.email).trim().split(/\s+/)
+    .filter(Boolean).filter((_, index, words) => index === 0 || index === words.length - 1)
+    .map((part) => part[0]).join("").toUpperCase();
 
   return (
-    <main className="owner-statement-shell">
+    <main className="owner-statement-shell owner-portal-workspace">
       {user.role === "owner" && <OwnerAnnouncements />}
-      <header className="owner-statement-header owner-portal-centered-header">
+      <header className="owner-statement-header owner-portal-top">
         <h1>{portalGreeting()}{data?.owner.greetingName ? `, ${data.owner.greetingName}` : ""}</h1>
-        <div className="owner-portal-toolbar">
-          <div className="owner-portal-header-actions">
-            {user.role === "owner" && <>
-              <button className="secondary-action owner-portal-documents-toggle" type="button"
-                aria-expanded={annualDocumentsOpen} aria-controls="owner-portal-documents"
-                onClick={() => setAnnualDocumentsOpen((open) => !open)}>
-                <FolderOpen size={18} />
-                Annual documents
-                {annualDocumentsOpen ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
-              </button>
-              {data && <OwnerRequestDialog properties={data.calendarProperties} cleaningFee={data.owner.cleaningFee} />}
-            </>}
-          </div>
-          <button className="secondary-action owner-portal-sign-out" type="button" onClick={logout}>
-            <LogOut size={18} />
-            Sign out
-          </button>
-        </div>
-        {user.role === "owner" && <div id="owner-portal-documents" className="owner-portal-documents" hidden={!annualDocumentsOpen}>
-          {annualDocumentsOpen && <AnnualDocuments key={year} year={year} />}
-        </div>}
+        <button className="secondary-action" type="button" onClick={logout}><LogOut size={18} /> Sign out</button>
       </header>
-
-      {!busy && !error && overview && <div className="report-preview owner-statement-preview owner-portal-overview">
-        <section className="report-document" aria-label="Property performance and year to date"
-          dangerouslySetInnerHTML={{ __html: overview }} />
-      </div>}
-
-      <section className="control-grid owner-statement-controls">
+      {statement?.overview && <section className="report-document owner-portal-overview"
+        aria-label="Annual overview" dangerouslySetInnerHTML={{ __html: statement.overview }} />}
+      <div className="owner-portal-layout">
+        <nav className="owner-portal-navigation" aria-label="Owner portal">
+          {!view && <p className="owner-portal-start"><ArrowDown size={16} /> Click Statements to start</p>}
+          {portalViews.map(([key, label]) => <button key={key} type="button" aria-current={view === key ? "page" : undefined}
+            onClick={() => setView(key)}>
+            {key === "profile" && <span className="owner-portal-initials" aria-hidden="true">{initials}</span>}
+            {label}
+          </button>)}
+        </nav>
+        <section className="owner-portal-frame">
+          {error && <div className="message error" role="alert">{error}</div>}
+          {view === "annual" && <div className="owner-portal-form">
+            <label>Report Year<select value={annualYear} onChange={(event) => setAnnualYear(Number(event.target.value))}>
+              {yearOptions.filter((option) => option <= currentYear).map((option) => <option key={option}>{option}</option>)}
+            </select></label>
+            <AnnualDocuments key={annualYear} year={annualYear} />
+          </div>}
+          {view === "profile" && <OwnerProfile />}
+          {!data && busy && (view === "calendar" || view === "stay" || view === "message") && <p role="status">Loading property details…</p>}
+          {view === "calendar" && data && !data.calendarProperties.length && <p>No properties are available on your calendar.</p>}
+          {data && (view === "stay" || view === "message") && <OwnerRequestDialog key={view}
+            kind={view === "stay" ? "stay" : "general"} properties={data.calendarProperties} cleaningFee={data.owner.cleaningFee} />}
+          {view === "statements" && <>
+            <section className="control-grid owner-statement-controls">
         <div className="owner-statement-period">
           <label>
           Period
@@ -319,23 +337,19 @@ export function OwnerPortal({ user }: { user: SessionUser }) {
             ))}
           </select>
         </label>
-        <button className="secondary-action owner-download-action" aria-label={month === "full-year" ? "Download full-year PDF" : "Download statement PDF"} type="button" onClick={downloadPdf} disabled={busy || pdfBusy || !data}>
-          <Download size={18} />
-          {pdfBusy ? "Preparing PDF…" : "Download"}
-        </button>
-        <button
-          className="secondary-action owner-calendar-toggle-action"
-          type="button"
-          onClick={() => setCalendarOpen((open) => !open)}
-          disabled={busy || !data?.calendarProperties.length}
-          aria-expanded={calendarOpen}
-          aria-controls="owner-booking-calendar"
-        >
-          <CalendarDays size={17} />
-          {calendarOpen ? "Hide calendar and rates" : "Show calendar and rates"}
-          {calendarOpen ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
-        </button>
+        <div className="owner-statement-export">
+          <button className="icon-button" aria-label="Download statement PDF" title="Download statement PDF"
+            type="button" onClick={downloadPdf} disabled={busy || pdfBusy || !data}><Download size={20} /></button>
+          <a className="icon-button" aria-label="Print statement" title="Print statement" target="_blank" rel="noopener"
+            aria-disabled={busy || !data} href={!busy && data ? `/api/owner-portal/pdf?year=${year}&month=${month}&inline=1` : undefined}><Printer size={20} /></a>
+        </div>
       </section>
+      <section className="owner-statement-stage" aria-busy={busy}>
+        {busy && <div className="owner-statement-status"><FileText size={20} /> Loading statement…</div>}
+        {!busy && statement && <div className={`report-preview owner-statement-preview${data?.calendarProperties.length === 1 ? " owner-statement-single-property" : ""}`}
+          dangerouslySetInnerHTML={{ __html: statement.html }} />}
+      </section>
+      </>}
 
       {!busy && !error && data && data.calendarProperties.length > 0 && calendarOpen && (
         <section className="owner-calendar-panel" id="owner-booking-calendar">
@@ -401,19 +415,8 @@ export function OwnerPortal({ user }: { user: SessionUser }) {
         </section>
       )}
 
-      <section className="owner-statement-stage" aria-busy={busy}>
-        {busy && (
-          <div className="owner-statement-status">
-            <FileText size={20} />
-            Loading statement...
-          </div>
-        )}
-        {!busy && error && <div className="message error owner-statement-message">{error}</div>}
-        {!busy && !error && statementHtml && (
-          <div className={`report-preview owner-statement-preview${data?.calendarProperties.length === 1 ? " owner-statement-single-property" : ""}`}
-            dangerouslySetInnerHTML={{ __html: statementHtml }} />
-        )}
-      </section>
+        </section>
+      </div>
     </main>
   );
 }
