@@ -37,10 +37,11 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
 
     const bytes = Buffer.from(invoice.data.buffer || invoice.data);
 
+    const disposition = req.nextUrl.searchParams.get("download") === "1" ? "attachment" : "inline";
     return new Response(bytes, {
       headers: {
         "Cache-Control": "private, max-age=300",
-        "Content-Disposition": `inline; filename="${safeFilename(invoice.filename)}"`,
+        "Content-Disposition": `${disposition}; filename="${safeFilename(invoice.filename)}"`,
         "Content-Length": String(bytes.length),
         "Content-Type": invoice.contentType,
         "X-Content-Type-Options": "nosniff"

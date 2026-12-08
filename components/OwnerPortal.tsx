@@ -6,6 +6,7 @@ import { CalendarDays, ChartNoAxesCombined, ChevronDown, ChevronLeft, ChevronRig
 import type { SessionUser } from "@/lib/types";
 import { AnnualDocuments } from "@/components/AnnualDocuments";
 import { OwnerAnnouncements } from "@/components/OwnerMessenger";
+import { OwnerInvoicePreview } from "@/components/OwnerInvoicePreview";
 import { OwnerProfile } from "@/components/OwnerProfile";
 import { OwnerRequestDialog } from "@/components/OwnerRequestDialog";
 import { calendarCells, nyCalendarToday } from "@/lib/owner-request-dates";
@@ -201,6 +202,10 @@ export function OwnerPortal({ user }: { user: SessionUser }) {
   const [invoiceIndex, setInvoiceIndex] = useState(0);
   const invoiceDialog = useRef<HTMLDialogElement>(null);
   const currentInvoice = invoices[invoiceIndex];
+  const downloadInvoice = currentInvoice ? new URL(currentInvoice) : undefined;
+  if (downloadInvoice && downloadInvoice.origin === window.location.origin && /^\/api\/invoices\//.test(downloadInvoice.pathname)) {
+    downloadInvoice.searchParams.set("download", "1");
+  }
   const [calendarYear, setCalendarYear] = useState(currentYear);
   const [calendarMonth, setCalendarMonth] = useState(currentMonth);
   const [calendarProperty, setCalendarProperty] = useState("");
@@ -578,11 +583,14 @@ export function OwnerPortal({ user }: { user: SessionUser }) {
           <header>
             <h2 id="owner-invoice-title">Invoice {invoiceIndex + 1} of {invoices.length}</h2>
             <a href={currentInvoice} target="_blank" rel="noopener noreferrer">Open in new tab</a>
+            <a className="icon-button" href={downloadInvoice?.href} download target="_blank" rel="noopener noreferrer" aria-label="Download invoice" title="Download invoice">
+              <Download size={20} />
+            </a>
             <button type="button" className="icon-button" aria-label="Close invoice" onClick={() => invoiceDialog.current?.close()}>
               <X size={20} />
             </button>
           </header>
-          <iframe key={currentInvoice} src={currentInvoice} title={`Invoice ${invoiceIndex + 1}`} />
+          <OwnerInvoicePreview key={currentInvoice} url={currentInvoice} />
           <footer>
             <button type="button" className="secondary-action" disabled={invoiceIndex === 0}
               onClick={() => setInvoiceIndex(invoiceIndex - 1)}><ChevronLeft size={18} /> Previous</button>
