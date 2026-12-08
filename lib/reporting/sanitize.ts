@@ -87,9 +87,14 @@ export function ownerStatementHtml(html: string, progress: boolean, detailed = f
       const headerRow = table.match(/<thead\b[^>]*>[\s\S]*?<\/thead>/i)?.[0]
         || table.match(/<tr\b[^>]*>\s*<th\b[\s\S]*?<\/tr>/i)?.[0] || "";
       const headers = [...headerRow.matchAll(/<th\b[^>]*>([\s\S]*?)<\/th>/gi)];
+      const reservationTable = headers.some(([, label]) => /^(?:check[ -]?in|guest name|reservation code|stay)$/i.test(cellText(label)));
       const columns = headers.flatMap(([header, label], index) => {
-        if (cellText(label).toLowerCase() === "gross payout") return reservationGross ? [] : [index];
-        return !detailed && /data-statement-detail/.test(header) ? [index] : [];
+        const title = cellText(label);
+        if (/^gross payout$/i.test(title)) return reservationGross ? [] : [index];
+        if (/data-statement-detail/.test(header) && (!reservationGross || !detailed)) return [index];
+        return !reservationGross && reservationTable &&
+          /^(?:gross rentals?|gross revenue|guest cleaning fees?|cleaning fees?|(?:accommodation|occupancy) taxes?|taxes|(?:vrbo\s*\/\s*website|channel|booking|card processing|credit card processing) fees?|channel commissions?)$/i.test(title)
+          ? [index] : [];
       });
       if (!columns.length || /<th data-owner-gross>/.test(table)) return table;
       return table.replace(/<tr\b[^>]*>[\s\S]*?<\/tr>/gi, (row) => {
