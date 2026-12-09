@@ -772,3 +772,19 @@ it("prints the calendar year for annual reports without changing the managed mon
   const saved = report.html.replace("Period: 01/01/2026", "Period: 03/01/2026");
   assert.match(ownerAnnualReportHtml(saved, false, false) || "", /Period: 01\/01\/2026 - 12\/31\/2026/);
 });
+
+it("brings Eran’s saved statement invoices into the owner overview", () => {
+  const owner: OwnerLike = { name: "Eran Maron", type: "draft", properties: ["Cottage"] };
+  const saved = '<section class="property-section"><h2>Cottage</h2><table><thead><tr><th>Type</th><th>Note</th><th>Vendor</th><th>Amount</th><th>Invoice</th></tr></thead><tbody><tr><td>Repair</td><td>Switch &amp; outlet</td><td>Vendor</td><td>$100.00</td><td><a href="/api/invoices/111111111111111111111111?shareId=old">Invoice</a></td></tr></tbody></table></section>';
+  for (const expenses of [[], [{ property: "Cottage", type: "Repair", notes: "Switch & outlet", vendor: "Vendor", amount: 100 }]]) {
+    const report = buildOwnerReport(owner, [], [], settings, {
+      reportKey: "statement", year: 2026, showAccommodationProgress: true,
+      statementYearOverview: "owner", ownerDetailedStatement: true, lockedMonths: [{
+        year: 2026, month: 6, shareId: "old", depositRecorded: true, expenses, htmlSnapshot: saved,
+        totals: { netAccommodation: 0, pmc: 0, expenses: 100, recurringCharges: 0, ownerPayout: 0 }
+      }]
+    });
+    assert.match(report.netReviewHtml || "", /Switch &amp; outlet[^]*?href="\/api\/invoices\/111111111111111111111111"/);
+    assert.doesNotMatch(report.netReviewHtml || "", /shareId/);
+  }
+});

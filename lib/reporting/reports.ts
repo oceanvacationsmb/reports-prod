@@ -586,57 +586,57 @@ function statementHeaderOverview(header: string, overview: string) {
     .replace("</header>", () => overview + "</header>");
 }
 
+function visitStatementExpenses(html: string, rowLink: (fields: string[], property: string, id: string, link: string) => string) {
+  const parts = /<section class="property-section"[^>]*>|<h2[^>]*>[^<]*<\/h2>|<summary[^>]*>[\s\S]*?<\/summary>|<table\b[^>]*>[\s\S]*?<\/table>/gi;
+  let property = "";
+  let recurring = false;
+  return html.replace(parts, (part) => {
+    if (part.startsWith("<section")) { property = ""; recurring = false; }
+    if (part.startsWith("<h2")) property = part.replace(/<[^>]+>/g, "").trim();
+    if (part.startsWith("<summary")) recurring = />Recurring Charges\s*</i.test(part);
+    if (recurring || !part.startsWith("<table")) return part;
+    const head = part.match(/<thead>[^]*?<\/thead>/)?.[0] || "";
+    if (!["Type", "Note", "Vendor", "Amount"].every((name) => head.includes(`<th>${name}</th>`))) return part;
+
+    const hasProperty = head.includes("<th>Property</th>");
+    const hasInvoice = head.includes("<th>Invoice</th>");
+    const invoiceIndex = hasProperty ? 5 : 4;
+    const hasActions = head.includes("<th>Actions</th>");
+    let restored = false;
+    const updated = part.replace(/<tbody>[^]*?<\/tbody>/g, (body) =>
+      body.replace(/<tr\b[^>]*>([^]*?)<\/tr>/g, (row, content: string) => {
+        const cells = Array.from(content.matchAll(/<td\b[^>]*>([^]*?)<\/td>/g));
+        if (cells.length !== invoiceIndex + Number(hasInvoice) + Number(hasActions)) return row;
+        const fields = cells.slice(0, invoiceIndex).map((cell) => cell[1].trim());
+        const rowProperty = hasProperty ? fields.shift()! : property;
+        const id = row.match(/(?:data-expense-id|data-report-id)="([a-f0-9]{24})"/i)?.[1] || "";
+        const existing = hasInvoice ? cells[invoiceIndex][1] : "";
+        const link = rowLink(fields, rowProperty, id, existing);
+        if ((!link && hasInvoice) || existing.trim()) return row;
+        restored ||= Boolean(link);
+        if (hasInvoice) {
+          const cell = cells[invoiceIndex];
+          const index = cell.index!;
+          return row.replace(content, () => content.slice(0, index) + `<td>${link}</td>` + content.slice(index + cell[0].length));
+        }
+        return hasActions ? row.replace(cells.at(-1)![0], (actions) => `<td>${link}</td>${actions}`) :
+          row.replace("</tr>", `<td>${link}</td></tr>`);
+      }));
+    if (!restored) return part;
+    if (hasInvoice) return updated;
+    return updated.replace("<th>Amount</th>", "<th>Amount</th><th>Invoice</th>")
+      .replace(/(<tfoot>[^]*?)(<td><\/td>)?(<\/tr><\/tfoot>)/, (_footer, start, actions, end) =>
+        `${start}<td></td>${actions || ""}${end}`);
+  });
+}
+
 // Restore attachment links without rebuilding the historical expense rows or totals.
 export function restoreStatementInvoiceLinks(saved: string, current: string) {
-  const parts = /<section class="property-section"[^>]*>|<h2[^>]*>[^<]*<\/h2>|<summary[^>]*>[\s\S]*?<\/summary>|<table\b[^>]*>[\s\S]*?<\/table>/gi;
   const byId = new Map<string, string>();
   const byRow = new Map<string, Array<{ property: string; link: string }>>();
 
-  function visit(html: string, rowLink: (key: string, property: string, id: string, link: string) => string) {
-    let property = "";
-    let recurring = false;
-    return html.replace(parts, (part) => {
-      if (part.startsWith("<section")) { property = ""; recurring = false; }
-      if (part.startsWith("<h2")) property = part.replace(/<[^>]+>/g, "").trim();
-      if (part.startsWith("<summary")) recurring = />Recurring Charges\s*</i.test(part);
-      if (recurring || !part.startsWith("<table")) return part;
-      const head = part.match(/<thead>[^]*?<\/thead>/)?.[0] || "";
-      if (!["Type", "Note", "Vendor", "Amount"].every((name) => head.includes(`<th>${name}</th>`))) return part;
-
-      const hasProperty = head.includes("<th>Property</th>");
-      const hasInvoice = head.includes("<th>Invoice</th>");
-      const invoiceIndex = hasProperty ? 5 : 4;
-      const hasActions = head.includes("<th>Actions</th>");
-      let restored = false;
-      const updated = part.replace(/<tbody>[^]*?<\/tbody>/g, (body) =>
-        body.replace(/<tr\b[^>]*>([^]*?)<\/tr>/g, (row, content: string) => {
-          const cells = Array.from(content.matchAll(/<td\b[^>]*>([^]*?)<\/td>/g));
-          if (cells.length !== invoiceIndex + Number(hasInvoice) + Number(hasActions)) return row;
-          const fields = cells.slice(0, invoiceIndex).map((cell) => cell[1].trim());
-          const rowProperty = hasProperty ? fields.shift()! : property;
-          const key = JSON.stringify(fields);
-          const id = row.match(/(?:data-expense-id|data-report-id)="([a-f0-9]{24})"/i)?.[1] || "";
-          const existing = hasInvoice ? cells[invoiceIndex][1] : "";
-          const link = rowLink(key, rowProperty, id, existing);
-          if ((!link && hasInvoice) || existing.trim()) return row;
-          restored ||= Boolean(link);
-          if (hasInvoice) {
-            const cell = cells[invoiceIndex];
-            const index = cell.index!;
-            return row.replace(content, () => content.slice(0, index) + `<td>${link}</td>` + content.slice(index + cell[0].length));
-          }
-          return hasActions ? row.replace(cells.at(-1)![0], (actions) => `<td>${link}</td>${actions}`) :
-            row.replace("</tr>", `<td>${link}</td></tr>`);
-        }));
-      if (!restored) return part;
-      if (hasInvoice) return updated;
-      return updated.replace("<th>Amount</th>", "<th>Amount</th><th>Invoice</th>")
-        .replace(/(<tfoot>[^]*?)(<td><\/td>)?(<\/tr><\/tfoot>)/, (_footer, start, actions, end) =>
-          `${start}<td></td>${actions || ""}${end}`);
-    });
-  }
-
-  visit(current, (key, property, id, link) => {
+  visitStatementExpenses(current, (fields, property, id, link) => {
+    const key = JSON.stringify(fields);
     if (!link.trim()) return "";
     if (id) byId.set(id, link);
     const matching = byRow.get(key) ?? [];
@@ -644,7 +644,8 @@ export function restoreStatementInvoiceLinks(saved: string, current: string) {
     byRow.set(key, matching);
     return "";
   });
-  return visit(saved, (key, property, id) => {
+  return visitStatementExpenses(saved, (fields, property, id) => {
+    const key = JSON.stringify(fields);
     const exact = byId.get(id);
     if (exact) return exact;
     const candidates = (byRow.get(key) || []).filter((entry) =>
@@ -652,6 +653,23 @@ export function restoreStatementInvoiceLinks(saved: string, current: string) {
     const matching = [...new Set(candidates.map((entry) => entry.link))];
     return matching.length === 1 ? matching[0] : "";
   });
+}
+
+function statementSnapshotExpenses(html: string, year: number, month: number): ExpenseLike[] {
+  const rows: ExpenseLike[] = [];
+  const decode = (value: string) => value.replace(/&(amp|lt|gt|quot|#39|#x27);/gi, (entity) =>
+    ({ "&amp;": "&", "&lt;": "<", "&gt;": ">", "&quot;": '"', "&#39;": "'", "&#x27;": "'" })[entity.toLowerCase()] || entity);
+  visitStatementExpenses(html, ([type, notes, vendor, amount], property, _id, link) => {
+    if (!/^[-−]?\$[\d,.]+$/.test(amount)) return "";
+    const url = link.match(/\bhref=["']([^"']+)["']/i)?.[1];
+    rows.push({
+      ownerId: "", year, month, property: decode(property), type: decode(type), notes: decode(notes),
+      vendor: decode(vendor), amount: Number(amount.replace(/[−]/g, "-").replace(/[$,]/g, "")),
+      invoiceUrl: url ? safeHttpUrl(decode(url).replace(/^(\/api\/invoices\/[a-f0-9]{24})[?#].*$/i, "$1")) : ""
+    });
+    return "";
+  });
+  return rows;
 }
 
 export function layoutSavedStatement(html: string, month: number, performance?: string, yearToDate = "", currentStatementHtml?: string) {
@@ -2208,20 +2226,27 @@ export function buildOwnerReport(
         const monthPeriod = periodFromRequest({ reportKey: "statement", year, month });
         const monthStart = monthPeriod.startDate < management.startDate ? management.startDate : monthPeriod.startDate;
         const monthEnd = monthPeriod.endDate > management.endDate ? management.endDate : monthPeriod.endDate;
-        expenses.push(...(locked
-          ? (locked.expenses ?? []).map((line) => {
-            const matches = rawExpenses.filter((expense) => expense.year === year && expense.month === month &&
-              samePerformanceProperty(expense.property, line.property) && expense.type === line.type &&
-              Math.round(expense.amount * 100) === Math.round(line.amount * 100) &&
-              (expense.notes || "") === (line.notes || "") && (expense.vendor || "") === (line.vendor || ""));
-            return { ...line, ownerId: "", year, month, invoiceUrl: line.invoiceUrl || (matches.length === 1 ? matches[0].invoiceUrl : "") };
-          })
-          : filterExpenses(rawExpenses, request, monthStart, monthEnd)));
+        const savedExpenses = locked ? statementSnapshotExpenses(locked.htmlSnapshot || "", year, month) : [];
+        const currentExpenses = filterExpenses(rawExpenses, request, monthStart, monthEnd);
+        const matchingInvoice = (line: ExpenseLike, candidates: ExpenseLike[]) => {
+          const links = new Set(candidates.filter((expense) =>
+            (expense.property === line.property || samePerformanceProperty(expense.property, line.property)) &&
+            expense.type === line.type && Math.round(expense.amount * 100) === Math.round(line.amount * 100) &&
+            (expense.notes || "") === (line.notes || "") && (expense.vendor || "") === (line.vendor || ""))
+            .map((expense) => safeHttpUrl(expense.invoiceUrl)).filter(Boolean));
+          return links.size === 1 ? [...links][0] : "";
+        };
+        const lockedExpenses = locked?.expenses?.length
+          ? locked.expenses.map((line) => ({ ...line, ownerId: "", year, month }))
+          : savedExpenses;
+        expenses.push(...(locked ? lockedExpenses.map((line) => ({
+          ...line, invoiceUrl: line.invoiceUrl || matchingInvoice(line, savedExpenses) || matchingInvoice(line, currentExpenses)
+        })) : currentExpenses));
         charges.push(...(locked
           ? (locked.recurring ?? []).map((line) => ({ ownerId: "", year, month, type: line.label, property: line.property || "Recurring", amount: line.amount }))
           : recurringExpenses(owner, monthStart, monthEnd, true)));
       }
-      netReviewHtml = annualExpenseLedger("Property Expenses", expenses.filter((line) => line.amount !== 0), true) +
+      netReviewHtml = annualExpenseLedger("Property Expenses", expenses.filter((line) => line.amount !== 0 || safeHttpUrl(line.invoiceUrl)), true) +
         annualExpenseLedger("Recurring Charges", charges.filter((line) => line.amount !== 0), true);
     }
     if (request.showAccommodationProgress && !eranGrossOverview) {
