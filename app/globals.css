@@ -6064,8 +6064,7 @@ a.closeout-document {
 .annual-header-breakdown .table-wrap table { min-width: 0; }
 @media screen and (max-width: 650px) {
   .annual-report-hero[data-annual-receipt-in-header] { grid-template-columns: minmax(0, 1fr); }
-  .annual-report-hero[data-annual-receipt-in-header] > span { grid-area: 5 / 1; text-align: left; }
-  .annual-header-breakdown { grid-area: 6 / 1; padding-left: 0; border-left: 0; }
+  .annual-header-breakdown { padding-left: 0; border-left: 0; }
 }
 
 .annual-report-hero[data-monthly-statement] > h1 {
@@ -6188,9 +6187,24 @@ a.closeout-document {
   align-items: start;
 }
 .payout-statement .annual-report-hero[data-annual-receipt-in-header] > h1 {
+  grid-area: 1 / 1;
+  align-self: center;
   text-align: left;
-  border-bottom: 1px solid var(--line-strong);
   padding-bottom: 0.45rem;
+  margin-bottom: 0.75rem;
+}
+.payout-statement .annual-report-hero[data-annual-receipt-in-header] > span {
+  grid-area: 1 / 2;
+  align-self: center;
+  text-align: right;
+  padding-bottom: 0.45rem;
+  margin-bottom: 0.75rem;
+}
+.annual-report-hero[data-annual-receipt-in-header]::before {
+  content: "";
+  grid-area: 1 / 1 / 2 / -1;
+  align-self: end;
+  border-bottom: 1px solid var(--line-strong);
   margin-bottom: 0.75rem;
 }
 .annual-report-hero[data-annual-receipt-in-header] > .annual-owner-details {
@@ -6214,6 +6228,13 @@ a.closeout-document {
 .annual-header-breakdown .annual-single-property { display: none; }
 @media screen and (max-width: 650px) {
   .annual-report-hero[data-annual-receipt-in-header] { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto; }
+  .payout-statement .annual-report-hero[data-annual-receipt-in-header] > h1 { margin-bottom: 0; }
+  .payout-statement .annual-report-hero[data-annual-receipt-in-header] > span { grid-area: 2 / 1; }
+  .annual-report-hero[data-annual-receipt-in-header]::before { grid-area: 2 / 1; }
+  .annual-report-hero[data-annual-receipt-in-header] > p { grid-area: 3 / 1; }
+  .annual-report-hero[data-annual-receipt-in-header] > .annual-company-details { grid-area: 4 / 1; }
+  .annual-report-hero[data-annual-receipt-in-header] > .annual-owner-details { grid-area: 5 / 1; }
+  .annual-header-breakdown { grid-area: 6 / 1; }
 }
 
 .owner-portal-home-summary :is(.owner-statement-gross, .statement-year-to-date) > :is(h2, h3) {

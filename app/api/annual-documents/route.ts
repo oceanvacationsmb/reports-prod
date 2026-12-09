@@ -80,7 +80,7 @@ export async function GET(req: NextRequest) {
     }
     if (admin && kind === "summary" && document.summaryHtml) {
       const html = annualReportCalendarPeriod(document.summaryHtml);
-      if (html !== document.summaryHtml) pdf = Buffer.from(await renderPdf(html, `Annual Owner Summary ${year}`, false, req.nextUrl.origin));
+      pdf = Buffer.from(await renderPdf(html, `Annual Owner Summary ${year}`, false, req.nextUrl.origin));
     }
     const disposition = req.nextUrl.searchParams.get("inline") === "1" ? "inline" : "attachment";
     return new Response(new Uint8Array(pdf), {
