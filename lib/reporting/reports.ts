@@ -1849,7 +1849,7 @@ function sumSavedReservationColumn(table: NonNullable<ReturnType<typeof savedPro
 }
 
 function eranPropertyBreakdown(month: number, propertyNames: string[], rows: CalculatedReservation[],
-  expenses: { property?: string; amount: number }[] = [], snapshot?: string, locked?: FinalMonthInput["totals"], draftDue?: number, cleaningPayment = 0) {
+  expenses: { property?: string; amount: number; type?: string; notes?: string; vendor?: string }[] = [], snapshot?: string, locked?: FinalMonthInput["totals"], draftDue?: number, cleaningPayment = 0) {
   const sum = (amounts: number[]) => amounts.reduce((total, amount) => total + Math.round(amount * 100), 0) / 100;
   const guests = rows.filter((row) => !row.isOwnerStay);
   const liveValues = (property: string) => {
@@ -1866,35 +1866,49 @@ function eranPropertyBreakdown(month: number, propertyNames: string[], rows: Cal
   const live = propertyNames.map(liveValues);
   const reconciled = locked && [[1, locked.netAccommodation], [2, locked.pmc]].every(([column, amount]) =>
     Math.round(sum(live.map((values) => values[column])) * 100) === Math.round(amount * 100));
+  const savedSummary = (label: RegExp) => {
+    const entries = [...(snapshot || "").matchAll(/<(dt|span)>([^<]+)<\/\1>\s*<(?:dd|strong)>(-?\$[\d,]+\.\d{2})<\/(?:dd|strong)>/gi)];
+    const value = entries.find(([, , name]) => label.test(name.trim()))?.[3];
+    return value === undefined ? null : Number(value.replace(/[$,]/g, ""));
+  };
+  const savedTotals = [savedSummary(/^gross payout$/i), locked?.netAccommodation ?? savedSummary(/^net accommodation$/i),
+    locked?.pmc ?? savedSummary(/^pmc$|^property management commission/i), savedSummary(/^cleaning(?: fees?)?$/i),
+    savedSummary(/^website vrbo fee$|^vrbo\/website fee$/i), locked ? -locked.expenses : null, savedSummary(/^draft due$/i)];
+  const liveMatches = reconciled && [0, 3, 4].every((column) => savedTotals[column] == null ||
+    sum(live.map((values) => values[column])) === savedTotals[column]);
   const propertyRows = propertyNames.map((property, index) => {
     const table = snapshot === undefined ? undefined : savedPropertyReservationTable(snapshot, property);
     const values = eranBreakdownColumns.filter((label) => label !== "Expenses").map((label, column) =>
-      (table ? sumSavedReservationColumn(table, label) : null) ??
-      (snapshot === undefined || reconciled ? live[index][column] : null));
+      snapshot === undefined || liveMatches ? live[index][column] : table ? sumSavedReservationColumn(table, label) : null);
     const charges = sum(expenses.filter((line) => samePerformanceProperty(line.property || "", property)).map((line) => line.amount));
     const stays = sum(rows.filter((row) => row.isOwnerStay && samePerformanceProperty(row.property, property)).map(ownerStayCharge));
     if (values[5] !== null) values[5] += charges + (snapshot === undefined || reconciled ? stays : 0);
     values.splice(5, 0, -charges);
     return { property, values };
   });
-  const ownerExpenses = sum(expenses.filter((line) => !propertyNames.some((property) =>
-    samePerformanceProperty(line.property || "", property))).map((line) => line.amount));
-  if (ownerExpenses) propertyRows.push({ property: "Owner-level expenses", values: [null, null, null, null, null, -ownerExpenses, ownerExpenses] });
+  for (const line of expenses.filter((line) => !propertyNames.some((property) => samePerformanceProperty(line.property || "", property)))) {
+    if (!line.amount) continue;
+    propertyRows.push({ property: ["Owner-level expenses", line.type, line.vendor, line.notes].filter(Boolean).join(" · "),
+      values: [null, null, null, null, null, -line.amount, line.amount] });
+  }
   if (cleaningPayment && draftDue !== undefined) propertyRows.push({ property: "Cleaning payment already processed",
     values: [null, null, null, null, null, null, -cleaningPayment] });
-  const total = eranBreakdownColumns.map((label, index) => {
-    if (label === "Amount Due" && draftDue !== undefined) return draftDue;
-    if (label === "Expenses") return -sum(expenses.map((line) => line.amount));
-    const amounts = propertyRows.slice(0, propertyNames.length).map(({ values }) => values[index]);
-    return amounts.some((amount) => amount === null) ? null : sum(amounts.map((amount) => amount ?? 0)) + (label === "Amount Due" ? ownerExpenses : 0);
+  const columnSums = eranBreakdownColumns.map((_, column) => sum(propertyRows.map(({ values }) => values[column] ?? 0)));
+  const totals = columnSums.map((amount, column) => {
+    const statementAmount = column === 6 && draftDue !== undefined ? draftDue : savedTotals[column];
+    return statementAmount ?? (column !== 5 && propertyRows.slice(0, propertyNames.length).some(({ values }) => values[column] === null)
+      ? null : amount);
   });
-  if (draftDue !== undefined) {
-    const displayed = sum(propertyRows.map(({ values }) => values[6] ?? 0));
-    const difference = Math.round((draftDue - displayed) * 100) / 100;
-    if (difference) propertyRows.push({ property: Math.abs(difference) <= 0.05 ? "Rounding adjustment" : "Other statement charges",
-      values: [null, null, null, null, null, null, difference] });
+  const remainder = totals.map((amount, column) => {
+    const difference = amount === null ? 0 : Math.round((amount - columnSums[column]) * 100) / 100;
+    return difference || null;
+  });
+  if (remainder.some((amount) => amount !== null)) {
+    const roundingOnly = remainder.every((amount) => Math.abs(amount ?? 0) <= 0.05);
+    propertyRows.push({ property: roundingOnly ? "Rounding adjustment" : snapshot ? "Unallocated statement amounts" : "Other statement charges",
+      values: remainder });
   }
-  return statementPropertyBreakdown(`${monthLabels[month - 1]} Property Breakdown`, eranBreakdownColumns, propertyRows, total);
+  return statementPropertyBreakdown(`${monthLabels[month - 1]} Property Breakdown`, eranBreakdownColumns, propertyRows, totals);
 }
 
 function lockedPropertyNetCents(lock: FinalMonthInput, assigned: string[], property: string,

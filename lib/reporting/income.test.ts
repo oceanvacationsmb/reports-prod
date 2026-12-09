@@ -856,3 +856,17 @@ it("uses a saved zero website fee for manual draft bookings", () => {
   assert.equal(report.summary.websiteVrboFee, 0);
   assert.equal(report.summary.draftDue, 7100);
 });
+
+it("reconciles Eran's locked draft totals and itemizes owner-level expenses", () => {
+  const owner: OwnerLike = { name: "Eran Maron", type: "draft", percent: 0.12, properties: ["Cottage A", "Cottage B"] };
+  const htmlSnapshot = '<dl class="payout-statement-lines payout-monthly-lines"><div><dt>Net Accommodation</dt><dd>$11,626.23</dd></div><div><dt>Cleaning fees</dt><dd>$2,500.00</dd></div><div><dt>VRBO/Website Fee</dt><dd>$31.09</dd></div><div><dt>Draft Due</dt><dd>$6,961.42</dd></div></dl>';
+  const report = buildOwnerReport(owner, [], [], settings, {
+    reportKey: "statement", year: 2026, month: 11, lockedMonths: [{
+      year: 2026, month: 11, shareId: "november", depositRecorded: true, htmlSnapshot,
+      totals: { netAccommodation: 11626.23, pmc: 1395.15, expenses: 3035.18, recurringCharges: 0, ownerPayout: 0 },
+      expenses: [{ type: "Repair", property: "Owner", notes: "Shared charge", amount: 666.47 }]
+    }]
+  });
+  assert.match(report.html, /Owner-level expenses · Repair · Shared charge[^]*?<td>-\$666\.47<\/td><td>\$666\.47<\/td>/);
+  assert.match(report.html, /<tfoot><tr><th scope="row">Total<\/th><td>—<\/td><td>\$11,626\.23<\/td><td>\$1,395\.15<\/td><td>\$2,500\.00<\/td><td>\$31\.09<\/td><td>-\$3,035\.18<\/td><td>\$6,961\.42<\/td>/);
+});
