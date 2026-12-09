@@ -637,16 +637,20 @@ it("shows bookings through the selected statement month and keeps the full-year 
   const december = buildOwnerReport(owner, rows, [], settings, { ...request, month: 12, statementYearOverview: "owner" });
   assert.match(december.html, /<h2>2027 Annual Summary<\/h2>[\s\S]*December Summary/);
   assert.match(july.html, /July Property Breakdown[\s\S]*?Cottage A[\s\S]*?\$4,000\.00/);
-  assert.match(july.html, /<th>Net Acc\.<\/th><th>PMC<\/th><th>Owner Payout<\/th><th>Expected Payout<\/th>/);
+  assert.match(july.html, /<th>Net Acc\.<\/th><th>PMC \(10%\)<\/th><th>Expenses<\/th><th>Recurring Charges<\/th><th>Owner Payout<\/th><th>Expected By<\/th>/);
   const single = buildOwnerReport({ ...owner, properties: ["Cottage A"] }, rows.slice(0, 1), [], settings, { ...request, month: 7 });
   assert.doesNotMatch(single.html, /July Property Breakdown/);
+  const julyBreakdown = july.html.match(/<!-- statement-property-breakdown-start -->[^]*?<!-- statement-property-breakdown-end -->/)?.[0] || "";
+  assert.match(julyBreakdown, /Cottage A[^<]*<\/th><td>\$4,000\.00<\/td><td>\$400\.00<\/td><td>—<\/td><td>—<\/td><td>\$3,600\.00<\/td><td>08-05-2027<\/td>/);
+  assert.match(julyBreakdown, /Cottage B[^<]*<\/th><td>\$0\.00<\/td>/);
+
   const charged = buildOwnerReport({ ...owner, recurringCharges: [{ label: "Pest Control", amount: 45 }] }, rows,
     [{ ownerId: "", property: "Cottage A", type: "Repair", notes: "Replace outlet", amount: 25, year: 2027, month: 7 }],
     settings, { ...request, month: 7 });
   assert.match(charged.html, /Cottage A · Repair · Replace outlet[^]*?\$25\.00/);
   assert.match(charged.html, /Owner-level · Pest Control[^]*?\$45\.00/);
   const eranJuly = buildOwnerReport({ ...owner, name: "Eran Maron", type: "draft" }, rows, [], settings, { ...request, month: 7, statementYearOverview: "owner" });
-  assert.match(eranJuly.html, /July Property Breakdown[\s\S]*?<th>Gross Payout<\/th><th>Cleaning Fee<\/th><th>Net Acc\.<\/th><th>VRBO\/Website Fee<\/th><th>PMC<\/th><th>Amount Due<\/th>/);
+  assert.match(eranJuly.html, /July Property Breakdown[\s\S]*?<th>Gross Payout<\/th><th>Cleaning Fee<\/th><th>Net Acc\.<\/th><th>PMC<\/th><th>VRBO\/Website Fee<\/th><th>Expenses<\/th><th>Amount Due<\/th>/);
   const eranSaved = layoutSavedStatement(eranJuly.html, 7);
   const eranTable = eranSaved.match(/<!-- statement-property-breakdown-start -->[^]*?<!-- statement-property-breakdown-end -->/)?.[0] || "";
   assert.match(eranTable, /Cottage A[^]*?\$4,000\.00/);
@@ -816,4 +820,20 @@ it("brings Eran’s saved statement invoices into the owner overview", () => {
     assert.match(report.netReviewHtml || "", /Switch &amp; outlet[^]*?href="\/api\/invoices\/111111111111111111111111"/);
     assert.doesNotMatch(report.netReviewHtml || "", /shareId/);
   }
+});
+
+it("recovers a locked November draft breakdown when the snapshot has no reservation tables", () => {
+  const owner: OwnerLike = { name: "Eran Maron", type: "draft", percent: 0.12, properties: ["Cottage A", "Cottage B"] };
+  const rows = [reservation("Cottage A", 1000, "2026-11-10", 0)];
+  const request = { reportKey: "statement" as const, year: 2026, month: 11 };
+  const current = buildOwnerReport(owner, rows, [], settings, request);
+  const locked = buildOwnerReport(owner, rows, [], settings, { ...request, lockedMonths: [{
+    year: 2026, month: 11, shareId: "november", depositRecorded: true, htmlSnapshot: "",
+    totals: { netAccommodation: Number(current.summary.netAccommodation), pmc: Number(current.summary.pmc),
+      expenses: 25, recurringCharges: 0, ownerPayout: 0 },
+    expenses: [{ property: "Cottage A", type: "Repair", amount: 25 }]
+  }] });
+  const breakdown = locked.html.match(/<!-- statement-property-breakdown-start -->[^]*?<!-- statement-property-breakdown-end -->/)?.[0] || "";
+  assert.match(breakdown, /Cottage A[^<]*<\/th><td>\$1,000\.00<\/td>[^]*?<td>\$25\.00<\/td>/);
+  assert.match(breakdown, /Cottage B[^<]*<\/th><td>\$0\.00<\/td>/);
 });
