@@ -29,11 +29,6 @@ export function AdminReminders({ adminId, showEran, onOpenRequests }: {
   ].filter((task) => !dismissed.includes(task));
 
   useEffect(() => {
-    try {
-      setDismissed(JSON.parse(localStorage.getItem(storageKey) || "[]"));
-    } catch {
-      setDismissed([]);
-    }
     const controller = new AbortController();
     async function refresh() {
       try {
@@ -43,6 +38,7 @@ export function AdminReminders({ adminId, showEran, onOpenRequests }: {
         if (controller.signal.aborted) return;
         setItems(data.items);
         setIncoming(data.incoming);
+        setDismissed(data.dismissedTasks);
         setError("");
       } catch {
         if (!controller.signal.aborted) setError("Reminders and updates could not be loaded.");
@@ -71,10 +67,16 @@ export function AdminReminders({ adminId, showEran, onOpenRequests }: {
     }
   }
 
-  function dismissTask(task: string) {
-    const remaining = [...dismissed, task];
-    setDismissed(remaining);
-    localStorage.setItem(storageKey, JSON.stringify(remaining));
+  async function dismissTask(task: string) {
+    setError("");
+    try {
+      const params = new URLSearchParams({ id: task, kind: "task" });
+      const response = await fetch(`/api/admin/reminders?${params}`, { method: "DELETE" });
+      if (!response.ok) throw new Error();
+      setDismissed((current) => [...new Set([...current, task])]);
+    } catch {
+      setError("Could not dismiss the reminder.");
+    }
   }
 
   return <section className="workspace admin-reminders" aria-labelledby="admin-reminders-title">

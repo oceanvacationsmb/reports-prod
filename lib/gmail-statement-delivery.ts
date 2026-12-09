@@ -94,6 +94,19 @@ export function statementMime(input: { to: string; subject: string; message: str
   ].join("\r\n");
 }
 
+export async function createStatementDraft(mime: string) {
+  const token = await gmailAccessToken();
+  const response = await fetch(`https://gmail.googleapis.com/gmail/v1/users/${encodeURIComponent(statementSender)}/drafts`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+    body: JSON.stringify({ message: { raw: Buffer.from(mime).toString("base64url") } }),
+    signal: AbortSignal.timeout(25_000)
+  });
+  if (!response.ok) throw Object.assign(new Error(response.status === 403
+    ? "Gmail draft access is missing. Connect Gmail with permission to create drafts (gmail.compose)."
+    : "Gmail could not create the draft."), { status: 502 });
+}
+
 export async function sendStatementMime(token: string, mime: string) {
   const response = await fetch(`https://gmail.googleapis.com/gmail/v1/users/${encodeURIComponent(statementSender)}/messages/send`, {
     method: "POST",

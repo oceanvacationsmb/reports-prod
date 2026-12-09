@@ -1,5 +1,6 @@
 "use client";
 
+import { PortalNotifications } from "@/components/PortalNotifications";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import type { MouseEvent } from "react";
 import { CalendarDays, ChartNoAxesCombined, ChevronDown, ChevronLeft, ChevronRight, Download, FileText, House, LogOut, Mail, Menu, Moon, Printer, X } from "lucide-react";
@@ -460,7 +461,7 @@ export function OwnerPortal({ user }: { user: SessionUser }) {
           <button className="logout-button" type="button" onClick={logout}><LogOut size={18} /><span>Sign Out</span></button>
         </aside>
         <div className="owner-portal-content">
-          {view === "annual" && user.role === "owner" && <OwnerAnnouncements />}
+          {user.role === "owner" && <><PortalNotifications /><OwnerAnnouncements /></>}
         <section className="owner-portal-frame" key={view} onClick={openInvoice}>
           {error && <div className="message error" role="alert">{error}</div>}
           {(view === "annual" || view === "1099") && <section>

@@ -259,7 +259,7 @@ export function OwnerMessenger({ owners, onUnreadChange, view }: {
 export function OwnerAnnouncements() {
   const dialog = useRef<HTMLDialogElement>(null);
   const [announcements, setAnnouncements] = useState<Message[]>([]);
-  const [hide, setHide] = useState(false);
+  const [hide, setHide] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const current = announcements[0];
@@ -289,7 +289,7 @@ export function OwnerAnnouncements() {
     }
     dialog.current?.close();
     setAnnouncements((items) => items.slice(1));
-    setHide(false);
+    setHide(true);
     setError("");
   }
 

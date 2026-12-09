@@ -58,14 +58,45 @@ async function collections() {
       readAt?: Date;
       deletedAt?: Date;
     }>("ownerrequestdeliveries"),
+    profiles: db.collection<{ ownerName: string; createdAt: Date; dismissed: boolean }>("ownerprofileupdates"),
+    notificationStates: db.collection<{ _id: string; scope: string; item: string; seen?: boolean; removed?: boolean }>("portalnotificationstates"),
     dismissals: db.collection<{ _id: string; ownerId: string; announcementId: string }>("ownerannouncementdismissals")
   };
+}
+
+async function portalNotifications(user: ReturnType<typeof assertUser>, store: Awaited<ReturnType<typeof collections>>) {
+  if (isPrimaryAdmin(user)) {
+    const items = await store.requests.find(portalInbox).sort({ createdAt: -1 }).limit(150)
+      .project<{ _id: string; subject: string; message: string; ownerName?: string; createdAt: Date }>({ subject: 1, message: 1, ownerName: 1, createdAt: 1 }).toArray();
+    const profiles = await store.profiles.find({ dismissed: false }).sort({ createdAt: -1 }).limit(100).toArray();
+    return { scope: `admin:${user.id}`, items: [...items, ...profiles.map((profile) => ({
+      _id: `profile:${profile._id}`, subject: "Profile updated", message: `${profile.ownerName} updated their profile.`, createdAt: profile.createdAt
+    }))].sort((a, b) => +b.createdAt - +a.createdAt).slice(0, 150) };
+  }
+  const ownerId = user.role === "owner" ? user.ownerId : "";
+  if (!ownerId) throw problem("Owner access required.", 403);
+  const items = await store.records.find({
+    $or: [
+      { kind: "announcement", active: true, ownerId: { $in: ["", ownerId] } },
+      { kind: "email", ownerId, delivered: { $gt: 0 }, test: { $ne: true }, recipientEmail: { $exists: false } }
+    ]
+  }).sort({ createdAt: -1 }).limit(150)
+    .project<{ _id: string; subject: string; message: string; createdAt: Date }>({ subject: 1, message: 1, createdAt: 1 }).toArray();
+  return { scope: `owner:${ownerId}`, items };
 }
 
 export async function GET(req: NextRequest) {
   try {
     const user = assertUser(req);
-    const { records, requests, dismissals } = await collections();
+    const store = await collections();
+    const { records, requests, dismissals } = store;
+    if (req.nextUrl.searchParams.get("notifications") === "1") {
+      const { scope, items } = await portalNotifications(user, store);
+      const states = new Map((await store.notificationStates.find({ scope, item: { $in: items.map((item) => item._id) } }).toArray())
+        .map((state) => [state.item, state]));
+      return ok({ items: items.filter((item) => !states.get(item._id)?.removed)
+        .map((item) => ({ ...item, seen: Boolean(states.get(item._id)?.seen) })) }, { headers: { "Cache-Control": "no-store" } });
+    }
     if (req.nextUrl.searchParams.get("unread") === "1") {
       if (!isPrimaryAdmin(user)) throw problem("Admin access required.", 403);
       const unread = await requests.countDocuments(unreadPortalInbox);
@@ -115,7 +146,20 @@ export async function POST(req: NextRequest) {
     } else {
       raw = await req.json();
     }
-    const { records, requests, dismissals } = await collections();
+    const store = await collections();
+    const { records, requests, dismissals } = store;
+    const notification = z.object({ action: z.enum(["seeNotifications", "removeNotification", "clearNotifications"]),
+      ids: z.array(z.string().max(80)).max(150) }).safeParse(raw);
+    if (notification.success) {
+      const { scope, items } = await portalNotifications(user, store);
+      const requested = new Set(notification.data.ids);
+      const targets = items.filter((item) => requested.has(item._id));
+      const state = notification.data.action === "seeNotifications" ? { seen: true } : { seen: true, removed: true };
+      if (targets.length) await store.notificationStates.bulkWrite(targets.map(({ _id: item }) => ({
+        updateOne: { filter: { _id: `${scope}:${item}` }, update: { $set: state, $setOnInsert: { scope, item } }, upsert: true }
+      })));
+      return ok({ saved: true });
+    }
     if (typeof raw === "object" && raw && "action" in raw && (raw.action === "readRequest" || raw.action === "deleteRequest")) {
       assertAdmin(req);
       const id = portalRequestId.safeParse("id" in raw ? raw.id : undefined);

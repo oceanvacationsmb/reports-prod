@@ -39,6 +39,7 @@ export function websiteVrboFee(
   owner: OwnerLike,
   calculationSource: "reports" | "portal" = "reports"
 ) {
+  if (row.manualWebsiteFee != null) return row.manualWebsiteFee;
   const gross = grossPayout(row);
   const source = lower(row.source);
   const platform = lower(row.platform);
@@ -59,7 +60,6 @@ export function websiteVrboFee(
     if (source.includes("manual") && !row.channelCommission && gross > 0) return gross * 0.01 + 0.3;
   }
 
-  if (row.manualWebsiteFee != null) return row.manualWebsiteFee;
   if (source.includes("website")) return gross * 0.01 + 0.3;
   if (owner.type === "draft" && platform.includes("homeaway")) return row.channelCommission;
   return 0;
@@ -107,6 +107,9 @@ export function netAccommodationPayout(
   const websiteFee = websiteVrboFee(row, owner, calculationSource);
   if (row.manualAccommodation != null) {
     return Math.max(0, row.manualAccommodation);
+  }
+  if (row.manualTotalPayout != null) {
+    return Math.max(0, grossPayout(row) - cleaning - taxTotal - websiteFee - row.feeCreditCard);
   }
   const payoutRegular = row.accommodationFare - row.markup + row.lengthOfStayDiscount;
   const payoutFeeLoad = cleaning + taxTotal + websiteFee + row.feeCreditCard;

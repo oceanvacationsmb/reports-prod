@@ -647,10 +647,10 @@ it("shows bookings through the selected statement month and keeps the full-year 
   const charged = buildOwnerReport({ ...owner, recurringCharges: [{ label: "Pest Control", amount: 45 }] }, rows,
     [{ ownerId: "", property: "Cottage A", type: "Repair", notes: "Replace outlet", amount: 25, year: 2027, month: 7 }],
     settings, { ...request, month: 7 });
-  assert.match(charged.html, /Cottage A · Repair · Replace outlet[^]*?\$25\.00/);
-  assert.match(charged.html, /Owner-level · Pest Control[^]*?\$45\.00/);
+  assert.match(charged.html, /Cottage A · Repair · Replace outlet[^]*?-\$25\.00/);
+  assert.match(charged.html, /Owner-level · Pest Control[^]*?-\$45\.00/);
   const eranJuly = buildOwnerReport({ ...owner, name: "Eran Maron", type: "draft" }, rows, [], settings, { ...request, month: 7, statementYearOverview: "owner" });
-  assert.match(eranJuly.html, /July Property Breakdown[\s\S]*?<th>Gross Payout<\/th><th>Cleaning Fee<\/th><th>Net Acc\.<\/th><th>PMC<\/th><th>VRBO\/Website Fee<\/th><th>Expenses<\/th><th>Amount Due<\/th>/);
+  assert.match(eranJuly.html, /July Property Breakdown[\s\S]*?<th>Gross Payout<\/th><th>Net Acc\.<\/th><th>PMC<\/th><th>Cleaning Fee<\/th><th>VRBO\/Website Fee<\/th><th>Expenses<\/th><th>Amount Due<\/th>/);
   const eranSaved = layoutSavedStatement(eranJuly.html, 7);
   const eranTable = eranSaved.match(/<!-- statement-property-breakdown-start -->[^]*?<!-- statement-property-breakdown-end -->/)?.[0] || "";
   assert.match(eranTable, /Cottage A[^]*?\$4,000\.00/);
@@ -834,6 +834,25 @@ it("recovers a locked November draft breakdown when the snapshot has no reservat
     expenses: [{ property: "Cottage A", type: "Repair", amount: 25 }]
   }] });
   const breakdown = locked.html.match(/<!-- statement-property-breakdown-start -->[^]*?<!-- statement-property-breakdown-end -->/)?.[0] || "";
-  assert.match(breakdown, /Cottage A[^<]*<\/th><td>\$1,000\.00<\/td>[^]*?<td>\$25\.00<\/td>/);
+  assert.match(breakdown, /Cottage A[^<]*<\/th><td>\$1,000\.00<\/td>[^]*?<td>-\$25\.00<\/td>/);
   assert.match(breakdown, /Cottage B[^<]*<\/th><td>\$0\.00<\/td>/);
+});
+
+it("shows a negative owner payout and keeps both reservation tables in an expense-only month", () => {
+  const owner: OwnerLike = { name: "Example Owner", type: "payout", percent: 0.12, properties: ["Cottage A", "Cottage B"] };
+  const report = buildOwnerReport(owner, [], [
+    { ownerId: "", property: "Owner", type: "Repairs", amount: 2071.98, year: 2026, month: 11 }
+  ], settings, { reportKey: "statement", year: 2026, month: 11 });
+  assert.equal(report.summary.ownerPayout, -2071.98);
+  assert.match(report.html, /<tfoot><tr><th scope="row">Total<\/th><td>\$0\.00<\/td><td>\$0\.00<\/td><td>-\$2,071\.98<\/td><td>\$0\.00<\/td><td>-\$2,071\.98<\/td>/);
+  assert.equal((report.html.match(/No reservations found\./g) || []).length, 2);
+});
+
+it("uses a saved zero website fee for manual draft bookings", () => {
+  const owner: OwnerLike = { name: "Eran Maron", type: "draft", percent: 0.12, properties: ["Cottage A", "Cottage B"] };
+  const row = { ...reservation("Cottage A", 62100, "2027-05-15", 0), source: "Manual", platform: "Manual",
+    manualAccommodation: 55000, manualCleaningFare: 500, manualWebsiteFee: 0 };
+  const report = buildOwnerReport(owner, [row], [], settings, { reportKey: "statement", year: 2027, month: 5 });
+  assert.equal(report.summary.websiteVrboFee, 0);
+  assert.equal(report.summary.draftDue, 7100);
 });

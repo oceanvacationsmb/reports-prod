@@ -1,5 +1,6 @@
 "use client";
 
+import { PortalNotifications } from "@/components/PortalNotifications";
 import { ownerGrossViewLocked, ownerReportVisibility } from "@/lib/owner-report-visibility";
 import { AdminReminders } from "@/components/AdminReminders";
 
@@ -166,6 +167,8 @@ type SavedReportResponse = {
 
 type EmailDraft = {
   annualOwnerId?: string;
+  accountant?: boolean;
+  monthlyStatement?: boolean;
   to: string;
   subject: string;
   message: string;
@@ -1529,7 +1532,7 @@ export function DashboardApp({ user }: { user: SessionUser }) {
     }
   }
 
-  async function export1099Review(ownerId: string, print = false, includeTaxId = true, publish = false, ownerCopy = true, annualEmailDraft?: { subject: string; message: string }) {
+  async function export1099Review(ownerId: string, print = false, includeTaxId = true, publish = false, ownerCopy = true, annualEmailDraft?: { subject: string; message: string; accountant?: true }) {
     const viewer = print ? window.open("about:blank", "_blank") : null;
     if (print && !viewer) {
       setError("Allow pop-ups to open the annual report for printing.");
@@ -1594,6 +1597,17 @@ export function DashboardApp({ user }: { user: SessionUser }) {
       reportLink: ""
     });
   }
+  function openAccountantEmail() {
+    setError("");
+    setEmailDraft({
+      accountant: true,
+      to: "ayemialyanava@godboldcpas.com",
+      subject: `Ocean Vacations annual owner summaries for ${reportForm.year}`,
+      message: `Hi Anastasia,\n\nAttached are the net annual owner summaries for ${reportForm.year}.\n\nThank you,\nOcean Vacations`,
+      reportLink: ""
+    });
+  }
+
   function emailButtonLabel() {
     if (reportForm.reportKey === "statement" && reportForm.month !== "full-year") {
       return permanentShareId() ? "Resend to owner" : "Email owner";
@@ -1650,6 +1664,7 @@ export function DashboardApp({ user }: { user: SessionUser }) {
       const ownerEmail = selectedOwner?.email || "";
       setEmailDraft({
         to: ownerEmail,
+        monthlyStatement,
         subject: `Your Ocean Vacations ${reportForm.reportKey === "splitCleaning" ? "Cleaning Fee Report" : "Statement"} is Ready`,
         message: reportForm.reportKey === "splitCleaning"
           ? `Hi,\n\nHere is your cleaning-fee report for ${currentReport?.periodLabel || `${reportForm.startDate} - ${reportForm.endDate}`}.\n\nThank you,\nOcean Vacations.`
@@ -1667,6 +1682,32 @@ export function DashboardApp({ user }: { user: SessionUser }) {
   const batchYear = Number(closeoutPeriod.year);
   async function sendEmailDraft() {
     if (!emailDraft) return;
+    if (emailDraft.monthlyStatement) {
+      setBusy("email");
+      setError("");
+      try {
+        await api("/api/statement-delivery", { method: "POST", body: JSON.stringify({
+          action: "draft", ownerId: selectedOwnerId, year: Number(reportForm.year), month: Number(reportForm.month),
+          template: { subject: emailDraft.subject, message: emailDraft.message }
+        }) });
+        setEmailDraft(null);
+        window.location.assign("https://mail.google.com/mail/?authuser=oceanvacationsmb%40gmail.com#drafts");
+      } catch (error) {
+        setError(error instanceof Error ? error.message : "Could not prepare the statement email.");
+      } finally {
+        setBusy("");
+      }
+      return;
+    }
+    if (emailDraft.accountant) {
+      const created = await export1099Review("", false, false, false, true,
+        { accountant: true, subject: emailDraft.subject, message: emailDraft.message });
+      if (created) {
+        setEmailDraft(null);
+        window.location.assign("https://mail.google.com/mail/?authuser=oceanvacationsmb%40gmail.com#drafts");
+      }
+      return;
+    }
     if (!emailDraft.reportLink) {
       if (!annualEmailOwner || !emailDraft.subject.trim() || !emailDraft.message.trim()) return;
       const created = await export1099Review(annualEmailOwner._id, false, false, false, true,
@@ -1782,7 +1823,8 @@ export function DashboardApp({ user }: { user: SessionUser }) {
       for (const key of ["grossPayout", "cleaningFee", "netAcc", "vrboWebsiteFee", "pmc", "ownerPayout", "amountDue", "ownerStay"]) {
         if (values[key] !== undefined) values[key] = moneyToNumber(String(values[key] || "0"));
       }
-      if (accommodationChanged || statementEdit.isNew) {
+      if (accommodationChanged || statementEdit.isNew || (!statementEdit.isOwnerStay && ["grossPayout", "cleaningFee", "vrboWebsiteFee"].some((key) =>
+        values[key] !== undefined && Number(values[key]) !== moneyToNumber(statementEdit.originalValues[key] || "0")))) {
         values.autoRecalculate = 1;
         delete values.pmc;
         delete values.ownerPayout;
@@ -2425,6 +2467,7 @@ export function DashboardApp({ user }: { user: SessionUser }) {
         </button>
       </aside>
 
+      {isAdmin && <PortalNotifications />}
       {isAdmin && !tab && <AdminReminders adminId={user.id}
         showEran={visibleOwners.some((owner) => /^eran maron$/i.test(owner.name.trim()))}
         onOpenRequests={() => selectDashboardPage("messenger")} />}
@@ -2658,6 +2701,7 @@ export function DashboardApp({ user }: { user: SessionUser }) {
                   <button type="button" className="secondary-action" disabled={!currentReport || selectionChanged || !!busy} onClick={() => void export1099Review(selectedOwnerId)}><Download size={16} /> {selectedOwnerId ? "Download" : "Download All"}</button>
                   <button type="button" className="secondary-action" disabled={!currentReport || selectionChanged || !!busy} onClick={() => void export1099Review(selectedOwnerId, true)}><Printer size={16} /> {selectedOwnerId ? "Print" : "Print All"}</button>
                   <button type="button" className="secondary-action" disabled={!currentReport || selectionChanged || !!busy} onClick={open1099Email}><Mail size={16} /> {selectedOwnerId ? "Email" : "Email All"}</button>
+                  <button type="button" className="secondary-action" disabled={!!busy} onClick={openAccountantEmail}><Mail size={16} /> Send to accountant</button>
                   {ownerGrossControl(selectedOwner)}
                   {grossViewMessage && <small role="status">{grossViewMessage}</small>}
                   <div ref={setAnnualUploadTarget} />
@@ -3505,9 +3549,15 @@ export function DashboardApp({ user }: { user: SessionUser }) {
                       onChange={(event) => {
                       const value = event.target.value;
                       const values = { ...statementEdit.values, [field.key]: value };
+                      const net = field.key === "grossPayout"
+                        ? Math.max(0, moneyToNumber(statementEdit.originalValues.netAcc || "0") + moneyToNumber(value) - moneyToNumber(statementEdit.originalValues.grossPayout || "0"))
+                        : moneyToNumber(values.netAcc || "0");
+                      if (field.key === "grossPayout") values.netAcc = net.toFixed(2);
                       setStatementEdit({
                         ...statementEdit,
-                        values: field.key === "netAcc" ? calculatedReservationValues(moneyToNumber(value), values) : values
+                        values: statementEdit.kind === "reservation" && !statementEdit.isOwnerStay &&
+                          ["grossPayout", "netAcc", "cleaningFee", "vrboWebsiteFee"].includes(field.key)
+                          ? calculatedReservationValues(net, values) : values
                       });
                       }}
                     />
@@ -3537,7 +3587,7 @@ export function DashboardApp({ user }: { user: SessionUser }) {
               <span>Email owner</span>
               <h2>{emailDraft.reportLink ? "Send statement" : "Prepare annual report email"}</h2>
             </div>
-            {!emailDraft.reportLink && !selectedOwnerId && (
+            {!emailDraft.reportLink && !emailDraft.accountant && !selectedOwnerId && (
               <label>
                 Owner
                 <select value={emailDraft.annualOwnerId || ""} onChange={(event) => {
@@ -3549,11 +3599,12 @@ export function DashboardApp({ user }: { user: SessionUser }) {
                 </select>
               </label>
             )}
-            {!emailDraft.reportLink && <p>Annual-Owner-Summary-{reportForm.year}.pdf will be attached.</p>}
-            {!emailDraft.reportLink && error && <p role="alert">{error}</p>}
+            {!emailDraft.reportLink && <p>{emailDraft.accountant ? "The combined net annual summaries will be attached." : `Annual-Owner-Summary-${reportForm.year}.pdf will be attached.`}</p>}
+            {emailDraft.monthlyStatement && <p>The statement PDF will be attached.</p>}
+            {(!emailDraft.reportLink || emailDraft.monthlyStatement) && error && <p role="alert">{error}</p>}
             <label>
               Email to
-              <input value={emailDraft.to} onChange={(event) => setEmailDraft({ ...emailDraft, to: event.target.value })} type="email" readOnly={!emailDraft.reportLink} required={!emailDraft.reportLink} />
+              <input value={emailDraft.to} onChange={(event) => setEmailDraft({ ...emailDraft, to: event.target.value })} type="email" readOnly={!emailDraft.reportLink || emailDraft.monthlyStatement} required={!emailDraft.reportLink} />
             </label>
             <label>
               Subject
@@ -3571,9 +3622,9 @@ export function DashboardApp({ user }: { user: SessionUser }) {
               <button type="button" className="secondary-action" onClick={() => setEmailDraft(null)}>
                 Close
               </button>
-              <button className="primary-action" disabled={!!busy || (!emailDraft.reportLink && !annualEmailOwner)}>
+              <button className="primary-action" disabled={!!busy || (!emailDraft.reportLink && !emailDraft.accountant && !annualEmailOwner)}>
                 <Send size={18} />
-                {emailDraft.reportLink ? "Open Gmail" : busy ? "Creating draft…" : "Create Gmail draft"}
+                {emailDraft.reportLink && !emailDraft.monthlyStatement ? "Open Gmail" : busy ? "Creating draft…" : "Create Gmail draft"}
               </button>
             </div>
           </form>

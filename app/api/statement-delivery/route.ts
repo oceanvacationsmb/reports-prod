@@ -11,7 +11,7 @@ import { nextTransferDate } from "@/lib/owner-batch";
 import { renderPdf } from "@/lib/reporting/render-pdf";
 import { prepareSharedReportHtml, stripReportEditControls } from "@/lib/reporting/sanitize";
 import { makeShareId } from "@/lib/reporting/reports";
-import { gmailAccessToken, gmailConfigured, sendStatementMime, statementMime, statementSender, validStatementEmail } from "@/lib/gmail-statement-delivery";
+import { createStatementDraft, gmailAccessToken, gmailConfigured, sendStatementMime, statementMime, statementSender, validStatementEmail } from "@/lib/gmail-statement-delivery";
 
 export const runtime = "nodejs";
 
@@ -19,6 +19,7 @@ const period = z.object({ year: z.coerce.number().int().min(2000).max(2100), mon
 const templateSchema = z.object({ subject: z.string().trim().min(1).max(160), message: z.string().trim().min(1).max(5000) });
 const requestSchema = z.discriminatedUnion("action", [
   period.extend({ action: z.literal("send"), ownerId: z.string().regex(/^[a-f\d]{24}$/i), version: z.number().int().nonnegative(), resend: z.boolean(), template: templateSchema }),
+  period.extend({ action: z.literal("draft"), ownerId: z.string().regex(/^[a-f\d]{24}$/i), template: templateSchema }),
   period.extend({ action: z.literal("test"), template: templateSchema }),
   z.object({ action: z.literal("template"), template: templateSchema })
 ]);
@@ -114,6 +115,21 @@ export async function POST(req: NextRequest) {
       const result = await sendStatementMime(token, statementMime({ ...draft, subject: `[TEST] ${draft.subject}`, pdf, to: statementSender, filename: "sample-statement.pdf" }));
       if (result.error) throw new Error(result.error);
       return ok({ sent: true });
+    }
+    if (body.action === "draft") {
+      const recipient = (await batchRecipientPreview()).find((entry) => entry.ownerId === body.ownerId);
+      if (!recipient || !validStatementEmail(recipient.email)) throw Object.assign(new Error("Owner email address is missing or invalid."), { status: 400 });
+      const origin = deliveryOrigin();
+      const report = await statementForDelivery(body.ownerId, body.year, body.month);
+      const html = stripReportEditControls(report.html);
+      const ownerHtml = await sharedReportHtml(html, "statement", false, body.ownerId);
+      if (ownerHtml === null) throw new Error("Could not prepare the owner statement.");
+      const shareUrl = await saveDeliveryLink(body.ownerId, report, html, origin);
+      const shareId = shareUrl.slice(shareUrl.lastIndexOf("/") + 1);
+      const pdf = await renderPdf(prepareSharedReportHtml(ownerHtml, shareId), report.title, false, origin);
+      await createStatementDraft(statementMime({ ...body.template, message: `${body.template.message}\n\nView statement online: ${shareUrl}`,
+        to: recipient.email, pdf, filename: `statement-${body.year}-${body.month}.pdf` }));
+      return ok({ draftCreated: true });
     }
     if (process.env.GMAIL_STATEMENT_MODE !== "live") return fail(Object.assign(new Error("Owner sending is disabled in this environment."), { status: 403 }));
     const origin = deliveryOrigin();
