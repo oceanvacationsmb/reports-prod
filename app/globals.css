@@ -6428,3 +6428,5 @@ a.closeout-document {
 .owner-invoice-dialog .owner-email-notice { inset-inline-end: auto; inset-inline-start: 50%; transform: translateX(-60%); }
 
 .annual-admin-paf small { display: block; margin-top: 0.25rem; }
+
+.payout-monthly-lines + .net-accommodation-note { text-align: left; break-before: avoid-page; }

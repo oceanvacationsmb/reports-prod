@@ -578,6 +578,12 @@ function ownerMailingAddressHtml(owner: Pick<OwnerLike, "mailingAddress">) {
 
 const netAccommodationNote = '<div class="net-accommodation-note"><strong>Note:</strong> Net Accommodation represents rental revenue after the exclusion of cleaning fees, taxes, channel fees, credit card processing fees, damage insurance, and booking fees.</div>';
 
+function positionStatementNetNote(html: string, payout: boolean) {
+  const clean = html.replace(/<div class="net-accommodation-note">[\s\S]*?<\/div>/g, "");
+  return payout ? clean.replace(/<dl class="payout-statement-lines payout-monthly-lines"[^>]*>[\s\S]*?<\/dl>/,
+    (summary) => summary + netAccommodationNote) : clean;
+}
+
 const propertyPerformanceBox = /<!-- owner-statement-gross-start -->[\s\S]*?<!-- owner-statement-gross-end -->/;
 const adminYearGrossSection = /<!-- admin-year-gross-start -->[\s\S]*?<!-- admin-year-gross-end -->/;
 
@@ -703,8 +709,7 @@ export function layoutSavedStatement(html: string, month: number, performance?: 
         attributes.includes("data-monthly-statement") ? opening : `<header${attributes} data-monthly-statement>`)
       .replace(/(<p>[^<]*<\/p>)/, (_paragraph, company: string) =>
         company + (date ? `<span class="statement-period">${date}</span>` : ""));
-    const withOverview = insertOverview(statementHeader);
-    return withOverview.replace("</header>", () => (/Eran Maron/i.test(statementHeader) || overview.includes(netAccommodationNote) ? "" : netAccommodationNote) + "</header>") + intro + statementSummaryHeading(month);
+    return insertOverview(statementHeader) + intro + statementSummaryHeading(month);
   };
   let body = (currentStatementHtml ? restoreStatementInvoiceLinks(html, currentStatementHtml) : html).replace(/<details class="statement-details">/g, '<details class="statement-details" open>').replace(/<button\b[^>]*data-report-action="add-expense"[^>]*>[\s\S]*?<\/button>/gi, "").replace(performanceSection, "").replace(ytdSection, "").replace(summaryHeading, "")
     .replace(/(<header class="report-hero[^"]*"[^>]*>[\s\S]*?<h1[^>]*>)[^<]*(<\/h1>)/,
@@ -773,11 +778,13 @@ export function layoutSavedStatement(html: string, month: number, performance?: 
       properties.map((heading) => `<section class="property-section">${heading}</section>`).join("") + "</article>");
   }
   const legacy = /<article class="report-sheet">\s*<h1>([^<]*) Statement<\/h1>\s*<p>([^<]*)<\/p>/;
-  if (legacy.test(body)) return body.replace(legacy, (_match, owner: string, period: string) =>
+  if (legacy.test(body)) body = body.replace(legacy, (_match, owner: string, period: string) =>
     `<article class="report-document${monthlyLines ? " payout-statement" : ""}">${headerAndSummary(currentHeader || `<header class="report-hero annual-report-hero"><h1>Statement</h1>
       <p>Ocean Vacations Inc</p><span>${period}</span><div class="annual-owner-details"><strong>${owner}</strong></div></header>`)}`);
-  if (hero.test(body)) return body.replace(hero, (savedHeader) => headerAndSummary(currentHeader || savedHeader));
-  return body.includes("</header>") ? body.replace("</header>", () => `</header>${intro}${statementSummaryHeading(month)}`) : intro + statementSummaryHeading(month) + body;
+  else if (hero.test(body)) body = body.replace(hero, (savedHeader) => headerAndSummary(currentHeader || savedHeader));
+  else body = body.includes("</header>") ? body.replace("</header>", () => `</header>${intro}${statementSummaryHeading(month)}`) : intro + statementSummaryHeading(month) + body;
+  const payout = body.includes('class="payout-statement-lines payout-monthly-lines"') && !/Eran Maron/i.test(body.match(hero)?.[0] || "");
+  return positionStatementNetNote(body, payout);
 }
 
 export function layoutSavedMonthlyReport(html: string, periodLabel: string) {
@@ -1083,7 +1090,7 @@ function payoutPropertyDetails(listings: string[], properties: PropertyLike[], r
   }).join("")}</div>` : "";
 }
 
-function reportShell(title: string, period: string, body: string, summary: Record<string, number | string>, headerDetails = "", heading?: string, summaryIntro = "", summaryLines?: string, headerOverview = "", showNetNote = true) {
+function reportShell(title: string, period: string, body: string, summary: Record<string, number | string>, headerDetails = "", heading?: string, summaryIntro = "", summaryLines?: string, headerOverview = "", showNetNote = false) {
   const summaryRows = reportSummaryMetrics(summary);
   const monthlyStatement = heading === "Statement";
   const periodDisplay = monthlyStatement && /^\d{4}$/.test(period)
@@ -1095,7 +1102,7 @@ function reportShell(title: string, period: string, body: string, summary: Recor
       return `Period: ${date(firstMonth, firstDay)} - ${date(lastMonth, lastDay)}`;
     }
   ) : period;
-  return `
+  const html = `
     <article class="report-document${summaryLines !== undefined ? " payout-statement" : ""}">
       <header class="report-hero${heading ? " annual-report-hero" : ""}"${monthlyStatement ? " data-monthly-statement" : ""}${headerOverview ? (monthlyStatement ? " data-annual-summary-in-header" : " data-annual-receipt-in-header") : ""}>
         ${heading ? `<h1>${escapeHtml(heading)}</h1>` : ""}
@@ -1104,13 +1111,13 @@ function reportShell(title: string, period: string, body: string, summary: Recor
         ${monthlyStatement ? `<span class="statement-period">${escapeHtml(periodDisplay)}</span>` : `<span>${escapeHtml(periodDisplay)}</span>`}
         ${headerDetails}
         ${headerOverview.replace(adminYearGrossSection, "").replace(propertyPerformanceBox, "")}
-        ${monthlyStatement && showNetNote && !headerOverview.includes(netAccommodationNote) ? netAccommodationNote : ""}
       </header>
       ${monthlyStatement ? summaryIntro.replace(propertyPerformanceBox, "") : summaryIntro}
       ${summaryLines ?? (summaryRows ? `<section class="metric-grid">${summaryRows}</section>` : "")}
       ${body}
     </article>
   `;
+  return monthlyStatement ? positionStatementNetNote(html, showNetNote) : html;
 }
 
 function statementReservationTable(rows: CalculatedReservation[], owner: OwnerLike, readOnly = false, detailed = false) {
@@ -2412,7 +2419,7 @@ export function buildOwnerReport(
       performance + (request.month === 12 && owner.type !== "payout" ? yearToDateHtml : "") + statementSummaryHeading(request.month),
       owner.type === "payout" || /^eran maron$/i.test(owner.name.trim()) ? payoutStatementLines(/^eran maron$/i.test(owner.name.trim()) ? { ...statementDisplay, recurringCharges: "" } : statementDisplay, pmcPercent(owner))
         .replace('class="payout-statement-lines"', 'class="payout-statement-lines payout-monthly-lines"') : undefined,
-      request.month === 12 && owner.type === "payout" ? yearToDateHtml : "", !/^eran maron$/i.test(owner.name.trim()))
+      request.month === 12 && owner.type === "payout" ? yearToDateHtml : "", owner.type === "payout" && !/^eran maron$/i.test(owner.name.trim()))
   };
 }
 

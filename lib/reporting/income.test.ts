@@ -639,8 +639,10 @@ it("shows bookings through the selected statement month and keeps the full-year 
   assert.match(layoutSavedStatement(december.html, 12, "", december.yearToDateHtml, december.html), /2027 Annual Summary[\s\S]*December Summary/);
   assert.match(saved, /<header[^>]*>[\s\S]*?class="statement-period"[\s\S]*?<\/header>[\s\S]*?January Summary<\/h2>/);
   assert.equal(saved.match(/class="statement-period"/g)?.length, 1);
-  assert.match(january.html, /<strong>Note:<\/strong> Net Accommodation represents rental revenue after the exclusion of cleaning fees, taxes, channel fees, credit card processing fees, damage insurance, and booking fees\.<\/div>[\s\S]*?<\/header>/);
-  assert.equal(saved.match(/class="net-accommodation-note"/g)?.length, 1);
+  for (const html of [january.html, december.html, saved, layoutSavedStatement(december.html, 12)]) {
+    assert.match(html, /payout-monthly-lines"[^>]*>[\s\S]*?<\/dl><div class="net-accommodation-note">/);
+    assert.equal(html.match(/class="net-accommodation-note"/g)?.length, 1);
+  }
   assert.doesNotMatch(january.yearToDateHtml || "", /\$4,000\.00|\$3,000\.00/);
   assert.match(july.yearToDateHtml || "", /Cottage A<\/th>[\s\S]*?\$4,000\.00/);
   assert.doesNotMatch(july.yearToDateHtml || "", /\$3,000\.00/);
