@@ -424,8 +424,14 @@ it("groups the annual booking deductions without changing recorded amounts or ex
   assert.doesNotMatch(ownerAnnualReportHtml(screen.html, true, true) || "", /annual-admin-paf|\$180\.00/);
   assert.match(ownerAnnualReportHtml(screen.html, true, true) || "", /insurance<\/dt><dd>-\$200\.00/);
   assert.doesNotMatch(pdf.html, /annual-admin-paf/);
-  const excluded = buildOwnerReport({ ...owner, name: "GHO REVOCABLE TRUST" }, rows, [], settings, request);
-  assert.doesNotMatch(excluded.html, /annual-fee-review|Booking fees, taxes, linens/);
+  const gho = buildOwnerReport({ ...owner, name: "GHO REVOCABLE TRUST" }, rows, [], settings, request);
+  assert.match(gho.html, /insurance<\/dt><dd>-\$200\.00/);
+  assert.match(gho.html, /<strong>PAF<\/strong> \$180\.00/);
+  assert.equal(gho.internalPaf, 180);
+  assert.doesNotMatch(ownerAnnualReportHtml(gho.html, false, false) || "", /Booking fees, taxes, linens|annual-admin-paf/);
+  assert.doesNotMatch(ownerAnnualReportHtml(gho.html, true, true) || "", /annual-admin-paf/);
+  const eran = buildOwnerReport({ ...owner, name: "Eran Maron" }, rows, [], settings, request);
+  assert.doesNotMatch(eran.html, /Booking fees, taxes, linens|annual-admin-paf/);
 });
 
 it("applies Nicole's confirmed ACH credit to the pending December payout", () => {

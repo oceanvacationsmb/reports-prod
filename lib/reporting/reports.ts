@@ -1552,8 +1552,7 @@ function current1099Receipt(owner: OwnerLike, rows: CalculatedReservation[], exp
     fees.card += cardFee;
     return fees;
   }, { vrbo: 0, website: 0, other: 0, card: 0 });
-  const usesGroupedBookingFees = year === 2026 && guests.length > 0 && eligibleForAnnual1099(owner.name) &&
-    !/^gho revocable trust$/i.test(annualOwnerDisplayName(owner).trim());
+  const usesGroupedBookingFees = year === 2026 && guests.length > 0 && eligibleForAnnual1099(owner.name);
   const grossCents = Math.round(total.grossPayout * 100);
   const cleaningCents = Math.round(total.cleaning * 100);
   const netAccommodationCents = Math.round(netAccommodation * 100);
