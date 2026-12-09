@@ -574,39 +574,22 @@ it("keeps gross figures out of owner statements except in the enabled progress s
   }
 });
 
-it("applies one global gross setting while keeping Eran and GHO enabled", () => {
-  const standard = { name: "Sample Owner", allowDetailedStatement: true, allowDetailedAnnualStatement: false };
-  assert.deepEqual(ownerReportVisibility(standard, false), {
-    detailedStatement: false, detailedAnnual: false, propertyProgress: false
-  });
-  assert.deepEqual(ownerReportVisibility(standard, true), {
-    detailedStatement: true, detailedAnnual: true, propertyProgress: false
-  });
-  assert.equal(ownerGrossSummaryVisible(standard, true), true);
-  assert.equal(ownerGrossSummaryVisible(standard, false), false);
-  for (const name of ["Eran Maron", "GHO Revocable Trust"]) {
-    assert.deepEqual(ownerReportVisibility({ name, allowDetailedStatement: false }, false), {
-      detailedStatement: true, detailedAnnual: true, propertyProgress: true
+it("starts owners net-only and keeps Eran’s gross access locked on", () => {
+  for (const name of ["Carl H. Richards", "GHO Revocable Trust", "Another owner"]) {
+    const oldGrant = { name, allowGrossView: true, allowDetailedStatement: true, allowStatementGrossSummary: true };
+    assert.deepEqual(ownerReportVisibility(oldGrant), {
+      detailedStatement: false, detailedAnnual: false, propertyProgress: false
     });
-    assert.equal(ownerGrossSummaryVisible({ name }, true), false);
+    assert.equal(ownerGrossSummaryVisible(oldGrant), false);
+    const enabled = { ...oldGrant, grossViewEnabled: true };
+    assert.deepEqual(ownerReportVisibility(enabled), {
+      detailedStatement: true, detailedAnnual: true, propertyProgress: false
+    });
+    assert.equal(ownerGrossSummaryVisible(enabled), true);
+    assert.equal(ownerGrossSummaryVisible({ ...enabled, grossViewEnabled: false }), false);
   }
-});
-
-it("defaults detailed reports and full-year progress only for Eran and GHO and honors per-owner settings", () => {
-  assert.deepEqual(ownerReportVisibility({ name: "Carl" }), {
-    detailedStatement: false, detailedAnnual: false, propertyProgress: false
-  });
-  assert.deepEqual(ownerReportVisibility({ name: "Eran Maron" }), {
+  assert.deepEqual(ownerReportVisibility({ name: "Eran Maron", grossViewEnabled: false }), {
     detailedStatement: true, detailedAnnual: true, propertyProgress: true
-  });
-  assert.deepEqual(ownerReportVisibility({ name: "Owner", w9LegalName: "GHO Revocable Trust", allowDetailedAnnualStatement: false }), {
-    detailedStatement: true, detailedAnnual: false, propertyProgress: true
-  });
-  assert.deepEqual(ownerReportVisibility({ name: "Eran Maron", allowDetailedStatement: false }), {
-    detailedStatement: false, detailedAnnual: true, propertyProgress: false
-  });
-  assert.deepEqual(ownerReportVisibility({ name: "Another owner", allowDetailedStatement: true }), {
-    detailedStatement: true, detailedAnnual: false, propertyProgress: false
   });
   const full = '<section id="property-performance" class="property-performance">$1,000</section><div class="metric"><span>Gross payout</span><strong>$500</strong></div>';
   assert.doesNotMatch(ownerStatementHtml(full, false, true), /Gross payout/);
@@ -708,7 +691,7 @@ it("optionally shows a reconciled gross summary without enabling detailed statem
   const request = { reportKey: "statement" as const, year: 2026, month: 12, lockedMonths: [], showAccommodationProgress: true,
     statementYearOverview: "owner" as const };
   const standard = buildOwnerReport(owner, rows, [], settings, request);
-  const optedIn = buildOwnerReport({ ...owner, allowStatementGrossSummary: true }, rows, [], settings, request);
+  const optedIn = buildOwnerReport({ ...owner, grossViewEnabled: true }, rows, [], settings, request);
   const ownerCopy = ownerStatementHtml(optedIn.yearToDateHtml || "", false, false, true);
   assert.deepEqual(optedIn.summary, standard.summary);
   assert.doesNotMatch(standard.html, /2026 Gross Revenue Summary/);
@@ -720,10 +703,14 @@ it("optionally shows a reconciled gross summary without enabling detailed statem
   assert.doesNotMatch(ownerStatementHtml(optedIn.yearToDateHtml || "", false), /2026 Gross Revenue Summary/);
   assert.match(ownerCopy, /Projected Gross Revenue<\/dt><dd>\$90,000\.00/);
   assert.match(ownerCopy, /Actual Gross Rentals[\s\S]*?gross-projection-comparison down[^>]*><dt>Below Projection<\/dt><dd><span aria-hidden="true">▼<\/span> \$89,000\.00/);
-  assert.match(buildOwnerReport({ ...owner, projectedRevenue: 800, allowStatementGrossSummary: true }, rows, [], settings, request).yearToDateHtml || "",
+  assert.match(buildOwnerReport({ ...owner, projectedRevenue: 800, grossViewEnabled: true }, rows, [], settings, request).yearToDateHtml || "",
     /gross-projection-comparison up[^>]*><dt>Above Projection<\/dt><dd><span aria-hidden="true">▲<\/span> \$200\.00/);
   assert.match(ownerCopy, /Gross Rentals[^<]*<\/dt><dd>\$1,000\.00[\s\S]*Guest Cleaning Fees<\/dt><dd>-\$100\.00[\s\S]*Other Adjustments<\/dt><dd>-\$200\.00[\s\S]*Net Accommodation<\/dt><dd>\$700\.00/);
-  assert.doesNotMatch(buildOwnerReport({ ...owner, name: "GHO Revocable Trust", allowStatementGrossSummary: true }, rows, [], settings, request).html, /2026 Gross Revenue Summary/);
+  const gho = { ...owner, name: "GHO Revocable Trust", properties: ["NMB - 1501", "NMB - 1502"] };
+  assert.doesNotMatch(buildOwnerReport(gho, rows, [], settings, request).yearToDateHtml || "", /Gross Revenue Summary|Gross Payout/);
+  assert.match(buildOwnerReport(gho, rows, [], settings, { ...request, statementYearOverview: "admin" }).yearToDateHtml || "", /Gross Payout/);
+  assert.match(buildOwnerReport({ ...gho, grossViewEnabled: true }, rows, [], settings, request).yearToDateHtml || "", /2026 Gross Revenue Summary/);
+  assert.doesNotMatch(ownerStatementHtml('<table><thead><tr><th>Property</th><th data-owner-gross>Gross Payout</th></tr></thead><tbody><tr><td>GHO</td><td>$1,000</td></tr></tbody></table>', false), /Gross Payout|1,000/);
 });
 
 it("shows draft property figures in Eran's full-year summary", () => {
@@ -757,16 +744,6 @@ it("restores invoice links within the original property expense rows", () => {
   assert.match(restored, /Cottage A<\/h2>[^]*?invoices\/111111111111111111111111/);
   assert.match(restored, /Cottage B<\/h2>[^]*?invoices\/222222222222222222222222/);
   assert.match(restored, /Unattached<\/td><td><\/td><td><\/td><td>\$5\.00<\/td><td><\/td>/);
-});
-
-it("applies owner-specific gross access ahead of the shared default", () => {
-  const carl = { name: "Carl H. Richards" };
-  assert.equal(ownerReportVisibility(carl, true).detailedAnnual, false);
-  assert.equal(ownerGrossSummaryVisible(carl, true), false);
-  assert.equal(ownerReportVisibility({ ...carl, allowGrossView: true }, false).detailedAnnual, true);
-  assert.equal(ownerGrossSummaryVisible({ ...carl, allowGrossView: true }, false), true);
-  assert.equal(ownerReportVisibility({ name: "Sample Owner", allowGrossView: false }, true).detailedStatement, false);
-  assert.equal(ownerReportVisibility({ name: "Eran Maron", allowGrossView: false }, false).detailedAnnual, true);
 });
 
 it("fills a single missing locked property amount from the reconciled remainder", () => {

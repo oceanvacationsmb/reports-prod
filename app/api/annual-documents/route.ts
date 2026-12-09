@@ -1,4 +1,3 @@
-import { getSettings } from "@/lib/settings";
 import { readOwnerTin } from "@/lib/owner-w9";
 import { ownerGrossSummaryVisible, ownerReportVisibility } from "@/lib/owner-report-visibility";
 import type { OwnerLike } from "@/lib/types";
@@ -35,11 +34,10 @@ export async function GET(req: NextRequest) {
     const { admin, ownerId, year, kind } = selection(req);
     await connectDb();
     const owner = admin ? null : await Owner.findById(ownerId)
-      .select("name w9LegalName w9BusinessName allowDetailedStatement allowDetailedAnnualStatement allowStatementGrossSummary reportVisibilityConfigured allowGrossView").lean() as OwnerLike | null;
+      .select("name w9LegalName w9BusinessName grossViewEnabled").lean() as OwnerLike | null;
     if (!admin && !owner) throw problem("Owner not found.", 404);
-    const { allowGrossView } = await getSettings();
-    const { detailedAnnual: detailed, propertyProgress: progress } = ownerReportVisibility(owner ?? {}, allowGrossView);
-    const grossOverview = Boolean(owner && ownerGrossSummaryVisible(owner, allowGrossView));
+    const { detailedAnnual: detailed, propertyProgress: progress } = ownerReportVisibility(owner ?? {});
+    const grossOverview = Boolean(owner && ownerGrossSummaryVisible(owner));
     const requestedReview = req.nextUrl.searchParams.get("review");
     const reviewRestricted = !admin && requestedReview === "gross" &&
       !(detailed && (progress || grossOverview));

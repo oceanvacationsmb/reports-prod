@@ -1,6 +1,6 @@
 "use client";
 
-import { hasFullYearPropertyProgress, ownerReportVisibility } from "@/lib/owner-report-visibility";
+import { ownerGrossViewLocked, ownerReportVisibility } from "@/lib/owner-report-visibility";
 import { AdminReminders } from "@/components/AdminReminders";
 
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -56,7 +56,7 @@ import { pmcFractionFromInput, percentPointsFromInput, storedPmcFraction } from 
 import type { ReportKey, SessionUser } from "@/lib/types";
 
 type Owner = {
-  allowGrossView?: boolean;
+  grossViewEnabled?: boolean;
   _id: string;
   name: string;
   portalGreetingName?: string;
@@ -453,7 +453,6 @@ export function DashboardApp({ user }: { user: SessionUser }) {
     property: "",
     calculationSource: "reports" as "reports" | "portal"
   });
-  const [allowGrossView, setAllowGrossView] = useState<boolean | null>(null);
   const [grossViewSaving, setGrossViewSaving] = useState(false);
   const [grossViewMessage, setGrossViewMessage] = useState("");
   async function saveGrossView(ownerId: string, enabled: boolean) {
@@ -462,7 +461,7 @@ export function DashboardApp({ user }: { user: SessionUser }) {
     try {
       const { owner } = await api<{ owner: Owner }>(`/api/owners/${ownerId}`, {
         method: "PATCH",
-        body: JSON.stringify({ allowGrossView: enabled })
+        body: JSON.stringify({ grossViewEnabled: enabled })
       });
       setOwners((current) => current.map((item) => item._id === owner._id ? owner : item));
       setGrossViewMessage("Owner report visibility saved.");
@@ -475,9 +474,9 @@ export function DashboardApp({ user }: { user: SessionUser }) {
 
   function ownerGrossControl(owner?: Owner) {
     if (!owner) return null;
-    const locked = hasFullYearPropertyProgress(owner);
+    const locked = ownerGrossViewLocked(owner);
     return <label>
-      <input type="checkbox" checked={ownerReportVisibility(owner, allowGrossView ?? undefined).detailedAnnual}
+      <input type="checkbox" checked={ownerReportVisibility(owner).detailedAnnual}
         disabled={locked || grossViewSaving}
         onChange={(event) => void saveGrossView(owner._id, event.target.checked)} />
       Allow Gross View
@@ -708,7 +707,7 @@ export function DashboardApp({ user }: { user: SessionUser }) {
         api<{ properties: Property[] }>("/api/properties"),
         api<{ vendors: Vendor[] }>("/api/vendors"),
         api<{ expenseTypes: ExpenseTypeOption[] }>("/api/expense-types"),
-        api<{ settings: { guestyCacheTtlMinutes: number; defaultCleaningCaps: unknown[]; tenNinetyNineBasis?: string; allowGrossView: boolean } }>("/api/settings")
+        api<{ settings: { guestyCacheTtlMinutes: number; defaultCleaningCaps: unknown[]; tenNinetyNineBasis?: string } }>("/api/settings")
       ]);
       const visibleOwnerData = ownerData.owners.filter((owner) => !owner.archived && !isAggregateOwner(owner));
       setOwners(ownerData.owners);
@@ -717,7 +716,6 @@ export function DashboardApp({ user }: { user: SessionUser }) {
       setProperties(propertyData.properties);
       setVendors(vendorData.vendors);
       setExpenseTypes(expenseTypeData.expenseTypes);
-      setAllowGrossView(settingsData.settings.allowGrossView);
       setSettingsForm({
         guestyCacheTtlMinutes: String(settingsData.settings.guestyCacheTtlMinutes || 30),
         defaultCleaningCaps: stringify(settingsData.settings.defaultCleaningCaps),

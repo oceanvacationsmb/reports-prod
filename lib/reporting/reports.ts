@@ -2196,7 +2196,6 @@ export function buildOwnerReport(
       }
     }
     const isGho = /^gho revocable trust$/i.test(owner.name.trim());
-    const showMultiGross = isGho || /^eran maron$/i.test(owner.name.trim());
     const eranGrossOverview = request.statementYearOverview && /^eran maron$/i.test(owner.name.trim()) &&
       (request.statementYearOverview === "admin" || request.ownerDetailedStatement);
     const selectedMonth = request.month;
@@ -2270,7 +2269,7 @@ export function buildOwnerReport(
             : `<section class="metric-grid">${reportSummaryMetrics(displaySummary(yearToDate))}</section>`}
           ${request.statementYearOverview && owner.type === "payout" && !/^eran maron$/i.test(owner.name.trim()) ? netAccommodationNote : ""}
           ${typeof directVrboOwnerNet === "number" ? vrboCleaningPaymentNote : ""}
-          ${request.statementYearOverview && !fullYearProgress && (request.statementYearOverview === "admin" || ownerGrossSummaryVisible(owner, settings.allowGrossView))
+          ${request.statementYearOverview && ((!fullYearProgress && request.statementYearOverview === "admin") || ownerGrossSummaryVisible(owner))
             ? statementGrossSummaryHtml(year, figures, guests, yearToDate.netAccommodation) : ""}</div>`;
       }
       const splits = new Map([...locks].map(([month, lock]) => [month, propertySplitsFromSnapshot(lock.htmlSnapshot || "")]));
@@ -2336,13 +2335,13 @@ export function buildOwnerReport(
       yearToDateHtml = `<div class="statement-year-to-date"><!-- eran-year-gross-start --><h2>${year} Annual Summary</h2>
         ${grossTable}<!-- eran-year-gross-end --></div><!-- statement-year-overview-end -->`;
     } else if (request.statementYearOverview) {
-      const showPropertyGross = showMultiGross || request.statementYearOverview === "admin";
-      const grossAttribute = showMultiGross ? "data-owner-gross" : "data-admin-year-gross";
+      const showPropertyGross = request.statementYearOverview === "admin";
+      const grossAttribute = "data-admin-year-gross";
       const table = figures.some((figure) => figure.property) ? `<div class="table-wrap"><table>
         <thead><tr><th>Property</th><th>Net Accommodation</th>${showPropertyGross ? `<th ${grossAttribute}>Gross Payout</th>` : ""}</tr></thead>
         <tbody>${figures.map((figure) => `<tr><th scope="row">${escapeHtml(figure.property)}</th>
           <td>${figure.accommodation?.yearToDate == null ? "—" : formatMoney(figure.accommodation.yearToDate)}</td>
-          ${showPropertyGross ? `<td ${showMultiGross ? "" : grossAttribute}>${formatMoney(figure.gross)}</td>` : ""}</tr>`).join("")}</tbody>
+          ${showPropertyGross ? `<td ${grossAttribute}>${formatMoney(figure.gross)}</td>` : ""}</tr>`).join("")}</tbody>
         </table></div>` : "";
       yearToDateHtml = yearToDateHtml.replace(/<\/div>$/, () => `${table}</div><!-- statement-year-overview-end -->`);
     } else performance = propertyPerformanceHtml(figures, request.month ? monthLabels[request.month - 1] : undefined,

@@ -96,7 +96,7 @@ export function ownerStatementHtml(html: string, progress: boolean, detailed = f
           /^(?:gross rentals?|gross revenue|guest cleaning fees?|cleaning fees?|(?:accommodation|occupancy) taxes?|taxes|(?:vrbo\s*\/\s*website|channel|booking|card processing|credit card processing) fees?|channel commissions?)$/i.test(title)
           ? [index] : [];
       });
-      if (!columns.length || /<th data-owner-gross>/.test(table)) return table;
+      if (!columns.length) return table;
       return table.replace(/<tr\b[^>]*>[\s\S]*?<\/tr>/gi, (row) => {
         let index = 0;
         return row.replace(/<(th|td)\b[^>]*>[\s\S]*?<\/\1>/gi, (cell) => {

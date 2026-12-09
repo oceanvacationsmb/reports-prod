@@ -162,8 +162,8 @@ export async function POST(req: NextRequest) {
               annualAchEntries: req.nextUrl.searchParams.get("format") === "pdf" ? body.achEntries?.[ownerId] ?? [] : undefined,
               annualAchWaiver: body.achWaivers?.[ownerId],
               annualOwnerTaxId: annualTaxId(owner) }, properties);
-          const visibility = ownerReportVisibility(owner, settings.allowGrossView);
-          const html = ownerCopy ? ownerAnnualReportHtml(report.html, visibility.detailedAnnual, visibility.propertyProgress || ownerGrossSummaryVisible(owner, settings.allowGrossView)) : report.html;
+          const visibility = ownerReportVisibility(owner);
+          const html = ownerCopy ? ownerAnnualReportHtml(report.html, visibility.detailedAnnual, visibility.propertyProgress || ownerGrossSummaryVisible(owner)) : report.html;
           if (html === null) throw new Error("Could not prepare the owner copy.");
           sections.push(`<section class="view-band">${html}</section>`);
         } catch (error) {
@@ -283,8 +283,8 @@ export async function POST(req: NextRequest) {
     if (body.reportKey === "1099" && current1099) {
       if (req.nextUrl.searchParams.get("format") !== "pdf") Object.assign(report.summary, await historicalLandscaping(owner, ownerId, body.year || new Date().getUTCFullYear()));
       if (ownerCopy) {
-        const visibility = ownerReportVisibility(owner, settings.allowGrossView);
-        const html = ownerAnnualReportHtml(report.html, visibility.detailedAnnual, visibility.propertyProgress || ownerGrossSummaryVisible(owner, settings.allowGrossView));
+        const visibility = ownerReportVisibility(owner);
+        const html = ownerAnnualReportHtml(report.html, visibility.detailedAnnual, visibility.propertyProgress || ownerGrossSummaryVisible(owner));
         if (html === null) throw new Error("Could not prepare the owner copy.");
         if (body.annualEmailDraft) {
           const to = owner.email?.trim() ?? "";

@@ -150,7 +150,7 @@ export async function loadOwnerPortal(ownerId: string, year: number, month?: num
   const expenseList = (asPlain(expenses) as ExpenseLike[]).filter((expense) =>
     /^(?:owner|recurring)?$/i.test(expense.property?.trim() || "") || Boolean(assignedName(expense.property)));
   const rows = await addFirstSeenStatus(ownerId, year, fetchedRows.filter((row) => Boolean(assignedName(row.property))));
-  const visibility = ownerReportVisibility(owner, settings.allowGrossView);
+  const visibility = ownerReportVisibility(owner);
   const report = buildOwnerReport(
     owner,
     rows,
@@ -181,7 +181,7 @@ export async function loadOwnerPortal(ownerId: string, year: number, month?: num
 
   const reservationGross = ownerReservationGrossVisible(owner);
   const overviewHtml = ownerStatementHtml(report.yearToDateHtml || "", visibility.propertyProgress,
-    visibility.detailedStatement, ownerGrossSummaryVisible(owner, settings.allowGrossView), reservationGross);
+    visibility.detailedStatement, ownerGrossSummaryVisible(owner), reservationGross);
   report.html = stripReportEditControls(ownerStatementHtml(stripStatementOverview(report.html), visibility.propertyProgress, visibility.detailedStatement, false, reservationGross));
   delete report.performanceHtml;
   delete report.yearToDateHtml;
