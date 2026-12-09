@@ -6430,3 +6430,13 @@ a.closeout-document {
 .annual-admin-paf small { display: block; margin-top: 0.25rem; }
 
 .payout-monthly-lines + .net-accommodation-note { text-align: left; break-before: avoid-page; }
+
+
+.statement-property-breakdown { margin: 1rem 0; }
+.statement-property-breakdown h2 { margin: 0 0 0.45rem; }
+.statement-property-breakdown table { min-width: 0; }
+.statement-property-breakdown th .annual-property-address { display: block; overflow-wrap: anywhere; }
+@media print {
+  .statement-property-breakdown { break-inside: avoid-page; }
+  .statement-property-breakdown h2 { break-after: avoid-page; }
+}

@@ -31,7 +31,8 @@ describe("stored property address", () => {
     assert.match(saved, /<h2>Cottage<\/h2><p class="property-address">10 Sample Street/);
     const annual = buildOwnerReport(owner, [], [], settings, { reportKey: "1099", year: 2026, current1099: true }, properties);
     assert.match(annual.html.split("</header>")[0], /PO Box 321/);
-    assert.match(annual.html.split("</header>")[0], /Property Address:<\/strong><br>10 Sample Street/);
+    assert.doesNotMatch(annual.html.split("</header>")[0], /10 Sample Street/);
+    assert.match(annual.html, /Property Breakdown[\s\S]*?10 Sample Street[\s\S]*?Total<\/th>/);
     assert.match(annual.html, /annual-property-address">10 Sample Street/);
     assert.doesNotMatch(header, /\b(?:EIN|SSN)\b|00-0000000/);
     const withoutDba = buildOwnerReport({ ...owner, w9BusinessName: "" }, [], [], settings, request, properties);

@@ -1,4 +1,4 @@
-import { hasFullYearPropertyProgress, ownerGrossSummaryVisible } from "@/lib/owner-report-visibility";
+import { hasFullYearPropertyProgress, ownerGrossSummaryVisible, ownerReservationGrossVisible } from "@/lib/owner-report-visibility";
 import crypto from "crypto";
 import type { AppSettings, CalculatedReservation, ExpenseLike, NormalizedReservation, OwnerLike, PropertyLike, ReportKey } from "@/lib/types";
 import { calculateReservation, pmcPercent } from "@/lib/reporting/formulas";
@@ -784,7 +784,15 @@ export function layoutSavedStatement(html: string, month: number, performance?: 
   else if (hero.test(body)) body = body.replace(hero, (savedHeader) => headerAndSummary(currentHeader || savedHeader));
   else body = body.includes("</header>") ? body.replace("</header>", () => `</header>${intro}${statementSummaryHeading(month)}`) : intro + statementSummaryHeading(month) + body;
   const payout = body.includes('class="payout-statement-lines payout-monthly-lines"') && !/Eran Maron/i.test(body.match(hero)?.[0] || "");
-  return positionStatementNetNote(body, payout);
+  const arranged = positionStatementNetNote(body, payout);
+  const breakdown = /<!-- statement-property-breakdown-start -->[\s\S]*?<!-- statement-property-breakdown-end -->/;
+  const currentBreakdown = currentStatementHtml?.match(breakdown)?.[0];
+  if (!currentBreakdown || breakdown.test(arranged)) return arranged;
+  const monthlySummary = /(?:<dl class="payout-statement-lines payout-monthly-lines"[^>]*>[\s\S]*?<\/dl>(?:<div class="net-accommodation-note">[\s\S]*?<\/div>)?|<section class="metric-grid">[\s\S]*?<\/section>)/;
+  const summaryHeadingIndex = arranged.indexOf(statementSummaryHeading(month));
+  if (summaryHeadingIndex < 0) return arranged;
+  return arranged.slice(0, summaryHeadingIndex) + arranged.slice(summaryHeadingIndex)
+    .replace(monthlySummary, (summary) => summary + currentBreakdown);
 }
 
 export function layoutSavedMonthlyReport(html: string, periodLabel: string) {
@@ -1080,14 +1088,6 @@ function payoutStatementLines(summary: Record<string, number | string>, percent:
       (key === "ownerPayout" && typeof summary.directVrboPayment === "number");
     return typeof value === "number" ? [`<div${divider ? ' class="statement-vrbo-total"' : ""}><dt>${label}</dt><dd>${key === "bookedNights" ? value : formatMoney(deductions.has(key) && value !== 0 ? -value : value)}</dd></div>`] : [];
   }).join("")}</dl>`;
-}
-
-function payoutPropertyDetails(listings: string[], properties: PropertyLike[], rows: CalculatedReservation[]) {
-  return listings.length ? `<div class="payout-property-details">${[...new Set(listings)].map((property) => {
-    const address = statementPropertyAddress(property, properties, rows);
-    return `<div><div><strong>Property ID:</strong> ${escapeHtml(property)}</div>
-      ${address && address !== property ? `<div><strong>Property Address:</strong><br>${escapeHtml(address)}</div>` : ""}</div>`;
-  }).join("")}</div>` : "";
 }
 
 function reportShell(title: string, period: string, body: string, summary: Record<string, number | string>, headerDetails = "", heading?: string, summaryIntro = "", summaryLines?: string, headerOverview = "", showNetNote = false) {
@@ -1738,6 +1738,33 @@ export function restoreArchivedStatementInvoices(html: string, expenses: Expense
   return restoreStatementInvoiceLinks(html, source);
 }
 
+function statementPropertyBreakdown(title: string, columns: string[],
+  rows: { property: string; address?: string; values: (number | null)[] }[], total: (number | null)[]) {
+  if (!rows.length) return "";
+  const cells = (values: (number | null)[]) => values.map((value) =>
+    `<td>${value === null ? "—" : formatMoney(value)}</td>`).join("");
+  return `<!-- statement-property-breakdown-start --><section class="statement-property-breakdown"><h2>${title}</h2>
+    <div class="table-wrap"><table><thead><tr><th>Property</th>${columns.map((label) => `<th>${label}</th>`).join("")}</tr></thead>
+    <tbody>${rows.map(({ property, address, values }) => `<tr><th scope="row">${escapeHtml(property)}
+      ${address && address !== property ? `<small class="annual-property-address">${escapeHtml(address)}</small>` : ""}</th>${cells(values)}</tr>`).join("")}</tbody>
+    <tfoot><tr><th scope="row">Total</th>${cells(total)}</tr></tfoot></table></div>
+    </section><!-- statement-property-breakdown-end -->`;
+}
+
+function lockedPropertyNetCents(lock: FinalMonthInput, assigned: string[], property: string,
+  recorded = propertySplitsFromSnapshot(lock.htmlSnapshot || "") ?? []) {
+  const sum = (items: typeof recorded) => items.reduce((total, split) => total + Math.round(split.netAccommodation * 100), 0);
+  const matching = recorded.filter((split) => samePerformanceProperty(split.property, property));
+  if (matching.length) return sum(matching);
+  const total = Math.round(lock.totals.netAccommodation * 100);
+  if (!total && !recorded.length) return 0;
+  const missing = assigned.filter((listing) => !recorded.some((split) => samePerformanceProperty(split.property, listing)));
+  if (missing.length !== 1 || !samePerformanceProperty(missing[0], property) ||
+    recorded.some((split) => !assigned.some((listing) => samePerformanceProperty(split.property, listing)))) return null;
+  const remainder = total - sum(recorded);
+  return (total >= 0 && remainder < 0) || (total <= 0 && remainder > 0) ? null : remainder;
+}
+
 function propertyStatementSummary(owner: OwnerLike, rows: CalculatedReservation[], expenses: ExpenseLike[]) {
   const ownerStayRows = rows.filter((row) => row.isOwnerStay);
   const ownerStayTotal = ownerStayRows.reduce((sum, row) => sum + ownerStayCharge(row), 0);
@@ -2041,13 +2068,27 @@ export function buildOwnerReport(
       ${dba && dba !== recipient ? `<div class="annual-owner-dba">DBA ${escapeHtml(dba)}</div>` : ""}
       ${ownerMailingAddressHtml(owner)}
       ${request.annualOwnerTaxId ? `<div class="annual-owner-tax-id">${escapeHtml(request.annualOwnerTaxId.type)} ${escapeHtml(request.annualOwnerTaxId.value)}</div>` : ""}
-      ${owner.type === "payout" ? payoutPropertyDetails(performanceListings(owner, reportRows.map((row) => row.property)), properties, reportRows) : ""}
     </div>`;
     const annualSummary = { ...summary, ...(statementTotals.annualAdjustment ? { agreedAnnualPayout: 1 } : {}), firstStatementMonth: firstMonth, lastStatementMonth: lastMonth,
       ...(directVrboDeposit === null ? {} : { directVrboDeposit }),
       ...Object.fromEntries(monthlyNet.map((amount, index) => [`statementMonth${index + 1}`, amount])) };
     const entries = request.annualAchEntries;
     const revenueProperties = performanceListings(owner, reportRows.map((row) => row.property));
+    const annualProperties = statementPropertyBreakdown("Property Breakdown", ["Net Accommodation"],
+      revenueProperties.map((property) => {
+        const perMonth = monthSummaries.map((_, index) => {
+          const month = index + 1;
+          if (!inScope(month)) return 0;
+          const lock = inScopeLocks.find((entry) => entry.month === month);
+          if (lock) return lockedPropertyNetCents(lock, revenueProperties, property);
+          return Math.round(reportRows.filter((row) => !row.isOwnerStay &&
+            samePerformanceProperty(row.property, property) && Number(row.checkIn.slice(5, 7)) === month)
+            .reduce((sum, row) => sum + row.netAccommodation, 0) * 100);
+        });
+        const amount = perMonth.some((value) => value === null) ? null : perMonth.reduce<number>((sum, value) => sum + (value ?? 0), 0) / 100;
+        return { property, address: statementPropertyAddress(property, properties, reportRows),
+          values: [revenueProperties.length === 1 ? statementTotals.netAccommodation : amount] };
+      }), [statementTotals.netAccommodation]);
     const revenueRows = revenueProperties.map((property) => ({
       property, projected: propertyRevenueTarget(owner, property),
       gross: reportRows.filter((row) => !row.isOwnerStay && samePerformanceProperty(row.property, property))
@@ -2070,16 +2111,12 @@ export function buildOwnerReport(
       ? `<div class="table-wrap property-performance-table"><table>
         <thead><tr><th>Property</th><th>Projected Gross</th><th>Actual Gross</th><th>Difference</th></tr></thead><tbody>
         ${revenueRows.map(({ property, projected, gross }) =>
-          `<tr><th scope="row">${escapeHtml(property)}${statementPropertyAddress(property, properties, reportRows)
-            ? `<small class="annual-property-address">${escapeHtml(statementPropertyAddress(property, properties, reportRows))}</small>` : ""}</th><td>${projected > 0 ? formatMoney(projected) : "—"}</td>
+          `<tr><th scope="row">${escapeHtml(property)}</th><td>${projected > 0 ? formatMoney(projected) : "—"}</td>
             <td>${formatMoney(gross)}</td><td>${projected > 0 ? signedDifference(gross, projected) : "—"}</td></tr>`).join("")}</tbody>
         <tfoot><tr><th scope="row">Total</th><td>${revenueTotal.projected > 0 ? formatMoney(revenueTotal.projected) : "—"}</td>
           <td>${formatMoney(revenueTotal.gross)}</td><td>${revenueTotal.comparable ? signedDifference(revenueTotal.gross, revenueTotal.projected) : "—"}</td>
         </tr></tfoot></table></div>`
-      : `${revenueProperties[0] && statementPropertyAddress(revenueProperties[0], properties, reportRows)
-        ? `<div class="annual-single-property"><strong>Property</strong>
-          <small class="annual-property-address">${escapeHtml(statementPropertyAddress(revenueProperties[0], properties, reportRows))}</small></div>` : ""}
-        ${annualPerformance(owner.projectedRevenue || 0, summary.combinedGrossPayout)}`;
+      : annualPerformance(owner.projectedRevenue || 0, summary.combinedGrossPayout);
     const paymentReceipt = annualPaymentReceiptHtml(year, annualSummary,
       (entries || []).map((entry) => ({ ...entry, timestamp: dateValue(entry.date) })), recipient);
     return {
@@ -2088,7 +2125,7 @@ export function buildOwnerReport(
       summary: annualSummary,
       ...(request.annualRecipientCopy ? {} : { internalPaf }),
       html: reportShell(`${recipient} — Annual Owner Summary`, reportPeriod,
-        `${ledgers}
+        `${annualProperties}${ledgers}
           ${owner.type === "payout" ? revenueProperties.map((property) => {
             const reservations = reportRows.filter((row) => !row.isOwnerStay && samePerformanceProperty(row.property, property));
             return reservations.length ? `<details class="property-section annual-reservations" open><summary>${escapeHtml(property)} Reservations</summary>
@@ -2147,6 +2184,45 @@ export function buildOwnerReport(
   const ownerLevelExpenses = filteredExpenses.filter((expense) => ["", "owner", "recurring"].includes(lower(expense.property).trim()));
   const statementProperties = request.property && request.property !== "all" ? ownerProperties
     : [...ownerPortalProperties(owner), ...ownerProperties];
+  const statementMonth = request.month;
+  const propertyNames = (statementMonth ? performanceListings(owner, statementProperties) : []).filter((property) =>
+    !request.property || request.property === "all" || samePerformanceProperty(property, request.property));
+  const lock = request.lockedMonths?.find((entry) => entry.year === Number(period.startDate.slice(0, 4)) && entry.month === statementMonth);
+  const recorded = lock ? propertySplitsFromSnapshot(lock.htmlSnapshot || "") ?? [] : [];
+  const gross = ownerReservationGrossVisible(owner);
+  const categories = ["Net Accommodation", "PMC", "Expenses", "Recurring Charges"];
+  const expenseLines = lock ? lock.expenses : filteredExpenses;
+  const recurringLines = lock ? lock.recurring : recurring;
+  const unassigned = (property?: string) => !propertyNames.some((listing) => samePerformanceProperty(listing, property || ""));
+  const chargesFor = (items: ReadonlyArray<{ property?: string; amount: number }> | undefined, match: (property?: string) => boolean) =>
+    items?.filter((line) => match(line.property)).reduce((sum, line) => sum + Math.round(line.amount * 100), 0);
+  const propertyRows = propertyNames.map((property) => {
+    const matches = (listing?: string) => samePerformanceProperty(property, listing || "");
+    const live = totals(reportRows.filter((row) => matches(row.property)), []);
+    const saved = recorded.filter((split) => matches(split.property));
+    const lockedNet = lock && lockedPropertyNetCents(lock, propertyNames, property, recorded);
+    const asDollars = (amount: number | undefined) => amount === undefined ? null : amount / 100;
+    const expense = asDollars(chargesFor(expenseLines, matches));
+    const charges = asDollars(chargesFor(recurringLines, matches));
+    return { property, values: [
+      ...(gross ? [lock ? saved.some((line) => line.grossPayout !== undefined) ?
+        saved.reduce((sum, line) => sum + (line.grossPayout ?? 0), 0) : null : live.grossPayout] : []),
+      lock ? lockedNet === null ? null : Number(lockedNet) / 100 : live.netAccommodation,
+      lock ? saved.length ? saved.reduce((sum, line) => sum + line.pmc, 0) : lock.totals.pmc === 0 ? 0 : null : live.pmc,
+      expense, charges
+    ] };
+  });
+  const unassignedExpenses = (chargesFor(expenseLines, unassigned) ?? 0) / 100;
+  const unassignedRecurring = (chargesFor(recurringLines, unassigned) ?? 0) / 100;
+  if (unassignedExpenses || unassignedRecurring) propertyRows.push({
+    property: "Owner-level charges", values: [...(gross ? [null] : []), null, null, unassignedExpenses, unassignedRecurring]
+  });
+  const figures = lock?.totals ?? total;
+  const grossAmounts = propertyRows.filter((row) => row.property !== "Owner-level charges").map((row) => row.values[0]);
+  const monthlyBreakdown = statementMonth ? statementPropertyBreakdown(`${monthLabels[statementMonth - 1]} Property Breakdown`,
+    gross ? ["Gross Payout", ...categories] : categories, propertyRows,
+    [...(gross ? [lock ? grossAmounts.some((value) => value === null) ? null : grossAmounts.reduce<number>((sum, value) => sum + (value ?? 0), 0) : total.grossPayout] : []),
+      figures.netAccommodation, figures.pmc, figures.expenses, figures.recurringCharges]) : "";
   const body = `${byProperty(reportRows, owner, filteredExpenses, properties, Boolean(request.readOnly), statementProperties, request.statementYearOverview === "admin" || request.ownerDetailedStatement)}${ownerLevelExpenses.length ? statementDetails("Owner Expenses", expensesTable(ownerLevelExpenses, "Owner Expenses", { readOnly: request.readOnly, hideHeading: true })) : ""}${recurring.length ? statementDetails("Recurring Charges", expensesTable(recurring, "Recurring Charges", { readOnly: request.readOnly, hideHeading: true, hideInvoice: true })) : ""}`;
   const baseSummary: Record<string, string | number> = owner.type === "draft"
     ? {
@@ -2330,22 +2406,7 @@ export function buildOwnerReport(
           return Math.round(matching.reduce((sum, row) => sum + row.netAccommodation, 0) * 100);
         }
         if (!property) return Math.round(lock.totals.netAccommodation * 100);
-        const recorded = splits.get(month) ?? [];
-        const matching = recorded.filter((split) => samePerformanceProperty(split.property, property));
-        const sumCents = (items: typeof recorded) =>
-          items.reduce((sum, split) => sum + Math.round(split.netAccommodation * 100), 0);
-        if (matching.length) return sumCents(matching);
-        const total = Math.round(lock.totals.netAccommodation * 100);
-        if (total === 0 && recorded.length === 0) return 0;
-
-        // Only attribute a locked remainder when every other managed property is accounted for.
-        const missing = assigned.filter((listing) =>
-          !recorded.some((split) => samePerformanceProperty(split.property, listing)));
-        if (missing.length !== 1 || !samePerformanceProperty(missing[0], property) ||
-          recorded.some((split) => !assigned.some((listing) => samePerformanceProperty(split.property, listing)))) return null;
-        const remainder = total - sumCents(recorded);
-        if ((total >= 0 && remainder < 0) || (total <= 0 && remainder > 0)) return null;
-        return remainder;
+        return lockedPropertyNetCents(lock, assigned, property, splits.get(month) ?? []);
       };
       for (const figuresForProperty of figures) {
         const monthly = months.map((month) => forMonth(month, figuresForProperty.property));
@@ -2415,7 +2476,7 @@ export function buildOwnerReport(
     yearToDateHtml,
     netReviewHtml,
     cleaningSplit,
-    html: reportShell(`${legalName} Statement`, period.label, cleaningSplitHtml + body, displaySummary(summary), statementHeader, "Statement",
+    html: reportShell(`${legalName} Statement`, period.label, monthlyBreakdown + cleaningSplitHtml + body, displaySummary(summary), statementHeader, "Statement",
       performance + (request.month === 12 && owner.type !== "payout" ? yearToDateHtml : "") + statementSummaryHeading(request.month),
       owner.type === "payout" || /^eran maron$/i.test(owner.name.trim()) ? payoutStatementLines(/^eran maron$/i.test(owner.name.trim()) ? { ...statementDisplay, recurringCharges: "" } : statementDisplay, pmcPercent(owner))
         .replace('class="payout-statement-lines"', 'class="payout-statement-lines payout-monthly-lines"') : undefined,

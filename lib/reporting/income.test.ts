@@ -636,6 +636,12 @@ it("shows bookings through the selected statement month and keeps the full-year 
   assert.doesNotMatch(saved, /2027 Annual Summary/);
   const december = buildOwnerReport(owner, rows, [], settings, { ...request, month: 12, statementYearOverview: "owner" });
   assert.match(december.html, /<h2>2027 Annual Summary<\/h2>[\s\S]*December Summary/);
+  assert.match(july.html, /July Property Breakdown[\s\S]*?Cottage A[\s\S]*?\$4,000\.00/);
+  const eranJuly = buildOwnerReport({ ...owner, name: "Eran Maron", type: "draft" }, rows, [], settings, { ...request, month: 7, statementYearOverview: "owner" });
+  assert.match(eranJuly.html, /July Property Breakdown[\s\S]*?<th>Gross Payout<\/th><th>Net Accommodation<\/th>/);
+  assert.match(december.html, /December Property Breakdown/);
+  const published = buildOwnerReport(owner, rows, [], settings, { reportKey: "1099", current1099: true, year: 2027 });
+  assert.match(published.html, /<\/header>[\s\S]*Property Breakdown[\s\S]*Cottage A[\s\S]*\$4,000\.00[\s\S]*Cottage B[\s\S]*\$3,000\.00[\s\S]*Total<\/th><td>\$7,000\.00/);
   assert.match(layoutSavedStatement(december.html, 12, "", december.yearToDateHtml, december.html), /2027 Annual Summary[\s\S]*December Summary/);
   assert.match(saved, /<header[^>]*>[\s\S]*?class="statement-period"[\s\S]*?<\/header>[\s\S]*?January Summary<\/h2>/);
   assert.equal(saved.match(/class="statement-period"/g)?.length, 1);

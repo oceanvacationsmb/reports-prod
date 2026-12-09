@@ -31,6 +31,7 @@ export function reportingAmount(totals: Pick<StatementTotals, "netAccommodation"
 
 export type SnapshotPropertySplit = {
   property: string;
+  grossPayout?: number;
   netAccommodation: number;
   pmc: number;
   expenses: number;
@@ -61,7 +62,9 @@ export function propertySplitsFromSnapshot(html: string): SnapshotPropertySplit[
     const netAccommodation = metricAmount(section, "Net Accommodation");
     const ownerPayout = metricAmount(section, "Owner Payout") ?? metricAmount(section, "Draft Due");
     if (netAccommodation == null && ownerPayout == null) continue;
+    const grossPayout = metricAmount(section, "Gross Payout");
     splits.push({
+      ...(grossPayout === null ? {} : { grossPayout: cents(grossPayout) }),
       property,
       netAccommodation: cents(netAccommodation ?? 0),
       pmc: cents(metricAmount(section, "Pmc") ?? 0),
