@@ -1,3 +1,4 @@
+import { layoutSavedMonthlyReport } from "@/lib/reporting/reports";
 import { isPrimaryAdmin, userFromCookies } from "@/lib/auth";
 import { sharedReportHtml } from "@/lib/shared-report-visibility";
 import { notFound } from "next/navigation";
@@ -12,7 +13,8 @@ export default async function SharedReportPage({ params }: { params: Promise<{ s
   const savedReport = asPlain(await SavedReport.findOne({ shareId }).lean());
   if (!savedReport) notFound();
   const user = await userFromCookies();
-  const html = await sharedReportHtml(savedReport.htmlSnapshot, savedReport.reportKey, Boolean(user && isPrimaryAdmin(user)), savedReport.ownerId ? String(savedReport.ownerId) : undefined);
+  const html = await sharedReportHtml(savedReport.reportKey === "statement"
+      ? layoutSavedMonthlyReport(savedReport.htmlSnapshot, savedReport.periodLabel) : savedReport.htmlSnapshot, savedReport.reportKey, Boolean(user && isPrimaryAdmin(user)), savedReport.ownerId ? String(savedReport.ownerId) : undefined);
   if (html === null) notFound();
   const updated = new Date(savedReport.updatedAt || savedReport.createdAt || Date.now());
   const updatedLabel = Number.isNaN(updated.getTime())

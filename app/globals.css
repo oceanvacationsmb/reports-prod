@@ -5741,9 +5741,7 @@ a.closeout-document {
   background: #f0f0f0;
 }
 .payout-statement .property-section > .property-metric-grid,
-.payout-statement .property-section > .property-header span,
-.payout-statement .property-section > .property-header .property-address,
-.payout-statement:has(.payout-property-details > div:only-child) .property-section > .property-header {
+.payout-statement .property-section > .property-header span {
   display: none;
 }
 .payout-statement table :is(th, td) {
@@ -6383,7 +6381,7 @@ a.closeout-document {
 }
 
 @media print {
-  .statement-report-preview .report-document:has(.statement-month-summary) :is(.statement-year-to-date, .owner-statement-gross, .admin-year-gross, .property-performance) {
+  .statement-report-preview .report-document:has(.statement-month-summary) :is(.owner-statement-gross, .admin-year-gross, .property-performance) {
     display: none !important;
   }
   .statement-report-preview .annual-report-hero[data-monthly-statement][data-annual-summary-in-header] {

@@ -631,12 +631,15 @@ it("shows bookings through the selected statement month and keeps the full-year 
   const july = buildOwnerReport(owner, rows, [], settings, { ...request, month: 7, statementYearOverview: "owner" });
   const admin = buildOwnerReport(owner, rows, [], settings, { ...request, month: 1, statementYearOverview: "admin" });
   assert.notEqual(january.yearToDateHtml, july.yearToDateHtml);
-  assert.match(january.html, /<header[^>]+data-annual-summary-in-header[\s\S]*?<h1>Statement<\/h1>\s*<p>Ocean Vacations Inc<\/p>\s*<span class="statement-period">Period: 01\/01\/2027 - 01\/31\/2027<\/span>[\s\S]*?<\/header>[\s\S]*?January Summary<\/h2>/);
+  assert.match(january.html, /<header[^>]+data-monthly-statement[\s\S]*?<h1>Statement<\/h1>\s*<p>Ocean Vacations Inc<\/p>\s*<span class="statement-period">Period: 01\/01\/2027 - 01\/31\/2027<\/span>[\s\S]*?<\/header>[\s\S]*?January Summary<\/h2>/);
   const saved = layoutSavedStatement(january.html, 1, "", january.yearToDateHtml, january.html);
-  assert.equal(saved.match(/<h2>2027 Annual Summary<\/h2>/g)?.length, 1);
+  assert.doesNotMatch(saved, /2027 Annual Summary/);
+  const december = buildOwnerReport(owner, rows, [], settings, { ...request, month: 12, statementYearOverview: "owner" });
+  assert.match(december.html, /<h2>2027 Annual Summary<\/h2>[\s\S]*December Summary/);
+  assert.match(layoutSavedStatement(december.html, 12, "", december.yearToDateHtml, december.html), /2027 Annual Summary[\s\S]*December Summary/);
   assert.match(saved, /<header[^>]*>[\s\S]*?class="statement-period"[\s\S]*?<\/header>[\s\S]*?January Summary<\/h2>/);
   assert.equal(saved.match(/class="statement-period"/g)?.length, 1);
-  assert.match(january.html, /Booked Nights[\s\S]*?<strong>Note:<\/strong> Net Accommodation represents rental revenue after the exclusion of cleaning fees, taxes, channel fees, credit card processing fees, damage insurance, and booking fees\.<\/div>[\s\S]*?<\/header>/);
+  assert.match(january.html, /<strong>Note:<\/strong> Net Accommodation represents rental revenue after the exclusion of cleaning fees, taxes, channel fees, credit card processing fees, damage insurance, and booking fees\.<\/div>[\s\S]*?<\/header>/);
   assert.equal(saved.match(/class="net-accommodation-note"/g)?.length, 1);
   assert.doesNotMatch(january.yearToDateHtml || "", /\$4,000\.00|\$3,000\.00/);
   assert.match(july.yearToDateHtml || "", /Cottage A<\/th>[\s\S]*?\$4,000\.00/);

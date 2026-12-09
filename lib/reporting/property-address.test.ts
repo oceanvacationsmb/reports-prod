@@ -18,12 +18,17 @@ describe("stored property address", () => {
     const report = buildOwnerReport(owner, [], [], settings, request, properties);
     const header = report.html.split("</header>")[0];
     assert.match(header, /Sample Owner[\s\S]*DBA Sample LLC[\s\S]*PO Box 321<br>Owner City, SC 29501/);
-    assert.match(header, /Property ID:<\/strong> Cottage[\s\S]*Property Address:<\/strong><br>10 Sample Street/);
+    assert.doesNotMatch(header, /Property Address|10 Sample Street/);
     assert.match(report.html, /<h2>Cottage<\/h2>[\s\S]*?<p class="property-address">10 Sample Street/);
     const snapshot = '<article class="report-document"><header class="report-hero"><h1>Statement</h1><div>Old property address</div></header><p>Saved payout $99.00</p></article>';
     const portal = layoutSavedStatement(snapshot, 6, undefined, "", report.html);
     assert.match(portal, /PO Box 321[\s\S]*Saved payout \$99\.00/);
     assert.doesNotMatch(portal, /Old property address/);
+    const old = report.html.replace("<strong>Sample Owner</strong>", '<strong>Sample Owner</strong><div class="payout-property-details"><div><div><strong>Property ID:</strong> Cottage</div><div><strong>Property Address:</strong><br>10 Sample Street</div></div></div>')
+      .replace('<p class="property-address">10 Sample Street, Sample City, SC 29500</p>', "");
+    const saved = layoutSavedStatement(old, 6);
+    assert.doesNotMatch(saved.split("</header>")[0], /10 Sample Street/);
+    assert.match(saved, /<h2>Cottage<\/h2><p class="property-address">10 Sample Street/);
     const annual = buildOwnerReport(owner, [], [], settings, { reportKey: "1099", year: 2026, current1099: true }, properties);
     assert.match(annual.html.split("</header>")[0], /PO Box 321/);
     assert.match(annual.html.split("</header>")[0], /Property Address:<\/strong><br>10 Sample Street/);

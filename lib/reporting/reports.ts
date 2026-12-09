@@ -672,6 +672,8 @@ function statementSnapshotExpenses(html: string, year: number, month: number): E
   return rows;
 }
 
+const statementPropertyAddressList = /<div class="payout-property-details">(?:<div><div><strong>Property ID:<\/strong> [^<]+<\/div>\s*(?:<div><strong>Property Address:<\/strong><br>[^<]+<\/div>)?<\/div>)*<\/div>/;
+
 export function layoutSavedStatement(html: string, month: number, performance?: string, yearToDate = "", currentStatementHtml?: string) {
   const performanceSection = /<section id="property-performance" class="property-performance"[\s\S]*?<\/section>/;
   const summaryHeading = /<h2 class="statement-month-summary">[\s\S]*?<\/h2>/;
@@ -686,7 +688,7 @@ export function layoutSavedStatement(html: string, month: number, performance?: 
   const currentHeader = currentStatementHtml?.match(hero)?.[0].replace(
     /<div class="statement-year-to-date">[\s\S]*?<!-- statement-year-overview-end -->/, ""
   );
-  const overview = (yearToDate || savedYearToDate).replace(adminYearGrossSection, "").replace(propertyPerformanceBox, "");
+  const overview = month === 12 ? (yearToDate || savedYearToDate).replace(adminYearGrossSection, "").replace(propertyPerformanceBox, "") : "";
   const overviewInHeader = Boolean(overview && (currentStatementHtml?.includes('data-annual-summary-in-header') || html.includes('data-annual-summary-in-header')));
   const intro = (performance ?? savedPerformance) + (overviewInHeader ? "" : overview);
   const insertOverview = (header: string) => overviewInHeader ? statementHeaderOverview(header, overview) : header;
@@ -694,6 +696,8 @@ export function layoutSavedStatement(html: string, month: number, performance?: 
     const headerPeriod = /(<p>[^<]*<\/p>\s*)<span(?: class="statement-period")?>([^<]*)<\/span>/;
     const date = currentStatementHtml?.match(period)?.[1] ?? header.match(headerPeriod)?.[2] ?? html.match(period)?.[1];
     const statementHeader = header.replace(headerPeriod, "$1").replace(propertyPerformanceBox, "")
+      .replace(statementPropertyAddressList, "")
+      .replace(/ data-annual-summary-in-header\b/g, overviewInHeader ? " data-annual-summary-in-header" : "")
       .replace(/<div class="net-accommodation-note">[\s\S]*?<\/div>/g, "")
       .replace(/<header\b([^>]*)>/, (opening, attributes: string) =>
         attributes.includes("data-monthly-statement") ? opening : `<header${attributes} data-monthly-statement>`)
@@ -746,8 +750,24 @@ export function layoutSavedStatement(html: string, month: number, performance?: 
       return table.replace(/<\/table>$/i, () => `<tfoot><tr><th scope="row">Totals</th>${totals.join("")}</tr></tfoot></table>`);
     });
   }
-  if (currentStatementHtml && !monthlyLines && !body.includes('class="property-address"')) {
-    const headings = currentStatementHtml.match(/<header class="property-header">[\s\S]*?<\/header>/g) || [];
+  const addressByProperty = new Map<string, string>();
+  const storedAddresses = html.match(statementPropertyAddressList)?.[0] || "";
+  for (const [, property, address] of storedAddresses.matchAll(/<strong>Property ID:<\/strong> ([^<]+)<\/div>\s*<div><strong>Property Address:<\/strong><br>([^<]+)<\/div>/g)) {
+    addressByProperty.set(property.trim(), address);
+  }
+  const propertyHeader = /<header class="property-header">[\s\S]*?<\/header>/g;
+  const headings = currentStatementHtml?.match(propertyHeader) || [];
+  for (const heading of headings) {
+    const info = heading.match(/<h2>([^<]+)<\/h2>\s*<p class="property-address">([^<]+)<\/p>/);
+    if (info) addressByProperty.set(info[1].trim(), info[2]);
+  }
+  body = body.replace(propertyHeader, (heading) => {
+    if (heading.includes('class="property-address"')) return heading;
+    const title = heading.match(/<h2>([^<]+)<\/h2>/);
+    const address = title && addressByProperty.get(title[1].trim());
+    return title && address ? heading.replace(title[0], () => `${title[0]}<p class="property-address">${address}</p>`) : heading;
+  });
+  if (headings.length && !body.includes('class="property-header"')) {
     const properties = headings.filter((heading) => heading.includes('class="property-address"'));
     if (properties.length) body = body.replace("</article>", () =>
       properties.map((heading) => `<section class="property-section">${heading}</section>`).join("") + "</article>");
@@ -2378,7 +2398,6 @@ export function buildOwnerReport(
     <strong>${escapeHtml(legalName)}</strong>
     ${dba && dba !== legalName ? `<div>DBA ${escapeHtml(dba)}</div>` : ""}
     ${ownerMailingAddressHtml(owner)}
-    ${owner.type === "payout" && !/^eran maron$/i.test(owner.name.trim()) ? payoutPropertyDetails(statementProperties, properties, reportRows) : ""}
   </div>`;
 
   return {
@@ -2390,10 +2409,10 @@ export function buildOwnerReport(
     netReviewHtml,
     cleaningSplit,
     html: reportShell(`${legalName} Statement`, period.label, cleaningSplitHtml + body, displaySummary(summary), statementHeader, "Statement",
-      performance + (owner.type === "payout" ? "" : yearToDateHtml) + statementSummaryHeading(request.month),
+      performance + (request.month === 12 && owner.type !== "payout" ? yearToDateHtml : "") + statementSummaryHeading(request.month),
       owner.type === "payout" || /^eran maron$/i.test(owner.name.trim()) ? payoutStatementLines(/^eran maron$/i.test(owner.name.trim()) ? { ...statementDisplay, recurringCharges: "" } : statementDisplay, pmcPercent(owner))
         .replace('class="payout-statement-lines"', 'class="payout-statement-lines payout-monthly-lines"') : undefined,
-      owner.type === "payout" ? yearToDateHtml : "", !/^eran maron$/i.test(owner.name.trim()))
+      request.month === 12 && owner.type === "payout" ? yearToDateHtml : "", !/^eran maron$/i.test(owner.name.trim()))
   };
 }
 
