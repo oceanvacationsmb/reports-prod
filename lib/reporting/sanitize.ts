@@ -22,12 +22,17 @@ export function stripReportEditControls(html: string) {
     .replace(/<button\b[^>]*data-report-action=["'](?:edit|delete|add-expense)["'][\s\S]*?<\/button>/gi, "");
 }
 
+export function annualReportCalendarPeriod(html: string) {
+  return html.replace(/(<header\b[^>]*\bdata-annual-receipt-in-header\b[^>]*>\s*<h1>[^<]*<\/h1>\s*<p>[^<]*<\/p>\s*<span>)Period: \d{2}\/\d{2}\/(\d{4}) - \d{2}\/\d{2}\/\2(<\/span>)/,
+    (_match, start: string, year: string, end: string) => `${start}Period: 01/01/${year} - 12/31/${year}${end}`);
+}
+
 export function ownerAnnualReportHtml(html: string, detailed: boolean, progress: boolean) {
   const gross = /<!-- annual-gross-start -->[\s\S]*?<!-- annual-gross-end -->/;
   const performance = /<!-- annual-progress-start -->[\s\S]*?<!-- annual-progress-end -->/;
   if (!gross.test(html) || !performance.test(html)) return null;
   // Also remove the unmarked reservation sections in previously approved HTML snapshots.
-  const ownerCopy = stripBookedNights(stripAnnualInternalFees(html)).replace(/<section class="property-section"><h2>[^<]* Reservations<\/h2>\s*<div class="table-wrap">\s*<table[\s\S]*?<\/section>/gi, "");
+  const ownerCopy = stripBookedNights(stripAnnualInternalFees(annualReportCalendarPeriod(html))).replace(/<section class="property-section"><h2>[^<]* Reservations<\/h2>\s*<div class="table-wrap">\s*<table[\s\S]*?<\/section>/gi, "");
   const ownerWithoutComparisons = ownerCopy
     .replace(/<(tr|th|td) data-annual-statement-comparison>[\s\S]*?<\/\1>/gi, "")
     .replace(/<div data-annual-ach-receipt-row><dt>Remaining ACH balance<\/dt>[\s\S]*?<\/div>/gi, "")

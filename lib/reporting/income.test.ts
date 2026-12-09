@@ -289,7 +289,7 @@ it("limits archived annual statements to their managed months and keeps October 
     assert.equal(report.summary.lastStatementMonth, 9);
     assert.equal(report.summary.ownerPayout, expected);
     assert.equal(report.summary.statementMonth10, 0);
-    assert.match(report.html, /09\/30\/2026/);
+    assert.match(report.html, /Period: 01\/01\/2026 - 12\/31\/2026/);
     const outside = buildOwnerReport(owner, rows, expenses, settings, { reportKey: "statement", year: 2026, month: 10 });
     assert.equal(outside.summary.ownerPayout, 0);
     assert.equal(outside.summary.recurringCharges, 0);
@@ -762,4 +762,13 @@ it("fills a single missing locked property amount from the reconciled remainder"
   }).yearToDateHtml || "";
   assert.match(render(locked.htmlSnapshot), /3104-3<\/th>\s*<td>\$21,844\.34<\/td>/);
   assert.match(render(split(properties[0], "$46,130.33")), /3104-3<\/th>\s*<td>—<\/td>/);
+});
+
+it("prints the calendar year for annual reports without changing the managed months", () => {
+  const owner: OwnerLike = { name: "115C-15 - Chris", type: "payout", properties: ["Cottage"] };
+  const report = buildOwnerReport(owner, [], [], settings, { reportKey: "1099", year: 2026, current1099: true });
+  assert.equal(report.summary.firstStatementMonth, 3);
+  assert.match(report.html, /Period: 01\/01\/2026 - 12\/31\/2026/);
+  const saved = report.html.replace("Period: 01/01/2026", "Period: 03/01/2026");
+  assert.match(ownerAnnualReportHtml(saved, false, false) || "", /Period: 01\/01\/2026 - 12\/31\/2026/);
 });

@@ -1,7 +1,7 @@
 import { readOwnerTin } from "@/lib/owner-w9";
 import { ownerGrossSummaryVisible, ownerReportVisibility } from "@/lib/owner-report-visibility";
 import type { OwnerLike } from "@/lib/types";
-import { ownerAnnualReportHtml } from "@/lib/reporting/sanitize";
+import { annualReportCalendarPeriod, ownerAnnualReportHtml } from "@/lib/reporting/sanitize";
 import { renderPdf } from "@/lib/reporting/render-pdf";
 import { NextRequest } from "next/server";
 import { PDFDocument } from "pdf-lib";
@@ -77,6 +77,10 @@ export async function GET(req: NextRequest) {
       } else {
         throw problem("The annual report needs to be republished.", 404);
       }
+    }
+    if (admin && kind === "summary" && document.summaryHtml) {
+      const html = annualReportCalendarPeriod(document.summaryHtml);
+      if (html !== document.summaryHtml) pdf = Buffer.from(await renderPdf(html, `Annual Owner Summary ${year}`, false, req.nextUrl.origin));
     }
     const disposition = req.nextUrl.searchParams.get("inline") === "1" ? "inline" : "attachment";
     return new Response(new Uint8Array(pdf), {

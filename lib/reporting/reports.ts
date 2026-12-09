@@ -1413,7 +1413,7 @@ function ownerManagementWindow(owner: OwnerLike, year: number) {
   const lastMonth = archived?.lastMonth ?? 12;
   const first = periodFromRequest({ reportKey: "statement", year, month: firstMonth });
   const last = periodFromRequest({ reportKey: "statement", year, month: lastMonth });
-  return { firstMonth, lastMonth, startDate: first.startDate, endDate: last.endDate, labelStart: start ?? first.startDate };
+  return { firstMonth, lastMonth, startDate: first.startDate, endDate: last.endDate };
 }
 
 function recordedDirectVrboDeposit(expenses: ExpenseLike[]) {
@@ -1965,9 +1965,8 @@ export function buildOwnerReport(
 
   if (request.reportKey === "1099" && request.current1099) {
     const year = request.year || new Date().getUTCFullYear();
-    const { firstMonth, lastMonth, labelStart } = ownerManagementWindow(owner, year);
+    const { firstMonth, lastMonth } = ownerManagementWindow(owner, year);
     const inScope = (month: number) => month >= firstMonth && month <= lastMonth;
-    const lastPeriod = periodFromRequest({ reportKey: "statement", year, month: lastMonth });
     const inScopeExpenses = filteredExpenses.filter((expense) => inScope(expense.month));
     const inScopeLocks = (request.lockedMonths || []).filter((entry) => entry.year === year && inScope(entry.month));
     const monthSummaries = Array.from({ length: 12 }, (_, index) => {
@@ -1985,8 +1984,7 @@ export function buildOwnerReport(
     const { body, ledgers, summary, directVrboDeposit, internalPaf } = current1099Receipt(owner, reportRows, inScopeExpenses, year, statementTotals, firstMonth, lastMonth, request.annualRecipientCopy);
     const monthlyNet = monthSummaries.map((statement) =>
       (owner.type === "draft" ? -1 : 1) * Math.round(Number(statement[payoutKey] || 0) * 100) / 100);
-    const monthDay = (date: string) => new Date(`${date}T00:00:00Z`).toLocaleDateString("en-US", { month: "long", day: "numeric", timeZone: "UTC" });
-    const reportPeriod = `${monthDay(labelStart)} – ${monthDay(lastPeriod.endDate)}, ${period.label}`;
+    const reportPeriod = `January 1 – December 31, ${year}`;
     const recipient = annualOwnerDisplayName(owner);
     const dba = owner.w9BusinessName?.trim();
     const headerDetails = `<address class="annual-company-details">
