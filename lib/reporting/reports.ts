@@ -789,9 +789,12 @@ export function layoutSavedStatement(html: string, month: number, performance?: 
   const eran = /Eran Maron/i.test(body.match(hero)?.[0] || "");
   const savedProperties = [...arranged.matchAll(/<header class="property-header">[^]*?<h2>([^<]+)<\/h2>/g)].map(([, property]) => property);
   const currentBreakdown = currentStatementHtml?.match(breakdown)?.[0] ||
-    (eran && savedProperties.length ? eranPropertyBreakdown(month, savedProperties, [], arranged) : "");
-  if (!currentBreakdown) return arranged;
-  if (breakdown.test(arranged)) return eran ? arranged.replace(breakdown, () => currentBreakdown) : arranged;
+    (eran && savedProperties.length > 1 ? eranPropertyBreakdown(month, savedProperties, [], arranged) : "");
+  if (currentStatementHtml && !currentStatementHtml.includes("statement-property-breakdown-start")) return arranged.replace(breakdown, "");
+  if (!currentBreakdown) {
+    return savedProperties.length === 1 ? arranged.replace(breakdown, "") : arranged;
+  }
+  if (breakdown.test(arranged)) return arranged.replace(breakdown, () => currentBreakdown);
   const monthlySummary = /(?:<dl class="payout-statement-lines payout-monthly-lines"[^>]*>[\s\S]*?<\/dl>(?:<div class="net-accommodation-note">[\s\S]*?<\/div>)?|<section class="metric-grid">[\s\S]*?<\/section>)/;
   const summaryHeadingIndex = arranged.indexOf(statementSummaryHeading(month));
   if (summaryHeadingIndex < 0) return arranged;
@@ -1743,10 +1746,10 @@ export function restoreArchivedStatementInvoices(html: string, expenses: Expense
 }
 
 function statementPropertyBreakdown(title: string, columns: string[],
-  rows: { property: string; address?: string; values: (number | null)[] }[], total: (number | null)[]) {
+  rows: { property: string; address?: string; values: (number | string | null)[] }[], total: (number | string | null)[]) {
   if (!rows.length) return "";
-  const cells = (values: (number | null)[]) => values.map((value) =>
-    `<td>${value === null ? "—" : formatMoney(value)}</td>`).join("");
+  const cells = (values: (number | string | null)[]) => values.map((value) =>
+    `<td>${value === null ? "—" : typeof value === "number" ? formatMoney(value) : escapeHtml(value)}</td>`).join("");
   return `<!-- statement-property-breakdown-start --><section class="statement-property-breakdown"><h2>${title}</h2>
     <div class="table-wrap"><table><thead><tr><th>Property</th>${columns.map((label) => `<th>${label}</th>`).join("")}</tr></thead>
     <tbody>${rows.map(({ property, address, values }) => `<tr><th scope="row">${escapeHtml(property)}
@@ -1757,8 +1760,31 @@ function statementPropertyBreakdown(title: string, columns: string[],
 
 const eranBreakdownColumns = ["Gross Payout", "Cleaning Fee", "Net Acc.", "VRBO/Website Fee", "PMC", "Amount Due"];
 
+function savedPropertyReservationTable(snapshot: string, property: string) {
+  const section = snapshot.split(/<section class="property-section">/i).slice(1).find((block) => {
+    const name = block.match(/<header class="property-header">[^]*?<h2>([^<]+)<\/h2>/)?.[1];
+    return name && samePerformanceProperty(property, name);
+  });
+  const table = section?.match(/<summary>Reservations<\/summary>[^]*?<table[^>]*>([^]*?)<\/table>/i)?.[1];
+  if (!table) return undefined;
+  const headings = [...(table.match(/<thead>[^]*?<\/thead>/i)?.[0] || "").matchAll(/<th\b[^>]*>([^<]+)<\/th>/gi)]
+    .map(([, label]) => label.trim().toLowerCase());
+  const data = table.match(/<tbody>[^]*?<\/tbody>/i)?.[0] || "";
+  const rows = [...data.matchAll(/<tr\b[^>]*>([^]*?)<\/tr>/gi)]
+    .map(([, row]) => [...row.matchAll(/<td\b[^>]*>([^]*?)<\/td>/gi)].map(([, cell]) => cell.trim()));
+  return { headings, rows, empty: data.includes("No reservations found.") };
+}
+
+function sumSavedReservationColumn(table: NonNullable<ReturnType<typeof savedPropertyReservationTable>>, label: string) {
+  if (table.empty) return 0;
+  const column = table.headings.indexOf(label.toLowerCase());
+  if (column < 0 || !table.rows.length) return null;
+  const amounts = table.rows.map((row) => row[column]);
+  if (!amounts.every((amount) => /^-?\$[\d,]+\.\d{2}$/.test(amount || ""))) return null;
+  return amounts.reduce((sum, amount) => sum + Math.round(Number(amount.replace(/[$,]/g, "")) * 100), 0) / 100;
+}
+
 function eranPropertyBreakdown(month: number, propertyNames: string[], rows: CalculatedReservation[], snapshot?: string) {
-  const sections = (snapshot || "").split(/<section class="property-section">/i).slice(1);
   const propertyRows = propertyNames.map((property) => {
     if (snapshot === undefined) {
       const live = rows.filter((row) => !row.isOwnerStay && samePerformanceProperty(row.property, property));
@@ -1768,24 +1794,8 @@ function eranPropertyBreakdown(month: number, propertyNames: string[], rows: Cal
         live.reduce((sum, row) => sum + Math.round(amounts(row)[index] * 100), 0) / 100) };
     }
 
-    const section = sections.find((block) => {
-      const name = block.match(/<header class="property-header">[^]*?<h2>([^<]+)<\/h2>/)?.[1];
-      return name && samePerformanceProperty(property, name);
-    });
-    const reservationTable = section?.match(/<summary>Reservations<\/summary>[^]*?<table[^>]*>([^]*?)<\/table>/i)?.[1];
-    const headings = [...(reservationTable?.match(/<thead>[^]*?<\/thead>/i)?.[0] || "").matchAll(/<th\b[^>]*>([^<]+)<\/th>/gi)]
-      .map(([, label]) => label.trim().toLowerCase());
-    const data = reservationTable?.match(/<tbody>[^]*?<\/tbody>/i)?.[0];
-    const reservationRows = [...(data || "").matchAll(/<tr\b[^>]*>([^]*?)<\/tr>/gi)]
-      .map(([, row]) => [...row.matchAll(/<td\b[^>]*>([^]*?)<\/td>/gi)].map(([, cell]) => cell.trim()));
-    return { property, values: eranBreakdownColumns.map((label) => {
-      if (data?.includes("No reservations found.")) return 0;
-      const column = headings.indexOf(label.toLowerCase());
-      if (column < 0 || !reservationRows.length) return null;
-      const amounts = reservationRows.map((row) => row[column]);
-      if (!amounts.every((amount) => /^-?\$[\d,]+\.\d{2}$/.test(amount || ""))) return null;
-      return amounts.reduce((sum, amount) => sum + Math.round(Number(amount.replace(/[$,]/g, "")) * 100), 0) / 100;
-    }) };
+    const table = savedPropertyReservationTable(snapshot, property);
+    return { property, values: eranBreakdownColumns.map((label) => table ? sumSavedReservationColumn(table, label) : null) };
   });
 
   const total = eranBreakdownColumns.map((_, index) => {
@@ -2235,36 +2245,44 @@ export function buildOwnerReport(
   const lock = request.lockedMonths?.find((entry) => entry.year === Number(period.startDate.slice(0, 4)) && entry.month === statementMonth);
   const recorded = lock ? propertySplitsFromSnapshot(lock.htmlSnapshot || "") ?? [] : [];
   const gross = ownerReservationGrossVisible(owner);
-  const categories = ["Net Accommodation", "PMC", "Expenses", "Recurring Charges"];
+  const categories = ["Net Acc.", "PMC", "Owner Payout", "Expected Payout", "Expenses", "Recurring Charges"];
   const expenseLines = lock ? lock.expenses : filteredExpenses;
   const recurringLines = lock ? lock.recurring : recurring;
-  const unassigned = (property?: string) => !propertyNames.some((listing) => samePerformanceProperty(listing, property || ""));
-  const chargesFor = (items: ReadonlyArray<{ property?: string; amount: number }> | undefined, match: (property?: string) => boolean) =>
-    items?.filter((line) => match(line.property)).reduce((sum, line) => sum + Math.round(line.amount * 100), 0);
-  const propertyRows = propertyNames.map((property) => {
+  const dateList = (dates: string[]) => [...new Set(dates.filter(Boolean))].sort().join(", ") || null;
+  const chargeRow = (line: { property?: string; amount: number; type?: string; label?: string; notes?: string }, recurring: boolean) => ({
+    property: [line.property && !/^(owner|recurring)$/i.test(line.property) ? line.property : "Owner-level",
+      line.type || line.label || (recurring ? "Recurring charge" : "Expense"), line.notes].filter(Boolean).join(" · "),
+    values: [null, null, null, null, recurring ? null : line.amount, recurring ? line.amount : null]
+  });
+  const propertyRows = propertyNames.flatMap((property) => {
     const matches = (listing?: string) => samePerformanceProperty(property, listing || "");
-    const live = totals(reportRows.filter((row) => matches(row.property)), []);
+    const reservations = reportRows.filter((row) => !row.isOwnerStay && matches(row.property));
+    const live = totals(reservations, []);
     const saved = recorded.filter((split) => matches(split.property));
     const lockedNet = lock && lockedPropertyNetCents(lock, propertyNames, property, recorded);
-    const asDollars = (amount: number | undefined) => amount === undefined ? null : amount / 100;
-    const expense = asDollars(chargesFor(expenseLines, matches));
-    const charges = asDollars(chargesFor(recurringLines, matches));
-    return { property, values: [
+    const historicalReservations = lock ? savedPropertyReservationTable(lock.htmlSnapshot || "", property) : undefined;
+    const payout = historicalReservations ? sumSavedReservationColumn(historicalReservations, "Owner Payout") : null;
+    return [{ property, values: [
       lock ? lockedNet === null ? null : Number(lockedNet) / 100 : live.netAccommodation,
       lock ? saved.length ? saved.reduce((sum, line) => sum + line.pmc, 0) : lock.totals.pmc === 0 ? 0 : null : live.pmc,
-      expense, charges
-    ] };
+      lock ? payout : live.ownerPayout,
+      lock ? dateList(historicalReservations?.rows.map((row) => row[historicalReservations.headings.indexOf("expected payout")]) || []) :
+        dateList(reservations.map((row) => row.expectedPayoutDate).filter(Boolean).sort().map(formatShortDate)),
+      null, null
+    ] },
+    ...(expenseLines || []).filter((line) => matches(line.property) && line.amount !== 0).map((line) => chargeRow(line, false)),
+    ...(recurringLines || []).filter((line) => matches(line.property) && line.amount !== 0).map((line) => chargeRow(line, true))];
   });
-  const unassignedExpenses = (chargesFor(expenseLines, unassigned) ?? 0) / 100;
-  const unassignedRecurring = (chargesFor(recurringLines, unassigned) ?? 0) / 100;
-  if (unassignedExpenses || unassignedRecurring) propertyRows.push({
-    property: "Owner-level charges", values: [null, null, unassignedExpenses, unassignedRecurring]
-  });
+  const unassigned = (listing?: string) => !propertyNames.some((property) => samePerformanceProperty(property, listing || ""));
+  propertyRows.push(...(expenseLines || []).filter((line) => unassigned(line.property) && line.amount !== 0).map((line) => chargeRow(line, false)),
+    ...(recurringLines || []).filter((line) => unassigned(line.property) && line.amount !== 0).map((line) => chargeRow(line, true)));
   const figures = lock?.totals ?? total;
-  const monthlyBreakdown = !statementMonth ? "" : gross
+  const payouts = propertyRows.map((row) => row.values[2]).filter((value): value is number => typeof value === "number");
+  const monthlyBreakdown = !statementMonth || propertyNames.length < 2 ? "" : gross
     ? eranPropertyBreakdown(statementMonth, propertyNames, reportRows, lock ? lock.htmlSnapshot || "" : undefined)
-    : statementPropertyBreakdown(`${monthLabels[statementMonth - 1]} Property Breakdown`, categories, propertyRows,
-      [figures.netAccommodation, figures.pmc, figures.expenses, figures.recurringCharges]);
+    : owner.type === "payout" ? statementPropertyBreakdown(`${monthLabels[statementMonth - 1]} Property Breakdown`, categories, propertyRows,
+      [figures.netAccommodation, figures.pmc, payouts.length === propertyNames.length ? payouts.reduce((sum, value) => sum + Math.round(value * 100), 0) / 100 : null,
+        null, figures.expenses, figures.recurringCharges]) : "";
   const body = `${byProperty(reportRows, owner, filteredExpenses, properties, Boolean(request.readOnly), statementProperties, request.statementYearOverview === "admin" || request.ownerDetailedStatement)}${ownerLevelExpenses.length ? statementDetails("Owner Expenses", expensesTable(ownerLevelExpenses, "Owner Expenses", { readOnly: request.readOnly, hideHeading: true })) : ""}${recurring.length ? statementDetails("Recurring Charges", expensesTable(recurring, "Recurring Charges", { readOnly: request.readOnly, hideHeading: true, hideInvoice: true })) : ""}`;
   const baseSummary: Record<string, string | number> = owner.type === "draft"
     ? {
