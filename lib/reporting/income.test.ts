@@ -638,7 +638,11 @@ it("shows bookings through the selected statement month and keeps the full-year 
   assert.match(december.html, /<h2>2027 Annual Summary<\/h2>[\s\S]*December Summary/);
   assert.match(july.html, /July Property Breakdown[\s\S]*?Cottage A[\s\S]*?\$4,000\.00/);
   const eranJuly = buildOwnerReport({ ...owner, name: "Eran Maron", type: "draft" }, rows, [], settings, { ...request, month: 7, statementYearOverview: "owner" });
-  assert.match(eranJuly.html, /July Property Breakdown[\s\S]*?<th>Gross Payout<\/th><th>Net Accommodation<\/th>/);
+  assert.match(eranJuly.html, /July Property Breakdown[\s\S]*?<th>Gross Payout<\/th><th>Cleaning Fee<\/th><th>Net Acc\.<\/th><th>VRBO\/Website Fee<\/th><th>PMC<\/th><th>Amount Due<\/th>/);
+  const eranSaved = layoutSavedStatement(eranJuly.html, 7);
+  const eranTable = eranSaved.match(/<!-- statement-property-breakdown-start -->[^]*?<!-- statement-property-breakdown-end -->/)?.[0] || "";
+  assert.match(eranTable, /Cottage A[^]*?\$4,000\.00/);
+  assert.doesNotMatch(eranTable, /Recurring Charges|Owner-level charges/);
   assert.match(december.html, /December Property Breakdown/);
   const published = buildOwnerReport(owner, rows, [], settings, { reportKey: "1099", current1099: true, year: 2027 });
   assert.match(published.html, /<\/header>[\s\S]*Property Breakdown[\s\S]*Cottage A[\s\S]*\$4,000\.00[\s\S]*Cottage B[\s\S]*\$3,000\.00[\s\S]*Total<\/th><td>\$7,000\.00/);
