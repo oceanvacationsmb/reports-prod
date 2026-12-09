@@ -8,7 +8,8 @@ import { PDFDocument } from "pdf-lib";
 import { assertAdmin, assertUser, isPrimaryAdmin } from "@/lib/auth";
 import { connectDb } from "@/lib/db";
 import { fail, ok } from "@/lib/http";
-import { restoreAnnualInvoiceLinks } from "@/lib/reporting/reports";
+import { listFinalMonths } from "@/lib/locked-statement-store";
+import { layoutPublishedAnnualPropertyBreakdown, restoreAnnualInvoiceLinks } from "@/lib/reporting/reports";
 import type { ExpenseLike } from "@/lib/types";
 import { Expense, Owner } from "@/lib/models";
 import { eligibleForAnnual1099 } from "@/lib/reporting/annual-source-import";
@@ -56,9 +57,13 @@ export async function GET(req: NextRequest) {
     if (!document) throw problem("Document unavailable.", 404);
     const filename = kind === "summary" ? `Annual-Owner-Summary-${year}.pdf` : `1099-${year}.pdf`;
     let pdf = Buffer.from(document.pdf, "base64");
+    const savedHtml = kind === "summary" ? document.summaryHtml : undefined;
+    const annualHtml = savedHtml?.includes('class="payout-property-details"')
+      ? layoutPublishedAnnualPropertyBreakdown(savedHtml, await listFinalMonths(ownerId, year))
+      : savedHtml;
     if (!admin && kind === "summary") {
-      if (document.summaryHtml) {
-        let html = ownerAnnualReportHtml(document.summaryHtml, detailed && requestedReview !== "net", progress || grossOverview);
+      if (annualHtml) {
+        let html = ownerAnnualReportHtml(annualHtml, detailed && requestedReview !== "net", progress || grossOverview);
         if (!html) throw problem("Document unavailable.", 404);
         if (owner && !/^eran maron$/i.test(owner.name.trim()) && !html.includes('class="annual-owner-tax-id"')) {
           const taxRecord = await Owner.findOne({ _id: ownerId, w9TinType: "EIN" }).select("+w9TinType +w9TinEncrypted").lean();
@@ -78,8 +83,8 @@ export async function GET(req: NextRequest) {
         throw problem("The annual report needs to be republished.", 404);
       }
     }
-    if (admin && kind === "summary" && document.summaryHtml) {
-      const html = annualReportCalendarPeriod(document.summaryHtml);
+    if (admin && annualHtml) {
+      const html = annualReportCalendarPeriod(annualHtml);
       pdf = Buffer.from(await renderPdf(html, `Annual Owner Summary ${year}`, false, req.nextUrl.origin));
     }
     const disposition = req.nextUrl.searchParams.get("inline") === "1" ? "inline" : "attachment";

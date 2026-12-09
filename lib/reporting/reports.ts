@@ -1758,6 +1758,46 @@ function statementPropertyBreakdown(title: string, columns: string[],
     </section><!-- statement-property-breakdown-end -->`;
 }
 
+export function layoutPublishedAnnualPropertyBreakdown(html: string, locks: FinalMonthInput[] = []) {
+  const header = html.match(/<header\b[^>]*\bdata-annual-receipt-in-header\b[^>]*>[^]*?<\/header>/)?.[0];
+  const legacy = header?.match(statementPropertyAddressList)?.[0];
+  if (!header || !legacy) return html;
+
+  const clean = html.replace(legacy, "");
+  if (clean.includes('class="statement-property-breakdown"')) return clean;
+  const decode = (value: string) => value.replace(/&(amp|lt|gt|quot);/g, (entity) =>
+    ({ "&amp;": "&", "&lt;": "<", "&gt;": ">", "&quot;": '"' })[entity] || entity).trim();
+  const properties = [...legacy.matchAll(/<strong>Property ID:<\/strong> ([^<]+)<\/div>\s*(?:<div><strong>Property Address:<\/strong><br>([^<]+)<\/div>)?/g)]
+    .map(([, property, address]) => ({ property: decode(property), address: address ? decode(address) : undefined }));
+  const net = header.match(/<dt>(?:<strong>)?Net accommodation(?:<\/strong>)?<\/dt><dd>(?:<strong>)?(-?\$[\d,]+\.\d{2})/i)?.[1];
+  const total = net ? Math.round(Number(net.replace(/[$,]/g, "")) * 100) : null;
+  const assigned = properties.map(({ property }) => property);
+  const lockedValues = assigned.map((property) => {
+    if (!locks.length) return null;
+    const values = locks.map((lock) => lockedPropertyNetCents(lock, assigned, property));
+    return values.some((value) => value === null) ? null : values.reduce<number>((sum, value) => sum + (value ?? 0), 0);
+  });
+  const reservationValues = assigned.map((property) => {
+    const reservation = [...html.matchAll(/<details class="property-section annual-reservations"[^>]*><summary>([^<]+) Reservations<\/summary>([^]*?)<\/details>/g)]
+      .find(([, name]) => samePerformanceProperty(decode(name), property));
+    const footer = reservation?.[2].match(/<tfoot>[^]*?<\/tfoot>/)?.[0];
+    const headers = [...(reservation?.[2].match(/<thead>[^]*?<\/thead>/)?.[0] || "").matchAll(/<th[^>]*>([^<]+)<\/th>/g)];
+    const column = headers.findIndex(([, label]) => label === "Net Acc.");
+    const cells = [...(footer || "").matchAll(/<td[^>]*>([^<]*)<\/td>/g)];
+    const amount = column > 0 ? cells[column - 1]?.[1] : undefined;
+    return amount && /^-?\$[\d,]+\.\d{2}$/.test(amount) ? Math.round(Number(amount.replace(/[$,]/g, "")) * 100) :
+      reservation ? null : 0;
+  });
+  const reconciles = (values: (number | null)[]) => total !== null && values.every((value) => value !== null) &&
+    values.reduce<number>((sum, value) => sum + (value ?? 0), 0) === total;
+  const amounts = assigned.length === 1 ? [total] : reconciles(lockedValues) ? lockedValues :
+    reconciles(reservationValues) ? reservationValues : assigned.map(() => null);
+  const table = statementPropertyBreakdown("Property Breakdown", ["Net Accommodation"],
+    properties.map((property, i) => ({ ...property, values: [amounts[i] === null ? null : amounts[i]! / 100] })),
+    [total === null ? null : total / 100]);
+  return clean.replace("</header>", () => "</header>" + table);
+}
+
 const eranBreakdownColumns = ["Gross Payout", "Cleaning Fee", "Net Acc.", "VRBO/Website Fee", "PMC", "Amount Due"];
 
 function savedPropertyReservationTable(snapshot: string, property: string) {
