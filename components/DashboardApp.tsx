@@ -1,5 +1,6 @@
 "use client";
 
+import { ManageStaffUsers } from "@/components/ManageStaffUsers";
 import { PortalNotifications } from "@/components/PortalNotifications";
 import { ownerGrossViewLocked, ownerReportVisibility } from "@/lib/owner-report-visibility";
 import { AdminReminders } from "@/components/AdminReminders";
@@ -206,7 +207,7 @@ type ArchivedStatement = {
   shareAvailable: boolean;
 };
 
-type TabKey = "messenger" | "announcements" | "ownerEmail" | "closeouts" | "monthlyTaxArchive" | "legacyStatements" | "legacySummary" | "statementArchive" | "reports" | "taxes" | "taxTest" | "taxHistory" | "simpleReports" | "income" | "owners" | "expenses" | "saved" | "settings" | "archive" | "taxSettings" | "toolSettings" | "vendorSettings" | "expenseTypeSettings";
+type TabKey = "manageUsers" | "messenger" | "announcements" | "ownerEmail" | "closeouts" | "monthlyTaxArchive" | "legacyStatements" | "legacySummary" | "statementArchive" | "reports" | "taxes" | "taxTest" | "taxHistory" | "simpleReports" | "income" | "owners" | "expenses" | "saved" | "settings" | "archive" | "taxSettings" | "toolSettings" | "vendorSettings" | "expenseTypeSettings";
 
 
 
@@ -2334,6 +2335,7 @@ export function DashboardApp({ user }: { user: SessionUser }) {
     owners: "Owner Settings",
     taxSettings: "Tax Settings",
     toolSettings: "Edit Toolbox",
+    manageUsers: "Manage Users",
     settings: "App Settings",
     vendorSettings: "Vendor Settings",
     expenseTypeSettings: "Expense Types"
@@ -2341,7 +2343,7 @@ export function DashboardApp({ user }: { user: SessionUser }) {
   const reportSectionActive = isAdmin
     ? summaryActive || annual1099Active || tab === "simpleReports" || tab === "income" || tab === "taxTest"
     : tab === "simpleReports" || tab === "saved";
-  const settingsSectionActive = ["settings", "owners", "taxSettings", "toolSettings", "vendorSettings", "expenseTypeSettings"].some((key) => key === tab);
+  const settingsSectionActive = ["settings", "owners", "manageUsers", "taxSettings", "toolSettings", "vendorSettings", "expenseTypeSettings"].some((key) => key === tab);
   const navSections: { key: TabKey; label: string; icon: typeof Home; active: boolean; links: [TabKey | "summary" | "annual1099", string][] }[] = isAdmin ? [
     { key: "reports", label: "Accounting", icon: BarChart3, active: statementActive || tab === "expenses" || tab === "closeouts",
       links: [["reports", "Statement"], ["expenses", "Expenses"], ["closeouts", "Closeouts"]] },
@@ -2350,7 +2352,7 @@ export function DashboardApp({ user }: { user: SessionUser }) {
     { key: "messenger", label: "Messages", icon: Mail, active: ["messenger", "announcements", "ownerEmail"].includes(tab ?? ""),
       links: [["messenger", "Owner Requests"], ["announcements", "Announcements"], ["ownerEmail", "Email"]] },
     { key: "settings", label: "Settings", icon: Settings, active: settingsSectionActive,
-      links: [["owners", "Owner Settings"], ["toolSettings", "Edit Toolbox"], ["settings", "App Settings"]] },
+      links: [["owners", "Owner Settings"], ["manageUsers", "Manage Users"], ["toolSettings", "Edit Toolbox"], ["settings", "App Settings"]] },
     { key: "statementArchive", label: "Archive", icon: FileArchive, active: tab === "saved" || tab === "statementArchive" || tab === "archive" || tab === "monthlyTaxArchive",
       links: [["statementArchive", "Statements"], ["monthlyTaxArchive", "Taxes"], ["archive", "Properties"]] },
     { key: "legacyStatements", label: "Old Version Archive", icon: FileArchive,
@@ -2492,7 +2494,7 @@ export function DashboardApp({ user }: { user: SessionUser }) {
                   : tab === "taxHistory" ? "Old Version Archive / Taxes"
                   : tab === "simpleReports"
                     ? (isAdmin ? "Property Revenue" : "Reports")
-                    : tab === "messenger" ? "Owner Requests" : tab === "announcements" ? "Announcements" : tab === "ownerEmail" ? "Email" : tab === "toolSettings" ? "Edit Toolbox" : tab === "taxSettings" ? "Tax Settings" : tab === "archive" ? "Archive / Properties" : tab === "vendorSettings" ? "Vendor Settings"
+                    : tab === "messenger" ? "Owner Requests" : tab === "announcements" ? "Announcements" : tab === "ownerEmail" ? "Email" : tab === "manageUsers" ? "Manage Users" : tab === "toolSettings" ? "Edit Toolbox" : tab === "taxSettings" ? "Tax Settings" : tab === "archive" ? "Archive / Properties" : tab === "vendorSettings" ? "Vendor Settings"
                       : tab === "expenseTypeSettings" ? "Expense Types" : selectedOwner?.name || user.displayName || "Reports"}
             </h1>
           </div>
@@ -2507,7 +2509,7 @@ export function DashboardApp({ user }: { user: SessionUser }) {
                 </select>
               </label>
             )}
-            {isAdmin && !statementPickerActive && ((!reportSectionActive && tab !== "taxes" && tab !== "taxTest") || tab === "saved") && tab !== "archive" && tab !== "statementArchive" && !["messenger", "announcements", "ownerEmail", "taxSettings", "toolSettings", "vendorSettings", "expenseTypeSettings", "legacyStatements", "legacySummary", "taxHistory", "closeouts", "monthlyTaxArchive"].includes(tab) && (
+            {isAdmin && !statementPickerActive && ((!reportSectionActive && tab !== "taxes" && tab !== "taxTest") || tab === "saved") && tab !== "archive" && tab !== "statementArchive" && !["messenger", "announcements", "ownerEmail", "manageUsers", "taxSettings", "toolSettings", "vendorSettings", "expenseTypeSettings", "legacyStatements", "legacySummary", "taxHistory", "closeouts", "monthlyTaxArchive"].includes(tab) && (
               <select value={selectedOwnerId} onChange={(event) => {
                 if (tab === "owners") {
                   setPropertyEditingId("");
@@ -2560,6 +2562,7 @@ export function DashboardApp({ user }: { user: SessionUser }) {
           </div>
         )}
 
+        {tab === "manageUsers" && isAdmin && <ManageStaffUsers />}
         {tab === "toolSettings" && isAdmin && <ToolBox key="settings" edit />}
         {tab === "taxes" && <TaxesPage key="taxes" />}
         {tab === "taxHistory" && isAdmin && <TaxHistory />}

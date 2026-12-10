@@ -1,10 +1,10 @@
 import { createStatementDraft, statementMime, validStatementEmail } from "@/lib/gmail-statement-delivery";
 import { ownerGrossSummaryVisible, ownerReportVisibility } from "@/lib/owner-report-visibility";
-import { ownerAnnualReportHtml } from "@/lib/reporting/sanitize";
+import { ownerAnnualReportHtml, stripReportEditControls } from "@/lib/reporting/sanitize";
 import { loadOwnerPortal } from "@/lib/owner-portal";
 import { NextRequest } from "next/server";
 import { z } from "zod";
-import { assertOwnerAccess, assertUser, isPrimaryAdmin } from "@/lib/auth";
+import { assertOwnerAccess, assertUser, isPrimaryAdmin, validStaffSession } from "@/lib/auth";
 import { availableAnnualYear, saveAnnualDocument } from "@/lib/annual-documents";
 import { connectDb } from "@/lib/db";
 import { Expense, Owner, Property, SavedReport } from "@/lib/models";
@@ -102,7 +102,12 @@ export async function POST(req: NextRequest) {
   try {
     const user = assertUser(req);
     const body = schema.parse(await req.json());
-    if (!isPrimaryAdmin(user)) {
+    const staff = user.role === "staff";
+    if (staff && (!await validStaffSession(user) || !["statement", "income", "gri", "1099"].includes(body.reportKey) ||
+        !body.ownerId || body.publishAnnual || body.annualEmailDraft)) {
+      throw Object.assign(new Error("Staff report access denied."), { status: 403 });
+    }
+    if (!staff && !isPrimaryAdmin(user)) {
       if (user.role !== "owner" || !user.ownerId || body.reportKey !== "statement" || body.publishAnnual) {
         throw Object.assign(new Error("Admin access required."), { status: 403 });
       }
@@ -226,7 +231,7 @@ export async function POST(req: NextRequest) {
     }
 
     const ownerId = user.role === "owner" ? user.ownerId : body.ownerId;
-    assertOwnerAccess(user, ownerId);
+    if (!staff) assertOwnerAccess(user, ownerId);
     if (!ownerId) throw Object.assign(new Error("Owner is required."), { status: 400 });
 
     const owner = asPlain(await Owner.findById(ownerId).lean()) as OwnerLike | null;
@@ -238,6 +243,10 @@ export async function POST(req: NextRequest) {
     if (body.reportKey === "statement" && body.month && body.year) {
       const availability = await statementAvailability(ownerId, body.year, body.month);
       if (availability.locked) {
+        if (staff) {
+          const report = await reportFromFinalWithProgress(availability.statement, owner.name);
+          return ok({ report: { ...report, html: stripReportEditControls(report.html) } });
+        }
         const history = await statementHistory(ownerId, body.year, body.month);
         return ok({
           report: await reportFromFinalWithProgress(availability.statement, owner.name),
@@ -249,7 +258,7 @@ export async function POST(req: NextRequest) {
           history
         });
       }
-      if (availability.previouslySent) {
+      if (availability.previouslySent && !staff) {
         const rows = await loadOwnerRows(owner, { startDate: period.startDate, endDate: period.endDate, property: body.property });
         const expenses = asPlain(await Expense.find({ ownerId }).lean()) as ExpenseLike[];
         const properties = asPlain(await Property.find().lean()) as PropertyLike[];
@@ -272,11 +281,11 @@ export async function POST(req: NextRequest) {
     const rows = await loadOwnerRows(owner, { startDate: period.startDate, endDate: period.endDate, property: body.property });
     const expenses = asPlain(await Expense.find({ ownerId }).lean()) as ExpenseLike[];
     const properties = asPlain(await Property.find().lean()) as PropertyLike[];
-    const current1099 = body.current1099 && isPrimaryAdmin(user);
+    const current1099 = body.current1099 && (staff || isPrimaryAdmin(user));
     const lockedMonths = body.reportKey === "1099" || body.reportKey === "statement"
       ? await listFinalMonths(ownerId, body.year || new Date().getUTCFullYear())
       : undefined;
-    const report = buildOwnerReport(owner, rows, expenses, settings, { ...body, current1099, lockedMonths, showAccommodationProgress: body.reportKey === "statement",
+    const report = buildOwnerReport(owner, rows, expenses, settings, { ...body, current1099, readOnly: staff, lockedMonths, showAccommodationProgress: body.reportKey === "statement",
       statementYearOverview: body.reportKey === "statement" ? "admin" : undefined,
       annualRecipientCopy: ownerCopy || body.publishAnnual || req.nextUrl.searchParams.get("format") === "pdf",
       annualAchEntries: current1099 && (body.publishAnnual || req.nextUrl.searchParams.get("format") === "pdf") ? body.achEntries?.[ownerId] ?? [] : undefined,
@@ -285,6 +294,7 @@ export async function POST(req: NextRequest) {
         ...owner, ...(await Owner.findById(ownerId).select("+w9TinType +w9TinEncrypted").lean())
       }) : null,
       tenNinetyNineBasis: normalizeBasis(settings.tenNinetyNineBasis) }, properties);
+    if (staff) return ok({ report: { ...report, html: stripReportEditControls(report.html) } });
     if (body.publishAnnual) {
       await saveAnnualDocument(ownerId, body.year!, "summary", await renderPdf(report.html, report.title, false, req.nextUrl.origin), report.html);
       return ok({ saved: true }, { headers: { "Cache-Control": "no-store" } });

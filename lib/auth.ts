@@ -115,6 +115,15 @@ export async function loadSessionUserByIdentifier(identifier: string, password: 
     email: user.email,
     role: user.role as Role,
     ownerId: user.ownerId ? String(user.ownerId) : null,
-    displayName: user.displayName || user.email
+    displayName: user.displayName || user.email,
+    ...(user.role === "staff" ? { staffSessionVersion: user.staffSessionVersion ?? 0 } : {})
   };
+}
+
+
+export async function validStaffSession(user: SessionUser) {
+  if (user.role !== "staff" || !/^[a-f\d]{24}$/i.test(user.id)) return false;
+  await connectDb();
+  const staff = await User.findOne({ _id: user.id, role: "staff" }).select("staffSessionVersion").lean();
+  return Boolean(staff && user.staffSessionVersion === (staff.staffSessionVersion ?? 0));
 }

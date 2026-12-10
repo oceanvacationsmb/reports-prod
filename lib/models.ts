@@ -62,8 +62,9 @@ const userSchema = new Schema(
   {
     email: { type: String, required: true, unique: true, lowercase: true, trim: true },
     username: { type: String, unique: true, sparse: true, lowercase: true, trim: true },
+    staffSessionVersion: { type: Number, default: 0 },
     passwordHash: { type: String, required: true },
-    role: { type: String, enum: ["admin", "owner"], required: true },
+    role: { type: String, enum: ["admin", "owner", "staff"], required: true },
     ownerId: { type: Schema.Types.ObjectId, ref: "Owner", default: null },
     displayName: { type: String, default: "" },
     resetPasswordTokenHash: { type: String, default: "" },

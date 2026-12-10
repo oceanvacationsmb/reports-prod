@@ -1,4 +1,4 @@
-export type Role = "admin" | "owner";
+export type Role = "admin" | "owner" | "staff";
 export type OwnerType = "draft" | "payout" | "split";
 export type ReportKey = "statement" | "splitCleaning" | "income" | "gri" | "1099" | "summary" | "allOwnersTax";
 
@@ -8,6 +8,7 @@ export type SessionUser = {
   role: Role;
   ownerId?: string | null;
   displayName?: string;
+  staffSessionVersion?: number;
 };
 
 export type MoneyCharge = {
