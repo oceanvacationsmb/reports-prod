@@ -62,6 +62,8 @@ const userSchema = new Schema(
   {
     email: { type: String, required: true, unique: true, lowercase: true, trim: true },
     username: { type: String, unique: true, sparse: true, lowercase: true, trim: true },
+    staffAccess: { type: String, enum: ["admin", "user"], default: "user" },
+    staffReports: { type: [String], default: undefined },
     staffSessionVersion: { type: Number, default: 0 },
     passwordHash: { type: String, required: true },
     role: { type: String, enum: ["admin", "owner", "staff"], required: true },

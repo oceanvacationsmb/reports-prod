@@ -6453,3 +6453,10 @@ a.closeout-document {
 .portal-notification-list article button { float: right; }
 .portal-notification-list article p { white-space: pre-wrap; overflow-wrap: anywhere; }
 @media print { .portal-notifications { z-index: 30; display: none; } }
+
+
+.side-nav.staff-sidebar .dashboard-navigation .dashboard-nav-group > button {
+  grid-template-columns: 18px minmax(0, 1fr);
+  white-space: nowrap;
+}
+.side-nav.staff-sidebar .nav-brand { margin-bottom: .5rem; }

@@ -9,6 +9,7 @@ export type SessionUser = {
   ownerId?: string | null;
   displayName?: string;
   staffSessionVersion?: number;
+  managedAdmin?: boolean;
 };
 
 export type MoneyCharge = {

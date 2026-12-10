@@ -86,8 +86,12 @@ export function assertAdmin(req: NextRequest) {
 }
 
 export function isPrimaryAdmin(user: SessionUser) {
+  return isAccountAdmin(user) || (user.role === "admin" && user.managedAdmin === true);
+}
+
+export function isAccountAdmin(user: SessionUser) {
   const adminEmail = getPrimaryAdminEmail();
-  return Boolean(adminEmail) && user.role === "admin" && user.email.toLowerCase() === adminEmail;
+  return Boolean(adminEmail) && !user.managedAdmin && user.role === "admin" && user.email.toLowerCase() === adminEmail;
 }
 
 export function canAccessOwner(user: SessionUser, ownerId?: string | null) {
@@ -113,17 +117,22 @@ export async function loadSessionUserByIdentifier(identifier: string, password: 
   return {
     id: String(user._id),
     email: user.email,
-    role: user.role as Role,
+    role: (user.role === "staff" && user.staffAccess === "admin" ? "admin" : user.role) as Role,
     ownerId: user.ownerId ? String(user.ownerId) : null,
     displayName: user.displayName || user.email,
-    ...(user.role === "staff" ? { staffSessionVersion: user.staffSessionVersion ?? 0 } : {})
+    ...(user.role === "staff" ? { staffSessionVersion: user.staffSessionVersion ?? 0, managedAdmin: user.staffAccess === "admin" } : {})
   };
 }
 
 
-export async function validStaffSession(user: SessionUser) {
-  if (user.role !== "staff" || !/^[a-f\d]{24}$/i.test(user.id)) return false;
+export async function staffSessionAccount(user: SessionUser) {
+  if ((user.role !== "staff" && !user.managedAdmin) || !/^[a-f\d]{24}$/i.test(user.id)) return null;
   await connectDb();
-  const staff = await User.findOne({ _id: user.id, role: "staff" }).select("staffSessionVersion").lean();
-  return Boolean(staff && user.staffSessionVersion === (staff.staffSessionVersion ?? 0));
+  const staff = await User.findOne({ _id: user.id, role: "staff" }).select("username staffAccess staffReports staffSessionVersion").lean();
+  return staff && user.staffSessionVersion === (staff.staffSessionVersion ?? 0) &&
+    Boolean(user.managedAdmin) === (staff.staffAccess === "admin") ? staff : null;
+}
+
+export async function validStaffSession(user: SessionUser) {
+  return Boolean(await staffSessionAccount(user));
 }

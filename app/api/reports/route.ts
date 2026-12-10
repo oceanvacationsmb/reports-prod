@@ -3,8 +3,9 @@ import { ownerGrossSummaryVisible, ownerReportVisibility } from "@/lib/owner-rep
 import { ownerAnnualReportHtml, stripReportEditControls } from "@/lib/reporting/sanitize";
 import { loadOwnerPortal } from "@/lib/owner-portal";
 import { NextRequest } from "next/server";
+import { effectiveStaffReports, type StaffReport } from "@/lib/staff-access";
 import { z } from "zod";
-import { assertOwnerAccess, assertUser, isPrimaryAdmin, validStaffSession } from "@/lib/auth";
+import { assertOwnerAccess, assertUser, isPrimaryAdmin, staffSessionAccount } from "@/lib/auth";
 import { availableAnnualYear, saveAnnualDocument } from "@/lib/annual-documents";
 import { connectDb } from "@/lib/db";
 import { Expense, Owner, Property, SavedReport } from "@/lib/models";
@@ -103,7 +104,8 @@ export async function POST(req: NextRequest) {
     const user = assertUser(req);
     const body = schema.parse(await req.json());
     const staff = user.role === "staff";
-    if (staff && (!await validStaffSession(user) || !["statement", "income", "gri", "1099"].includes(body.reportKey) ||
+    const staffAccount = staff ? await staffSessionAccount(user) : null;
+    if (staff && (!staffAccount || !effectiveStaffReports(staffAccount.username, staffAccount.staffReports).includes(body.reportKey as StaffReport) ||
         !body.ownerId || body.publishAnnual || body.annualEmailDraft)) {
       throw Object.assign(new Error("Staff report access denied."), { status: 403 });
     }

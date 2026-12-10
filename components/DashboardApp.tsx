@@ -2352,7 +2352,7 @@ export function DashboardApp({ user }: { user: SessionUser }) {
     { key: "messenger", label: "Messages", icon: Mail, active: ["messenger", "announcements", "ownerEmail"].includes(tab ?? ""),
       links: [["messenger", "Owner Requests"], ["announcements", "Announcements"], ["ownerEmail", "Email"]] },
     { key: "settings", label: "Settings", icon: Settings, active: settingsSectionActive,
-      links: [["owners", "Owner Settings"], ["manageUsers", "Manage Users"], ["toolSettings", "Edit Toolbox"], ["settings", "App Settings"]] },
+      links: [["owners", "Owner Settings"], ...(!user.managedAdmin ? [["manageUsers", "Manage Users"]] as [TabKey, string][] : []), ["toolSettings", "Edit Toolbox"], ["settings", "App Settings"]] },
     { key: "statementArchive", label: "Archive", icon: FileArchive, active: tab === "saved" || tab === "statementArchive" || tab === "archive" || tab === "monthlyTaxArchive",
       links: [["statementArchive", "Statements"], ["monthlyTaxArchive", "Taxes"], ["archive", "Properties"]] },
     { key: "legacyStatements", label: "Old Version Archive", icon: FileArchive,
@@ -2384,7 +2384,7 @@ export function DashboardApp({ user }: { user: SessionUser }) {
         className={isAdmin ? "side-nav admin-side-nav compact-dashboard-nav" : "side-nav"}>
         <button className="nav-brand dashboard-home" type="button" onClick={() => selectDashboardPage(null)} aria-label="Dashboard home">
           <Home size={22} />
-          <span>Ocean</span>
+          <span>Hi {user.managedAdmin ? user.displayName : "Ocean Vacations"}</span>
         </button>
         <nav className="dashboard-navigation" aria-label="Dashboard">
           {navSections.map(({ key, label, icon: Icon, active, links }) => (
