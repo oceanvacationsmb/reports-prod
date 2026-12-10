@@ -2467,6 +2467,7 @@ export function DashboardApp({ user }: { user: SessionUser }) {
         </button>
       </aside>
 
+      <div className="admin-dashboard-content">
       {isAdmin && <PortalNotifications />}
       {isAdmin && !tab && <AdminReminders adminId={user.id}
         showEran={visibleOwners.some((owner) => /^eran maron$/i.test(owner.name.trim()))}
@@ -3496,6 +3497,7 @@ export function DashboardApp({ user }: { user: SessionUser }) {
           </section>
         )}
       </section>}
+      </div>
 
       {expenseDialogOpen && (
         <dialog

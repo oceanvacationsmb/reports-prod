@@ -6443,7 +6443,8 @@ a.closeout-document {
 
 .statement-property-breakdown tfoot tr > :is(th, td) { background: #e1eeeb; color: #102f2d; }
 
-.portal-notifications { z-index: 30; display: flex; justify-content: flex-end; position: relative; margin: 0 0 .5rem; }
+.admin-dashboard-content { min-width: 0; }
+.portal-notifications { z-index: 30; display: flex; justify-content: flex-end; align-items: flex-start; position: relative; margin: 0 0 .5rem; }
 .portal-notification-bell { color: #a94b0c; position: relative; }
 .portal-notification-bell span { position: absolute; inset: -.35rem -.35rem auto auto; background: #ad2525; color: white; border-radius: 1rem; min-width: 1.2rem; padding: .1rem .25rem; font-size: .7rem; }
 .portal-notification-list { background: #fff; border: 1px solid #d4ded9; border-radius: .6rem; box-shadow: 0 10px 30px #102f2d33; position: absolute; z-index: 15; right: 0; top: calc(100% + .4rem); width: min(24rem, 92vw); max-height: 65vh; overflow: auto; padding: 1rem; }
