@@ -1298,7 +1298,7 @@ function griReservationTable(rows: CalculatedReservation[]) {
   return `
     <div class="table-wrap">
       <table>
-        <thead><tr><th>Booked through</th><th>Check-In/Out</th><th>Gross Payout</th></tr></thead>
+        <thead><tr><th>Booked through</th><th>Check-In/Out</th><th>Gross Revenue</th></tr></thead>
         <tbody>${body || '<tr><td colspan="3">No reservations found.</td></tr>'}</tbody>
       </table>
     </div>
@@ -1336,7 +1336,7 @@ function griReportDocument(property: string, propertyAddress: string, rows: Calc
           <div><dt>Report date</dt><dd>${escapeHtml(reportDate)}</dd></div>
           <div><dt>Report period</dt><dd>${escapeHtml(formatShortDate(period.startDate).replaceAll("-", "/"))} - ${escapeHtml(formatShortDate(period.endDate).replaceAll("-", "/"))}</dd></div>
           <div><dt>Property address</dt><dd>${escapeHtml(displayAddress)}</dd></div>
-          <div><dt>Gross payout</dt><dd>${formatMoney(grossPayout)}</dd></div>
+          <div><dt>Gross Revenue</dt><dd>${formatMoney(grossPayout)}</dd></div>
         </dl>
       </header>
       <header class="report-hero">
@@ -1353,7 +1353,7 @@ function griReportDocument(property: string, propertyAddress: string, rows: Calc
       ${hasAddress ? "" : `<section class="gri-property-card missing-address"><small class="gri-address-hint">Add the street, city, state, and ZIP for ${escapeHtml(property)} in Settings &gt; Properties before sending this report.</small></section>`}
       <section class="metric-grid">
         <div class="metric"><span>Report Date</span><strong>${escapeHtml(reportDate)}</strong></div>
-        <div class="metric"><span>Gross Payout</span><strong>${formatMoney(grossPayout)}</strong></div>
+        <div class="metric"><span>Gross Revenue</span><strong>${formatMoney(grossPayout)}</strong></div>
       </section>
       <section class="property-section">
         ${griReservationTable(rows)}
