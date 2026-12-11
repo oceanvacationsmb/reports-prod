@@ -6297,6 +6297,30 @@ a.closeout-document {
   .annual-report-hero[data-monthly-statement] > .statement-period { grid-area: 1 / 1; font-size: 0.8rem; max-width: 52%; }
 }
 
+.owner-mode-controls {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  padding: 0.65rem 1rem;
+}
+
+.owner-mode-controls label {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-width: 0;
+}
+
+.owner-mode-controls select {
+  min-width: 0;
+  max-width: min(24rem, 70vw);
+}
+
+@media print {
+  .owner-mode-controls { display: none; }
+}
+
 .owner-portal-mobile-bar,
 .admin-mobile-bar,
 .owner-mobile-full-report { display: none; }

@@ -7,9 +7,10 @@ import { nyCalendarToday } from "@/lib/owner-request-dates";
 
 type Status = { summary: boolean; official1099: boolean; summaryInactive?: boolean; summaryNeedsRepublish?: boolean; official1099Inactive?: boolean; reviewRestricted?: boolean };
 
-export function AnnualDocuments({ year, ownerId, ownerName, approve, approvalDisabled, preview, reviewKind, inlineReport }: {
+export function AnnualDocuments({ year, ownerId, ownerName, approve, approvalDisabled, preview, reviewKind, inlineReport, readOnlyOwnerId }: {
   year: number;
   ownerId?: string;
+  readOnlyOwnerId?: string;
   ownerName?: string;
   approve?: () => Promise<boolean>;
   approvalDisabled?: boolean;
@@ -26,7 +27,7 @@ export function AnnualDocuments({ year, ownerId, ownerName, approve, approvalDis
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const eligible = year >= 2026 && year <= Number(nyCalendarToday().slice(0, 4));
-  const url = `/api/annual-documents?${new URLSearchParams({ year: String(year), ...(ownerId ? { ownerId } : {}), ...(reviewKind ? { review: reviewKind } : {}) })}`;
+  const url = `/api/annual-documents?${new URLSearchParams({ year: String(year), ...(ownerId ? { ownerId } : {}), ...(readOnlyOwnerId ? { ownerId: readOnlyOwnerId, ownerPreview: "1" } : {}), ...(reviewKind ? { review: reviewKind } : {}) })}`;
 
   useEffect(() => {
     if (!eligible) return;
@@ -159,7 +160,7 @@ export function AnnualDocuments({ year, ownerId, ownerName, approve, approvalDis
   if (inlineReport) return <>
     <div className="owner-annual-report-toolbar" role="group" aria-label="Annual report actions">
       {eligible && status?.summary && <>
-        <EmailAttachment key={url} url={`${url}&download=summary`} filename={`Annual-Owner-Summary-${year}.pdf`} subject={`Annual Report ${year}`} />
+        {!readOnlyOwnerId && <EmailAttachment key={url} url={`${url}&download=summary`} filename={`Annual-Owner-Summary-${year}.pdf`} subject={`Annual Report ${year}`} />}
         <a className="icon-button" href={`${url}&download=summary`} aria-label="Download annual report" title="Download annual report"><Download size={20} /></a>
         <a className="icon-button" href={summaryUrl} target="_blank" rel="noopener" aria-label="Print annual report" title="Print annual report"><Printer size={20} /></a>
       </>}

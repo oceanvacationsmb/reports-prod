@@ -37,7 +37,8 @@ function selection(req: NextRequest) {
 
 export async function GET(req: NextRequest) {
   try {
-    const { admin, ownerId, year, kind } = selection(req);
+    const { admin: signedInAdmin, ownerId, year, kind } = selection(req);
+    const admin = signedInAdmin && req.nextUrl.searchParams.get("ownerPreview") !== "1";
     await connectDb();
     const owner = asPlain(await Owner.findById(ownerId).lean()) as OwnerLike | null;
     if (!admin && !owner) throw problem("Owner not found.", 404);

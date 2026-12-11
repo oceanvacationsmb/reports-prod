@@ -64,7 +64,7 @@ function statementOverview(report: PortalReport) {
   return { grossOverview, netOverview, netReviewHtml: report.netReviewHtml ? ownerReportPreview(report.netReviewHtml) : "" };
 }
 
-function OverviewCard({ html, kind, year, netReviewHtml }: { html: string; kind: "gross" | "net"; year: number; netReviewHtml?: string }) {
+function OverviewCard({ html, kind, year, netReviewHtml, readOnlyOwnerId }: { html: string; kind: "gross" | "net"; year: number; netReviewHtml?: string; readOnlyOwnerId?: string }) {
   const [expanded, setExpanded] = useState(false);
   const reviewId = useId();
   const label = kind === "gross" ? "gross annual report" : "net annual report";
@@ -80,7 +80,7 @@ function OverviewCard({ html, kind, year, netReviewHtml }: { html: string; kind:
     </div>
     <section className="owner-expanded-annual-review" id={reviewId} aria-label={label} hidden={!expanded}>
       {expanded && <>
-        {kind === "gross" && <AnnualDocuments year={year} reviewKind="gross" />}
+        {kind === "gross" && <AnnualDocuments year={year} reviewKind="gross" readOnlyOwnerId={readOnlyOwnerId} />}
         {netReviewHtml ? <div dangerouslySetInnerHTML={{ __html: netReviewHtml }} /> :
           <p>No itemized expenses or recurring charges are available for this period.</p>}
       </>}
@@ -88,10 +88,10 @@ function OverviewCard({ html, kind, year, netReviewHtml }: { html: string; kind:
   </div>;
 }
 
-function AnnualOverview({ statement, year }: { statement: ReturnType<typeof statementOverview>; year: number }) {
+function AnnualOverview({ statement, year, readOnlyOwnerId }: { statement: ReturnType<typeof statementOverview>; year: number; readOnlyOwnerId?: string }) {
   if (!statement.grossOverview && !statement.netOverview) return <p>No annual overview is available for this year.</p>;
   return <section className="owner-portal-home-overviews" aria-label="Annual overview">
-    {statement.grossOverview && <OverviewCard key={`gross-${year}`} html={statement.grossOverview} kind="gross" year={year} netReviewHtml={statement.netReviewHtml} />}
+    {statement.grossOverview && <OverviewCard key={`gross-${year}`} html={statement.grossOverview} kind="gross" year={year} netReviewHtml={statement.netReviewHtml} readOnlyOwnerId={readOnlyOwnerId} />}
     {statement.netOverview && <OverviewCard key={`net-${year}`} html={statement.netOverview} kind="net" year={year} netReviewHtml={statement.netReviewHtml} />}
   </section>;
 }
@@ -199,7 +199,7 @@ function portalGreeting() {
   return hour < 12 ? "Good morning" : hour < 18 ? "Good afternoon" : "Good evening";
 }
 
-export function OwnerPortal({ user }: { user: SessionUser }) {
+export function OwnerPortal({ user, readOnlyOwnerId }: { user: SessionUser; readOnlyOwnerId?: string }) {
   const [currentYear, currentMonth] = nyCalendarToday().split("-").map(Number);
   const [year, setYear] = useState(currentYear);
   const [month, setMonth] = useState(String(currentMonth));
@@ -256,7 +256,9 @@ export function OwnerPortal({ user }: { user: SessionUser }) {
   const yearOptions = Array.from({ length: Math.max(2, currentYear - 2026 + 2) }, (_, index) => 2026 + index);
   const selectedMonth = month === "full-year" ? currentMonth : Number(month);
   const overviewMonth = annualYear === currentYear ? currentMonth : annualYear > currentYear ? 1 : 12;
-  const overviewParams = `year=${annualYear}&month=${overviewMonth}&overview=1`;
+  const ownerQuery = readOnlyOwnerId ? `&ownerId=${encodeURIComponent(readOnlyOwnerId)}` : "";
+  const statementParams = `year=${year}&month=${month}${ownerQuery}`;
+  const overviewParams = `year=${annualYear}&month=${overviewMonth}&overview=1${ownerQuery}`;
   const overviewPdfUrl = `/api/owner-portal/pdf?${overviewParams}`;
 
   function openInvoice(event: MouseEvent<HTMLElement>) {
@@ -298,7 +300,7 @@ export function OwnerPortal({ user }: { user: SessionUser }) {
     let active = true;
     setBusy(true);
     setError("");
-    api<{ portal: PortalData }>(`/api/owner-portal?year=${year}&month=${month}`)
+    api<{ portal: PortalData }>(`/api/owner-portal?${statementParams}`)
       .then((response) => {
         if (active) setData(response.portal);
       })
@@ -311,7 +313,7 @@ export function OwnerPortal({ user }: { user: SessionUser }) {
     return () => {
       active = false;
     };
-  }, [year, month]);
+  }, [statementParams]);
 
   useEffect(() => {
     if (view !== "annual") return;
@@ -353,7 +355,7 @@ export function OwnerPortal({ user }: { user: SessionUser }) {
       month: String(calendarMonth),
       property: calendarProperty
     });
-    api<CalendarPricing>(`/api/owner-portal/calendar?${params.toString()}`)
+    api<CalendarPricing>(`/api/owner-portal/calendar?${params.toString()}${ownerQuery}`)
       .then((response) => {
         if (!active) return;
         setCalendarPricing(response);
@@ -380,7 +382,7 @@ export function OwnerPortal({ user }: { user: SessionUser }) {
     return () => {
       active = false;
     };
-  }, [calendarOpen, calendarProperty, calendarYear, calendarMonth]);
+  }, [calendarOpen, calendarProperty, calendarYear, calendarMonth, ownerQuery]);
 
   const propertyRows = useMemo(
     () => (data?.calendarRows || []).filter((row) => row.property === calendarProperty),
@@ -402,7 +404,7 @@ export function OwnerPortal({ user }: { user: SessionUser }) {
     setError("");
     try {
       const downloadYear = overview ? annualYear : year;
-      const response = await fetch(overview ? overviewPdfUrl : `/api/owner-portal/pdf?year=${year}&month=${month}`);
+      const response = await fetch(overview ? overviewPdfUrl : `/api/owner-portal/pdf?${statementParams}`);
       if (!response.ok) throw new Error((await response.text()) || "Unable to generate PDF.");
       const blob = await response.blob();
       const url = URL.createObjectURL(blob);
@@ -448,21 +450,22 @@ export function OwnerPortal({ user }: { user: SessionUser }) {
         </div>
         <aside id="owner-portal-menu" className="side-nav admin-side-nav compact-dashboard-nav owner-portal-sidebar" data-mobile-open={menuOpen}>
           <p className="owner-portal-sidebar-greeting">{portalGreeting()}</p>
-          <button className="nav-brand owner-portal-profile" type="button"
+          {!readOnlyOwnerId && <button className="nav-brand owner-portal-profile" type="button"
             aria-current={view === "profile" ? "page" : undefined} onClick={() => navigate("profile")}>
             <span className="owner-portal-initials" aria-hidden="true">{initials}</span>
             <span>{profileName}</span>
-          </button>
+          </button>}
           <nav className="dashboard-navigation" aria-label="Owner portal">
-            {portalViews.filter(([key]) => key !== "1099" || (data && !data.owner.hide1099)).map(([key, label, Icon]) => <div key={key} className={`dashboard-nav-group${key === "stay" ? " owner-nav-divider" : ""}`}>
+            {portalViews.filter(([key]) => (!readOnlyOwnerId || (key !== "stay" && key !== "message")) &&
+              (key !== "1099" || (data && !data.owner.hide1099))).map(([key, label, Icon]) => <div key={key} className={`dashboard-nav-group${key === "stay" ? " owner-nav-divider" : ""}`}>
               <button type="button" className={view === key ? "active" : ""} aria-current={view === key ? "page" : undefined}
                 onClick={() => navigate(key)}><Icon size={18} /><span>{label}</span></button>
             </div>)}
           </nav>
-          <button className="logout-button" type="button" onClick={logout}><LogOut size={18} /><span>Sign Out</span></button>
+          {!readOnlyOwnerId && <button className="logout-button" type="button" onClick={logout}><LogOut size={18} /><span>Sign Out</span></button>}
         </aside>
         <div className="owner-portal-content">
-          {user.role === "owner" && <><PortalNotifications /><OwnerAnnouncements /></>}
+          {!readOnlyOwnerId && user.role === "owner" && <><PortalNotifications /><OwnerAnnouncements /></>}
         <section className="owner-portal-frame" key={view} onClick={openInvoice}>
           {error && <div className="message error" role="alert">{error}</div>}
           {(view === "annual" || view === "1099") && <section>
@@ -471,7 +474,7 @@ export function OwnerPortal({ user }: { user: SessionUser }) {
                 {yearOptions.map((option) => <option key={option}>{option}</option>)}
               </select></label>
               {view === "annual" && <div className="owner-statement-export">
-                {selectedOverview && (selectedOverview.grossOverview || selectedOverview.netOverview) &&
+                {!readOnlyOwnerId && selectedOverview && (selectedOverview.grossOverview || selectedOverview.netOverview) &&
                   <EmailAttachment key={overviewPdfUrl} url={overviewPdfUrl} filename={`Financial-Overview-${annualYear}.pdf`} subject={`Financial Overview ${annualYear}`} />}
                 <button className="icon-button" type="button" aria-label="Download Financial Overview" title="Download Financial Overview"
                   disabled={pdfBusy || !selectedOverview || !(selectedOverview.grossOverview || selectedOverview.netOverview)}
@@ -484,11 +487,11 @@ export function OwnerPortal({ user }: { user: SessionUser }) {
             {view === "annual" ? (
               <>
                 <div className="report-document owner-overview-document">
-                  {selectedOverview ? <AnnualOverview statement={selectedOverview} year={annualYear} /> :
+                  {selectedOverview ? <AnnualOverview statement={selectedOverview} year={annualYear} readOnlyOwnerId={readOnlyOwnerId} /> :
                     annualError ? <p role="alert">{annualError}</p> : <p role="status">Loading annual overview…</p>}
                 </div>
               </>
-            ) : <AnnualDocuments key={annualYear} year={annualYear} inlineReport={ownerReportPreview} />}
+            ) : <AnnualDocuments key={annualYear} year={annualYear} inlineReport={ownerReportPreview} readOnlyOwnerId={readOnlyOwnerId} />}
           </section>}
           {view === "profile" && <OwnerProfile />}
           {!data && busy && (view === "calendar" || view === "stay" || view === "message") && <p role="status">Loading property details…</p>}
@@ -522,13 +525,13 @@ export function OwnerPortal({ user }: { user: SessionUser }) {
                   </select>
                 </label>
                 <div className="owner-statement-export">
-                  {!busy && data && <EmailAttachment key={`${year}-${month}`}
-                    url={`/api/owner-portal/pdf?year=${year}&month=${month}`}
+                  {!readOnlyOwnerId && !busy && data && <EmailAttachment key={`${year}-${month}`}
+                    url={`/api/owner-portal/pdf?${statementParams}`}
                     filename={`Statement-${year}-${month}.pdf`} subject={`Owner statement ${year}`} />}
                   <button className="icon-button" aria-label="Download statement PDF" title="Download statement PDF"
                     type="button" onClick={() => void downloadPdf()} disabled={busy || pdfBusy || !data}><Download size={20} /></button>
                   <a className="icon-button" aria-label="Print statement" title="Print statement" target="_blank" rel="noopener"
-                    aria-disabled={busy || !data} href={!busy && data ? `/api/owner-portal/pdf?year=${year}&month=${month}&inline=1` : undefined}><Printer size={20} /></a>
+                    aria-disabled={busy || !data} href={!busy && data ? `/api/owner-portal/pdf?${statementParams}&inline=1` : undefined}><Printer size={20} /></a>
                 </div>
               </div>
             </section>
@@ -622,7 +625,7 @@ export function OwnerPortal({ user }: { user: SessionUser }) {
           <header>
             <h2 id="owner-invoice-title">Invoice {invoiceIndex + 1} of {invoices.length}</h2>
             <a href={currentInvoice} target="_blank" rel="noopener noreferrer">Open in new tab</a>
-            <EmailAttachment key={currentInvoice} url={currentInvoice} filename="Invoice" subject="Property invoice" />
+            {!readOnlyOwnerId && <EmailAttachment key={currentInvoice} url={currentInvoice} filename="Invoice" subject="Property invoice" />}
             <button type="button" className="icon-button" disabled={invoiceDownloadBusy}
               onClick={() => void downloadInvoice(currentInvoice)} aria-label="Download invoice" title="Download invoice">
               <Download size={20} />

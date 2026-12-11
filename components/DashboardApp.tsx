@@ -5,10 +5,12 @@ import { ManageStaffUsers } from "@/components/ManageStaffUsers";
 import { PortalNotifications } from "@/components/PortalNotifications";
 import { ownerGrossViewLocked, ownerReportVisibility } from "@/lib/owner-report-visibility";
 import { AdminReminders } from "@/components/AdminReminders";
+import Link from "next/link";
 
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowLeft,
+  ArrowLeftRight,
   Check,
   Link2,
   ArrowRight,
@@ -2460,6 +2462,9 @@ export function DashboardApp({ user }: { user: SessionUser }) {
       </aside>
 
       <div className="admin-dashboard-content">
+      {isAdmin && <div className="owner-mode-controls">
+        <Link href="/dashboard/owner-mode" className="secondary-action"><ArrowLeftRight size={16} /> Owner Mode</Link>
+      </div>}
       {isAdmin && <PortalNotifications />}
       {isAdmin && !tab && <AdminReminders adminId={user.id}
         showEran={visibleOwners.some((owner) => /^eran maron$/i.test(owner.name.trim()))}
