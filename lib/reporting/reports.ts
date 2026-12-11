@@ -51,25 +51,16 @@ export function annualAchHistoryHtml(
     .sort((a, b) => a.timestamp - b.timestamp);
   const payment = buildOwnerPaymentCheck(year, summary, transactions, ownerName);
   const completedNet = payment.processedNet;
-  const signedAmount = (entry: Omit<AnnualAchEntry, "timestamp">) => entry.kind === "draft" ? -entry.amount : entry.amount;
-  const rows = payment.months.slice(payment.firstMonth - 1, payment.lastMonth).map(({ statement, transactions: monthly }, index) => {
-    const month = payment.firstMonth + index;
-    const pending = monthly.some((entry) => entry.pending) || (month === 12 && payment.decemberPending);
-    const status = pending ? "Pending" : monthly.length ? "Processed" : "—";
-    return `<tr><td>${new Date(year, month, 0).toLocaleDateString("en-US")}</td>
-      ${payment.reconciled ? "" : `<td data-annual-statement-comparison>${typeof statement === "number" ? formatMoney(statement) : "—"}</td>`}
-      <td>${monthly.map((entry) => `${formatMoney(signedAmount(entry) / 100)} ${entry.kind}${entry.pending ? " (pending)" : ""}`).join("<br>") || "—"}</td>
-      <td>${monthly.map((entry) => escapeHtml(entry.date)).join("<br>") || "—"}</td>
-      <td>${status}</td></tr>`;
-  }).join("");
-  const annual = summary.ownerPayout;
-  return `<section class="report-document annual-ach-section"><h3>ACH transactions - ${formatMoney(completedNet / 100)}</h3><div class="table-wrap"><table>
-    <thead><tr><th>Statement date</th>${payment.reconciled ? "" : "<th data-annual-statement-comparison>Statement amount</th>"}<th>ACH activity</th><th>Date</th><th>Status</th></tr></thead>
+  const included = payment.months.slice(payment.firstMonth - 1, payment.lastMonth).flatMap((month) => month.transactions);
+  const rows = [...included].sort((a, b) => Number(a.pending) - Number(b.pending) || a.timestamp - b.timestamp)
+    .map((entry) => `<tr><td>${escapeHtml(entry.date)}</td><td>${entry.kind === "draft" ? "Draft" : "Payout"}</td>
+      <td>${formatMoney((entry.kind === "draft" ? -entry.amount : entry.amount) / 100)}</td>
+      <td>${entry.pending ? "Pending" : "Processed"}</td></tr>`).join("");
+  return `<section class="report-document annual-ach-section"><h3>ACH transactions</h3><div class="table-wrap"><table>
+    <thead><tr><th>Date</th><th>Transaction</th><th>Amount</th><th>Status</th></tr></thead>
     <tbody>${rows}</tbody>
-    <tfoot>${payment.decemberCredit ? `<tr><th>Adjustment/Credit (ACH already paid)</th><td>${formatMoney(-payment.decemberCredit / 100)}</td><td colspan="2"></td></tr>
-    <tr><th>December payout remaining</th><td>${formatMoney(Number(payment.december) - payment.decemberCredit / 100)}</td><td colspan="2"></td></tr>` : ""}
-    ${payment.reconciled ? "" : `<tr data-annual-statement-comparison><th>Full-year statement total</th><td>${typeof annual === "number" ? formatMoney(annual) : "—"}</td><td colspan="3"></td></tr>`}
-    <tr><th>Net ACH received</th>${payment.reconciled ? "" : "<td data-annual-statement-comparison>—</td>"}<td>${formatMoney(completedNet / 100)}</td><td colspan="2"></td></tr></tfoot></table></div></section>`;
+    <tfoot><tr><th colspan="2">Net ACH received</th><td>${formatMoney(completedNet / 100)}</td><td></td></tr></tfoot>
+    </table></div></section>`;
 }
 
 type ReportResult = {

@@ -246,100 +246,44 @@ export function AnnualSourceUploads({ year, ownerId, account, uploadTarget, paym
       </div>}
     </details>}
     </>, paymentTarget)}
-    {processed && ach && guesty && totalsTarget && createPortal(<details open className="editor-panel compact" aria-label="Statement and ACH totals">
-      <summary><strong>Statement and ACH amounts</strong></summary>
+    {processed && ach && totalsTarget && createPortal(<details open className="editor-panel compact" aria-label="ACH transactions">
+      <summary><strong>ACH transactions</strong></summary>
       {visibleOwners.map((owner) => {
         const summary = reviews?.[owner._id]?.summary;
-        const firstMonth = Number(summary?.firstStatementMonth ?? 1);
-        const lastMonth = Number(summary?.lastStatementMonth ?? 12);
-        const entries = [...annualAchEntries(owner.name, year, ach.result.achEntries[owner._id])].sort((a, b) => a.timestamp - b.timestamp);
-        const processedEntries = entries.filter((entry) => !entry.pending && entry.timestamp >= new Date(Number(year), firstMonth, 1).getTime()
-          && entry.timestamp < new Date(Number(year), lastMonth + 1, 1).getTime()
-          && entry.timestamp < new Date(Number(year) + 1, 0, 1).getTime());
-        const processedNet = processedEntries.reduce((sum, entry) => sum + (entry.kind === "draft" ? -entry.amount : entry.amount), 0);
-        const monthAmounts = Array.from({ length: 12 }, (_, month) => summary?.[`statementMonth${month + 1}`]);
-        const fullYear = typeof summary?.ownerPayout === "number" ? Math.round(summary.ownerPayout * 100) : null;
-        const closedMonths = monthAmounts.slice(firstMonth - 1, Math.min(11, lastMonth));
-        const closed = closedMonths.every((amount) => typeof amount === "number")
-          ? closedMonths.reduce<number>((sum, amount) => sum + Math.round(Number(amount) * 100), 0) : null;
-        const difference = closed !== null && processedEntries.length ? processedNet - closed : null;
-        const decemberAmount = lastMonth === 12 ? monthAmounts[11] : 0;
-        const annualRounding = fullYear !== null && closed !== null && typeof decemberAmount === "number"
-          ? fullYear - closed - Math.round(decemberAmount * 100) : null;
+        const entries = annualAchEntries(owner.name, year, ach.result.achEntries[owner._id]);
+        const check = buildOwnerPaymentCheck(Number(year), summary, entries, owner.name);
+        const transactions = check.months.slice(check.firstMonth - 1, check.lastMonth).flatMap((month) => month.transactions)
+          .sort((a, b) => Number(a.pending) - Number(b.pending) || a.timestamp - b.timestamp);
         return <div key={owner._id} className="table-wrap"><table>
           {!ownerId && <caption>{annualOwnerDisplayName(owner)}</caption>}
-          <thead><tr><th>Statement date</th><th>Statement amount</th><th>ACH processed</th><th>Date</th><th>Match</th><th>Difference</th></tr></thead>
-          <tbody>{Array.from({ length: 12 }, (_, month) => {
-            if (month + 1 < firstMonth || month + 1 > lastMonth) return null;
-            const due = new Date(Number(year), month + 1, 5);
-            const monthEntries = entries.filter((entry) => {
-              const date = new Date(entry.timestamp);
-              return date.getFullYear() === due.getFullYear() && date.getMonth() === due.getMonth();
-            });
-            const expected = monthAmounts[month];
-            const net = monthEntries.reduce((sum, entry) => sum + (entry.kind === "draft" ? -entry.amount : entry.amount), 0);
-            const pending = monthEntries.some((entry) => entry.pending) ||
-              (!monthEntries.length && month === 11 && typeof expected === "number" && expected !== 0);
-            const delta = !pending && typeof expected === "number" && (monthEntries.length || expected !== 0)
-              ? net - Math.round(expected * 100) : null;
-            return <tr key={month}>
-              <td>{new Date(Number(year), month + 1, 0).toLocaleDateString("en-US")}</td>
-              <td>{typeof expected === "number" ? money(Math.round(expected * 100)) : "Unavailable"}</td>
-              <td>{monthEntries.length ? monthEntries.map((entry, index) => <div key={index}>
-                {money(entry.amount)} {entry.kind}
-              </div>) : "—"}</td>
-              <td>{monthEntries.length ? monthEntries.map((entry, index) => <div key={index}>
-                {entry.date}
-              </div>) : "—"}</td>
-              <td>{pending ? "Pending" : <PaymentMatch difference={delta !== null && Math.abs(delta) <= 1 ? 0 : delta} />}</td>
-              <td>{paymentDifference(delta !== null && Math.abs(delta) <= 1 ? 0 : delta)}</td>
-            </tr>;
-          })}</tbody>
-          <tfoot>
-            {closedMonths.length > 0 && <tr><th>{lastMonth < 12 ? "Managed period total" : "Through November"}</th>
-              <td>{closed === null ? "Unavailable" : money(closed)}</td>
-              <td>{processedEntries.length ? money(processedNet) : "—"}</td>
-              <td>—</td><td><PaymentMatch difference={difference} /></td><td>{paymentDifference(difference)}</td>
-            </tr>}
-            {difference !== null && difference !== 0 && closed !== null && <>
-              <tr><th>ACH reconciliation adjustment</th>
-                <td>{difference > 0 ? "+" : ""}{money(difference)}</td>
-                <td>—</td><td colSpan={3}>Reconciliation only</td>
-              </tr>
-              <tr><th>Reconciled through November</th>
-                <td>{money(closed + difference)}</td><td>{money(processedNet)}</td><td colSpan={3}>Matches ACH</td>
-              </tr>
-            </>}
-            {annualRounding !== null && annualRounding !== 0 && <tr>
-              <th>{Math.abs(annualRounding) <= 6 ? "Annual rounding adjustment" : "Annual statement difference"}</th>
-              <td>{annualRounding > 0 ? "+" : ""}{money(annualRounding)}</td><td>—</td><td colSpan={3}>Statement only</td>
-            </tr>}
-            <tr><th>Full-year statement total</th>
-              <td>{fullYear === null ? "Unavailable" : money(fullYear)}</td>
-              <td>—</td><td colSpan={3}>Portal statement total</td>
-            </tr>
-          </tfoot>
+          <thead><tr><th>Date</th><th>Transaction</th><th>Amount</th><th>Status</th></tr></thead>
+          <tbody>{transactions.map((entry, index) => <tr key={index}>
+            <td>{entry.date}</td><td>{entry.kind === "draft" ? "Draft" : "Payout"}</td>
+            <td>{money(entry.kind === "draft" ? -entry.amount : entry.amount)}</td><td>{entry.pending ? "Pending" : "Processed"}</td>
+          </tr>)}</tbody>
+          <tfoot><tr><th colSpan={2}>Net ACH received</th><td>{money(check.processedNet)}</td><td>Processed only</td></tr></tfoot>
         </table></div>;
       })}
     </details>, totalsTarget)}
   </>;
 }
 
-function PaymentMatch({ difference }: { difference: number | null }) {
-  if (difference === null) return "—";
-  const matches = difference === 0;
-  return <span className={`annual-payment-label ${matches ? "matched" : "review"}`}
-    role="img" aria-label={matches ? "Matches" : "Does not match"}>{matches ? "✓" : "✗"}</span>;
-}
-
-function paymentDifference(difference: number | null) {
-  return difference ? <span className={`annual-payment-label ${difference > 0 ? "review" : "matched"}`}>
-    {difference > 0 ? "Overpaid" : "Underpaid"} {money(Math.abs(difference))}
-  </span> : "—";
-}
-
 function OwnerPaymentCheck({ owner, check, waived = false, children }: { owner: string; check: ReturnType<typeof buildOwnerPaymentCheck>; waived?: boolean; children?: ReactNode }) {
   const { annual, december, decemberPending, difference, firstMonth, lastMonth, months, processedNet } = check;
+  const findings = months.flatMap(({ label, statement, net, transactions, landscaping }, index) => {
+    if (index + 1 < firstMonth || index + 1 > lastMonth || typeof statement !== "number") return [];
+    const expected = Math.round(statement * 100);
+    const pending = transactions.filter((entry) => entry.pending);
+    const pendingNet = pending.reduce((sum, entry) => sum + (entry.kind === "draft" ? -entry.amount : entry.amount), 0);
+    const delta = net + pendingNet - expected;
+    if (!delta && !pending.length) return [];
+    if (index === 11 && decemberPending && !transactions.length) {
+      return expected ? [`${label} · ${money(Math.abs(expected))} · No final ACH transaction recorded`] : [];
+    }
+    const reason = landscaping ? "Archived landscaping charge" : pending.length ? "Includes recorded pending ACH" :
+      transactions.length ? "Processed ACH differs from the statement. Cause needs verification." : "No completed ACH located.";
+    return [`${label} · ${delta ? `${money(Math.abs(delta))} ${delta > 0 ? "above" : "below"} statement` : "Matches including pending"} · ${reason}`];
+  });
   const label = difference === null ? "Payment check unavailable" : difference === 0 ? "✓ ACH matches"
     : check.reconciled ? "✓ ACH reconciled"
       : waived ? `✓ Overpayment waived ${money(difference)}`
@@ -351,13 +295,9 @@ function OwnerPaymentCheck({ owner, check, waived = false, children }: { owner: 
     {check.decemberCredit > 0
       ? <p>Adjustment/Credit (ACH already paid) {money(check.decemberCredit)} · December payout remaining {money(Math.round(Number(december) * 100) - check.decemberCredit)}</p>
       : check.reconciled && difference !== null && <p>Approved ACH reconciliation adjustment {money(difference)}</p>}
-    <ul>{months.filter(({ statement, net }, index) => index + 1 >= firstMonth && index + 1 <= lastMonth && (index !== 11 || !decemberPending) &&
-      typeof statement === "number" && Math.round(statement * 100) !== net).map(({ label, statement, net, transactions, landscaping }) =>
-      <li key={label}>{label} · Statement {money(Math.round(Number(statement) * 100))} · {
-        transactions.some((entry) => !entry.pending)
-          ? `ACH ${money(net)} (${transactions.filter((entry) => !entry.pending).map((entry) => entry.date).join(", ")})`
-          : "No completed ACH"
-      }{landscaping ? ` · ${money(landscaping)} landscaping on archived statement accounts for this difference` : ""}</li>)}</ul>
+    {findings.length > 0 && <ul aria-label="Monthly reconciliation findings">
+      {findings.map((finding) => <li key={finding}>{finding}</li>)}
+    </ul>}
     {children}
   </details>;
 }
