@@ -7,7 +7,8 @@ export function annualPaymentReceiptHtml(
   year: number,
   summary: Record<string, number | string>,
   entries: AnnualAchEntry[],
-  ownerName?: string
+  ownerName?: string,
+  includeJanuaryCloseout = false
 ) {
   const payment = buildOwnerPaymentCheck(year, summary, entries, ownerName);
   const net = (pending: boolean) => entries.filter((entry) => entry.pending === pending)
@@ -24,6 +25,9 @@ export function annualPaymentReceiptHtml(
   // Approved closeout for the former 7401 owner. Match both verified totals.
   const waivedRecovery = year === 2026 && /^v\s*(?:and|&)\s*c\s+llc$/i.test(ownerName?.trim() ?? "") &&
     processedNet === 875840 && outstanding === -4500 ? 4500 : 0;
+  const plannedJanuaryNet = includeJanuaryCloseout && year === 2026 && payment.decemberPending &&
+    !hasPending && !waivedRecovery && typeof payment.december === "number"
+    ? Math.round(payment.december * 100) - payment.decemberCredit : 0;
   const line = (label: string, value: string) => `<div data-annual-ach-receipt-row><dt>${label}</dt><dd>${value}</dd></div>`;
   return [
     line("ACH processed", hasProcessed ? money(processedNet / 100) : "—"),
@@ -35,6 +39,11 @@ export function annualPaymentReceiptHtml(
     payment.decemberCredit ? line("December payout remaining", money(Number(payment.december) - payment.decemberCredit / 100)) : "",
     hasPending ? line("Recorded pending ACH", money(pendingNet / 100)) : "",
     hasPending ? line("Ocean Vacations ACH total including recorded pending", money((processedNet + pendingNet) / 100)) : "",
+    plannedJanuaryNet ? line(plannedJanuaryNet < 0 ? "Planned ACH draft · Jan 5, 2027" : "Planned ACH payout · Jan 5, 2027",
+      money(plannedJanuaryNet / 100)) : "",
+    plannedJanuaryNet && hasProcessed ? line("Projected net ACH after Jan 5", money((processedNet + plannedJanuaryNet) / 100)) : "",
+    plannedJanuaryNet && outstanding !== null
+      ? line("Remaining balance after planned Jan 5 ACH", money((outstanding - plannedJanuaryNet) / 100)) : "",
     outstanding === null ? "" : line(decemberDraft ? "Calculated full-year ACH balance" : "Calculated ACH balance", money(outstanding / 100)),
     waivedRecovery ? line("Approved overpayment recovery waived", money(waivedRecovery / 100)) : "",
     waivedRecovery ? line("Closeout balance", money((outstanding! + waivedRecovery) / 100)) : "",

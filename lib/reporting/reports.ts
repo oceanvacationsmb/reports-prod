@@ -2285,7 +2285,8 @@ export function buildOwnerReport(
         </tr></tfoot></table></div>`
       : annualPerformance(owner.projectedRevenue || 0, summary.combinedGrossPayout);
     const paymentReceipt = annualPaymentReceiptHtml(year, annualSummary,
-      (entries || []).map((entry) => ({ ...entry, timestamp: dateValue(entry.date) })), recipient);
+      (entries || []).map((entry) => ({ ...entry, timestamp: dateValue(entry.date) })), recipient,
+      owner.type === "payout" && !/^eran maron$/i.test(owner.name.trim()));
     return {
       title: `${recipient} — Annual Owner Summary`,
       periodLabel: reportPeriod,

@@ -931,3 +931,19 @@ it("shows the approved 7401 waiver separately from processed ACH", () => {
   assert.match(receipt, /Closeout balance<\/dt><dd>\$0\.00/);
   assert.doesNotMatch(annualPaymentReceiptHtml(2026, { ownerPayout: 8713.41 }, entries, "V and C LLC"), /waived/);
 });
+
+it("projects the January 5 statement draft without adding it to processed ACH", () => {
+  const date = "12/07/2026";
+  const summary = { ownerPayout: 52025.69, statementMonth12: -545 };
+  const entries = [{ date, timestamp: dateValue(date), kind: "payout" as const, amount: 5257069, pending: false }];
+  const html = annualPaymentReceiptHtml(2026, summary, entries, "Chris", true);
+  assert.match(html, /ACH processed<\/dt><dd>\$52,570\.69/);
+  assert.match(html, /Planned ACH draft · Jan 5, 2027<\/dt><dd>-\$545\.00/);
+  assert.match(html, /Projected net ACH after Jan 5<\/dt><dd>\$52,025\.69/);
+  assert.match(html, /Remaining balance after planned Jan 5 ACH<\/dt><dd>\$0\.00/);
+  const jan5 = "01/05/2027";
+  const draft = { date: jan5, timestamp: dateValue(jan5), kind: "draft" as const, amount: 54500, pending: true };
+  assert.doesNotMatch(annualPaymentReceiptHtml(2026, summary, [...entries, draft], "Chris", true), /Planned ACH draft/);
+  assert.doesNotMatch(annualPaymentReceiptHtml(2026, summary, [...entries, { ...draft, pending: false }], "Chris", true), /Planned ACH draft/);
+  assert.doesNotMatch(annualPaymentReceiptHtml(2026, summary, entries, "Eran Maron"), /Planned ACH draft/);
+});
