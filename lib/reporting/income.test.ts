@@ -8,6 +8,19 @@ function close(actual: unknown, expected: number) {
   assert.ok(Math.abs(Number(actual) - expected) < 0.001, `${actual} is not within 0.001 of ${expected}`);
 }
 import { buildAdminIncomeData, buildOwnerReport, buildSummaryReport, layoutSavedStatement, layoutSavedMonthlyReport, restoreArchivedStatementInvoices } from "@/lib/reporting/reports";
+
+it("shows saved statement deductions as negatives and expense credits as positive", () => {
+  const fields = [["Gross Payout", "$1,960.00"], ["Cleaning", "$500.00"], ["Website Vrbo Fee", "$30.00"],
+    ["PMC", "$235.20"], ["Recurring Charges", "$0.00"], ["Expenses", "-$25.00"], ["Owner Payout", "$829.80"]];
+  const metrics = fields.map(([label, value]) => `<div class="metric"><span>${label}</span><strong>${value}</strong></div>`).join("");
+  const html = layoutSavedStatement(`<article class="report-document"><section class="metric-grid">${metrics}</section></article>`, 11);
+  assert.match(html, /Cleaning fees<\/dt><dd>-\$500\.00/);
+  assert.match(html, /VRBO\/Website Fee<\/dt><dd>-\$30\.00/);
+  assert.match(html, /PMC<\/dt><dd>-\$235\.20/);
+  assert.match(html, /Recurring charges<\/dt><dd>\$0\.00/);
+  assert.match(html, /Management Reimbursements<\/dt><dd>\$25\.00/);
+  assert.match(html, /Net To Owner<\/dt><dd>\$829\.80/);
+});
 import { ownerReportReservationQuery, reservationQueryForPeriod } from "@/lib/reporting/reservation-query";
 import { buildOwnerPaymentCheck, dateValue } from "@/lib/reporting/annual-source-import";
 import { ownerAnnualReportHtml, ownerStatementHtml, stripReportEditControls } from "@/lib/reporting/sanitize";

@@ -704,7 +704,11 @@ export function layoutSavedStatement(html: string, month: number, performance?: 
       ]);
       return `<dl class="payout-statement-lines payout-monthly-lines">${[...labels].flatMap(([key, label]) => {
         const value = saved.find(([, savedLabel]) => savedLabel.toLowerCase() === key)?.[2];
-        return value === undefined ? [] : [`<div><dt>${label}</dt><dd>${value}</dd></div>`];
+        if (value === undefined) return [];
+        const deduction = ["cleaning", "website vrbo fee", "pmc", "recurring charges", "expenses", "owner stay"].includes(key);
+        const amount = deduction && /^-?\$[\d,]+\.\d{2}$/.test(value)
+          ? formatMoney(-Number(value.replace(/[$,]/g, ""))) : value;
+        return [`<div><dt>${label}</dt><dd>${amount}</dd></div>`];
       }).join("")}</dl>`;
     });
   }
