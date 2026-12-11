@@ -870,3 +870,18 @@ it("reconciles Eran's locked draft totals and itemizes owner-level expenses", ()
   assert.match(report.html, /Owner-level expenses · Repair · Shared charge[^]*?<td>-\$666\.47<\/td><td>\$666\.47<\/td>/);
   assert.match(report.html, /<tfoot><tr><th scope="row">Total<\/th><td>—<\/td><td>\$11,626\.23<\/td><td>\$1,395\.15<\/td><td>\$2,500\.00<\/td><td>\$31\.09<\/td><td>-\$3,035\.18<\/td><td>\$6,961\.42<\/td>/);
 });
+
+it("uses the same saved May expense ledger in annual reports and the owner overview", () => {
+  const owner: OwnerLike = { name: "Example Owner", type: "payout", percent: 0.12, properties: ["Cottage A"] };
+  const lockedMonths = [{ year: 2026, month: 5, shareId: "may", depositRecorded: true,
+    totals: { netAccommodation: 0, pmc: 0, expenses: 150, recurringCharges: 0, ownerPayout: -150 },
+    expenses: [{ type: "Saved May adjustment", property: "Cottage A", amount: 150 }] }];
+  const expenses = [{ ownerId: "", year: 2026, month: 5, type: "Live-only adjustment", property: "Cottage A", amount: 12 }];
+  const annual = buildOwnerReport(owner, [], expenses, settings, { reportKey: "1099", year: 2026, current1099: true, lockedMonths });
+  const overview = buildOwnerReport(owner, [], expenses, settings, { reportKey: "statement", year: 2026, month: 5,
+    statementYearOverview: "owner", lockedMonths });
+  for (const html of [annual.html, overview.netReviewHtml || ""]) {
+    assert.match(html, /Saved May adjustment/i);
+    assert.doesNotMatch(html, /Live-only adjustment/i);
+  }
+});

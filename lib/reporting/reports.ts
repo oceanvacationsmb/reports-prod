@@ -1569,12 +1569,36 @@ function annualExpenseLedger(label: string, items: ExpenseLike[], recipientCopy:
       <tfoot><tr><th scope="row">Totals</th><td></td><td>${formatMoney(total)}</td>${showInvoice ? "<td></td>" : ""}</tr></tfoot></table></div>${recipientCopy ? "</section>" : "</details>"}`;
 }
 
-function current1099Receipt(owner: OwnerLike, rows: CalculatedReservation[], expenses: ExpenseLike[], year: number, statementTotals: Record<string, number>, firstMonth: number, lastMonth: number, recipientCopy = false) {
+function statementExpenseLedger(year: number, month: number, current: ExpenseLike[], locked?: FinalMonthInput): ExpenseLike[] {
+  if (!locked) return current;
+  const archived = statementSnapshotExpenses(locked.htmlSnapshot || "", year, month);
+  const saved = locked.expenses?.length || locked.totals.expenses === 0
+    ? (locked.expenses ?? []).map((line) => ({ ...line, ownerId: "", year, month }))
+    : archived;
+  return saved.map((line) => {
+    if (line.invoiceUrl) return line;
+    const links = new Set([...archived, ...current].filter((expense) =>
+      (expense.property === line.property || samePerformanceProperty(expense.property, line.property)) &&
+      expense.type === line.type && Math.round(expense.amount * 100) === Math.round(line.amount * 100) &&
+      (expense.notes || "") === (line.notes || "") && (expense.vendor || "") === (line.vendor || ""))
+      .map((expense) => safeHttpUrl(expense.invoiceUrl)).filter(Boolean));
+    return { ...line, invoiceUrl: links.size === 1 ? [...links][0] : "" };
+  });
+}
+
+function statementRecurringLedger(year: number, month: number, locked: FinalMonthInput): ExpenseLike[] {
+  return (locked.recurring ?? []).map((line) => ({
+    ownerId: "", year, month, type: line.label, property: line.property || "Recurring", amount: line.amount
+  }));
+}
+
+function current1099Receipt(owner: OwnerLike, rows: CalculatedReservation[], expenses: ExpenseLike[], year: number, statementTotals: Record<string, number>, firstMonth: number, lastMonth: number, recipientCopy = false, locks: FinalMonthInput[] = []) {
   const guests = rows.filter((row) => !row.isOwnerStay);
   const ownerStays = rows.filter((row) => row.isOwnerStay).reduce((sum, row) => sum + ownerStayCharge(row), 0);
   const period = periodFromRequest({ reportKey: "1099", year });
   const recurring = recurringExpenses(owner, period.startDate, period.endDate, true)
-    .filter((charge) => charge.month >= firstMonth && charge.month <= lastMonth);
+    .filter((charge) => charge.month >= firstMonth && charge.month <= lastMonth && !locks.some((lock) => lock.month === charge.month))
+    .concat(locks.flatMap((lock) => statementRecurringLedger(year, lock.month, lock)));
   const total = totals(guests, expenses, recurring, ownerStays);
   const isDraft = owner.type === "draft";
   const ownerPayout = isDraft ? -statementTotals.draftDue : statementTotals.ownerPayout;
@@ -2198,8 +2222,10 @@ export function buildOwnerReport(
     const year = request.year || new Date().getUTCFullYear();
     const { firstMonth, lastMonth } = ownerManagementWindow(owner, year);
     const inScope = (month: number) => month >= firstMonth && month <= lastMonth;
-    const inScopeExpenses = filteredExpenses.filter((expense) => inScope(expense.month));
     const inScopeLocks = (request.lockedMonths || []).filter((entry) => entry.year === year && inScope(entry.month));
+    const inScopeExpenses = Array.from({ length: lastMonth - firstMonth + 1 }, (_, index) => firstMonth + index)
+      .flatMap((month) => statementExpenseLedger(year, month, filteredExpenses.filter((expense) => expense.month === month),
+        inScopeLocks.find((entry) => entry.month === month)));
     const monthSummaries = Array.from({ length: 12 }, (_, index) => {
       const month = index + 1;
       if (!inScope(month)) return {};
@@ -2212,7 +2238,7 @@ export function buildOwnerReport(
     const statementTotals = approvedYenAnnualTerms(owner, year, sumStatementMonths(monthSummaries, [
       "netAccommodation", "pmc", "expenses", "recurringCharges", "ownerStay", payoutKey
     ]));
-    const { body, ledgers, summary, directVrboDeposit, internalPaf } = current1099Receipt(owner, reportRows, inScopeExpenses, year, statementTotals, firstMonth, lastMonth, request.annualRecipientCopy);
+    const { body, ledgers, summary, directVrboDeposit, internalPaf } = current1099Receipt(owner, reportRows, inScopeExpenses, year, statementTotals, firstMonth, lastMonth, request.annualRecipientCopy, inScopeLocks);
     const monthlyNet = monthSummaries.map((statement) =>
       (owner.type === "draft" ? -1 : 1) * Math.round(Number(statement[payoutKey] || 0) * 100) / 100);
     const reportPeriod = `January 1 – December 31, ${year}`;
@@ -2510,24 +2536,10 @@ export function buildOwnerReport(
         const monthPeriod = periodFromRequest({ reportKey: "statement", year, month });
         const monthStart = monthPeriod.startDate < management.startDate ? management.startDate : monthPeriod.startDate;
         const monthEnd = monthPeriod.endDate > management.endDate ? management.endDate : monthPeriod.endDate;
-        const savedExpenses = locked ? statementSnapshotExpenses(locked.htmlSnapshot || "", year, month) : [];
         const currentExpenses = filterExpenses(rawExpenses, request, monthStart, monthEnd);
-        const matchingInvoice = (line: ExpenseLike, candidates: ExpenseLike[]) => {
-          const links = new Set(candidates.filter((expense) =>
-            (expense.property === line.property || samePerformanceProperty(expense.property, line.property)) &&
-            expense.type === line.type && Math.round(expense.amount * 100) === Math.round(line.amount * 100) &&
-            (expense.notes || "") === (line.notes || "") && (expense.vendor || "") === (line.vendor || ""))
-            .map((expense) => safeHttpUrl(expense.invoiceUrl)).filter(Boolean));
-          return links.size === 1 ? [...links][0] : "";
-        };
-        const lockedExpenses = locked?.expenses?.length
-          ? locked.expenses.map((line) => ({ ...line, ownerId: "", year, month }))
-          : savedExpenses;
-        expenses.push(...(locked ? lockedExpenses.map((line) => ({
-          ...line, invoiceUrl: line.invoiceUrl || matchingInvoice(line, savedExpenses) || matchingInvoice(line, currentExpenses)
-        })) : currentExpenses));
+        expenses.push(...statementExpenseLedger(year, month, currentExpenses, locked));
         charges.push(...(locked
-          ? (locked.recurring ?? []).map((line) => ({ ownerId: "", year, month, type: line.label, property: line.property || "Recurring", amount: line.amount }))
+          ? statementRecurringLedger(year, month, locked)
           : recurringExpenses(owner, monthStart, monthEnd, true)));
       }
       netReviewHtml = annualExpenseLedger("Property Expenses", expenses.filter((line) => line.amount !== 0 || safeHttpUrl(line.invoiceUrl)), true) +

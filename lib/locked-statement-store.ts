@@ -274,6 +274,12 @@ export async function findFinalStatement(ownerId: string, year: number, month: n
   return doc ? toFinalStatement(doc) : null;
 }
 
+export async function assertEditableExpenseMonth(ownerId: string, year: number, month: number) {
+  if (await findFinalStatement(ownerId, year, month)) {
+    throw Object.assign(new Error("Unlock this monthly statement before changing its expenses, then approve it again."), { status: 409 });
+  }
+}
+
 export async function statementAvailability(ownerId: string, year: number, month: number) {
   await connectDb();
   const doc = asPlain(await LockedStatement.findOne({ ownerId, year, month }).lean()) as Record<string, unknown> | null;
