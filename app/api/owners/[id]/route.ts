@@ -30,6 +30,7 @@ const patchSchema = z.object({
   email: z.string().optional(),
   type: z.enum(["draft", "payout", "split"]).optional(),
   percent: z.coerce.number().optional(),
+  managementStartMonth: z.string().regex(/^(?:\d{4}-(?:0[1-9]|1[0-2]))?$/).optional(),
   projectedRevenue: z.number().finite().nonnegative().optional(),
   propertyRevenueProjections: z.array(z.object({
     property: z.string().trim().min(1), amount: z.number().finite().nonnegative()

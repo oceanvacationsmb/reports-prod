@@ -29,6 +29,7 @@ const ownerSchema = z.object({
   email: z.string().optional().default(""),
   type: z.enum(["draft", "payout", "split"]).default("draft"),
   percent: z.coerce.number().default(0),
+  managementStartMonth: z.string().regex(/^(?:\d{4}-(?:0[1-9]|1[0-2]))?$/).optional(),
   projectedRevenue: z.number().finite().nonnegative().optional(),
   propertyRevenueProjections: z.array(z.object({
     property: z.string().trim().min(1), amount: z.number().finite().nonnegative()

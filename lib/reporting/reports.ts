@@ -1,6 +1,7 @@
 import { stripStatementOverview } from "@/lib/reporting/sanitize";
 import { hasFullYearPropertyProgress, ownerGrossSummaryVisible, ownerReservationGrossVisible } from "@/lib/owner-report-visibility";
 import crypto from "crypto";
+import { ownerSchedule } from "@/lib/reporting/owner-schedule";
 import type { AppSettings, CalculatedReservation, ExpenseLike, NormalizedReservation, OwnerLike, PropertyLike, ReportKey } from "@/lib/types";
 import { calculateReservation, pmcPercent } from "@/lib/reporting/formulas";
 import { griAssignedProperties, ownerPortalProperties, reportPropertyChoices, sameProperty } from "@/lib/reporting/report-options";
@@ -241,6 +242,11 @@ function overlaps(startA: string, endA: string, startB: string, endB: string) {
 }
 
 export function recurringExpenses(owner: OwnerLike, startDate: string, endDate: string, applyStatementOverrides = false) {
+  const { startMonth, ranges } = ownerSchedule(owner);
+  if (startMonth && startDate < `${startMonth}-01`) {
+    startDate = `${startMonth}-01`;
+    if (startDate > endDate) return [];
+  }
   const charges: ExpenseLike[] = [];
   const start = parseDate(startDate);
   const end = parseDate(endDate);
@@ -307,20 +313,18 @@ export function recurringExpenses(owner: OwnerLike, startDate: string, endDate: 
     });
   }
 
-  for (const [index, charge] of (owner.dateRangeRecurringCharges || []).entries()) {
+  for (const [index, charge] of ranges.entries()) {
     for (const period of charge.schedule ? recurringMonths : [{ year, month }]) {
       const monthStart = new Date(Date.UTC(period.year, period.month - 1, 1)).toISOString().slice(0, 10);
       const monthEnd = new Date(Date.UTC(period.year, period.month, 0)).toISOString().slice(0, 10);
       const periodStart = charge.schedule && monthStart > startDate ? monthStart : startDate;
       const periodEnd = charge.schedule && monthEnd < endDate ? monthEnd : endDate;
-      const from = charge.startDate.slice(5);
-      const through = charge.endDate.slice(5);
-      const firstDay = periodStart.slice(5);
-      const lastDay = periodEnd.slice(5);
+      const from = Number(charge.startDate.slice(5, 7));
+      const through = Number(charge.endDate.slice(5, 7));
       const applies = charge.schedule === "annual"
         ? from <= through
-          ? from <= lastDay && firstDay <= through
-          : from <= lastDay || firstDay <= through
+          ? from <= period.month && period.month <= through
+          : from <= period.month || period.month <= through
         : overlaps(charge.startDate, charge.endDate, periodStart, periodEnd);
       if (!applies) continue;
       charges.push({
@@ -331,7 +335,7 @@ export function recurringExpenses(owner: OwnerLike, startDate: string, endDate: 
         amount: charge.amount,
         ...period,
         vendor: "Recurring",
-        notes: charge.schedule === "annual" ? `${from} to ${through} each year` : `${charge.startDate} to ${charge.endDate}`
+        notes: charge.schedule === "annual" ? `${monthLabels[from - 1]} to ${monthLabels[through - 1]} each year` : `${charge.startDate} to ${charge.endDate}`
       });
     }
   }
@@ -342,7 +346,7 @@ export function recurringExpenses(owner: OwnerLike, startDate: string, endDate: 
     recurringCharges: owner.recurringCharges || [],
     monthlyRecurringCharges: owner.monthlyRecurringCharges || [],
     specificDateRecurringCharges: owner.specificDateRecurringCharges || [],
-    dateRangeRecurringCharges: owner.dateRangeRecurringCharges || []
+    dateRangeRecurringCharges: ranges
   };
   return charges.flatMap((charge) => {
     const [kind, index] = charge._id!.split(":");
@@ -1461,9 +1465,15 @@ const annualManagementStarts: Record<string, string> = {
 
 function ownerManagementWindow(owner: OwnerLike, year: number) {
   const archived = archivedManagementMonths(owner.name, year) ?? archivedManagementMonths(owner.w9LegalName || "", year);
+  const { startMonth } = ownerSchedule(owner);
+  if (startMonth && startMonth > `${year}-12`) {
+    return { firstMonth: 13, lastMonth: 12, startDate: `${startMonth}-01`, endDate: `${year}-12-31` };
+  }
   const configured = annualManagementStarts[owner.name.trim().toLowerCase()];
   const start = configured?.startsWith(`${year}-`) ? configured : undefined;
-  const firstMonth = archived?.firstMonth ?? (start ? Number(start.slice(5, 7)) : 1);
+  const firstMonth = Math.max(archived?.firstMonth ?? 1, startMonth
+    ? startMonth.startsWith(`${year}-`) ? Number(startMonth.slice(5)) : 1
+    : archived?.firstMonth ?? (start ? Number(start.slice(5, 7)) : 1));
   const lastMonth = archived?.lastMonth ?? 12;
   const first = periodFromRequest({ reportKey: "statement", year, month: firstMonth });
   const last = periodFromRequest({ reportKey: "statement", year, month: lastMonth });
@@ -2099,7 +2109,7 @@ export function buildOwnerReport(
     rawExpenses = rawExpenses.filter((expense) => ["", "owner", "recurring"].includes(lower(expense.property).trim()) ||
       ownerStatementPropertyVisible(owner, expense.property));
   }
-  const managed = request.reportKey === "statement" || (request.reportKey === "1099" && request.current1099)
+  const managed = ownerSchedule(owner).startMonth || request.reportKey === "statement" || (request.reportKey === "1099" && request.current1099)
     ? ownerManagementWindow(owner, Number(period.startDate.slice(0, 4))) : undefined;
   const startDate = managed && managed.startDate > period.startDate ? managed.startDate : period.startDate;
   const endDate = managed && managed.endDate < period.endDate ? managed.endDate : period.endDate;
@@ -2826,7 +2836,9 @@ function incomeRowsForPeriod(
     const ownerId = String(owner._id || owner.id || "");
     const year = Number(period.startDate.slice(0, 4));
     if (isFormer11315Owner(owner.name) && year !== 2026) continue;
-    const managed = archivedManagementMonths(owner.name, year);
+    const managed = ownerSchedule(owner).startMonth
+      ? ownerManagementWindow(owner, year)
+      : archivedManagementMonths(owner.name, year);
     if (managed) ownershipPeriods.set(ownerId, managed);
     if (managed && request.month && (request.month < managed.firstMonth || request.month > managed.lastMonth)) continue;
     const management = managed ? ownerManagementWindow(owner, year) : undefined;
@@ -2943,7 +2955,7 @@ export function buildSummaryReport(
   const period = periodFromRequest(request);
   const rows = owners.map((owner) => {
     const ownerId = String(owner._id || owner.id || "");
-    const managed = request.summaryView === "ach" ? ownerManagementWindow(owner, Number(period.startDate.slice(0, 4))) : undefined;
+    const managed = ownerSchedule(owner).startMonth || request.summaryView === "ach" ? ownerManagementWindow(owner, Number(period.startDate.slice(0, 4))) : undefined;
     const start = managed && managed.startDate > period.startDate ? managed.startDate : period.startDate;
     const end = managed && managed.endDate < period.endDate ? managed.endDate : period.endDate;
     const calculated = calculateRows(filterRows(reservationsByOwner.get(ownerId) || [], request, start, end), owner, settings, request);

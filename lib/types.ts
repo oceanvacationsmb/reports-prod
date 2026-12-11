@@ -39,6 +39,7 @@ export type CleaningCap = {
 
 export type OwnerLike = {
   archived?: boolean;
+  managementStartMonth?: string;
   projectedRevenue?: number;
   propertyRevenueProjections?: { property: string; amount: number }[];
   _id?: string;

@@ -104,6 +104,7 @@ const ownerSchema = new Schema(
     email: { type: String, default: "", trim: true },
     type: { type: String, enum: ["draft", "payout", "split"], required: true, default: "draft" },
     percent: { type: Number, default: 0 },
+    managementStartMonth: { type: String },
     projectedRevenue: { type: Number, min: 0, default: 0 },
     propertyRevenueProjections: {
       type: [{ _id: false, property: { type: String, required: true }, amount: { type: Number, min: 0, required: true } }],

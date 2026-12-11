@@ -48,3 +48,24 @@ test("adjusting or removing a recurring charge only changes its statement month"
   assert.equal(statement.filter((row) => row.type === "Pest control").length, 11);
   assert.equal(recurringExpenses(adjusted, start, end).find((row) => row.month === 11 && row.type === "Pool cleaning")?.amount, 150);
 });
+
+test("120-14 starts in January 2027 and bills one pool rate per month", () => {
+  const account: OwnerLike = {
+    name: "120-14-Lora Sullins",
+    type: "draft",
+    recurringCharges: [{ label: "Pest Control", amount: 50 }],
+    dateRangeRecurringCharges: [
+      { label: "Pool Cleaning", amount: 150, startDate: "2026-11-01", endDate: "2027-02-28", schedule: "monthly" },
+      { label: "Pool Cleaning", amount: 250, startDate: "2026-03-31", endDate: "2027-10-31", schedule: "monthly" }
+    ]
+  };
+  assert.deepEqual(recurringExpenses(account, "2026-01-01", "2026-12-31", true), []);
+  for (const year of [2027, 2028]) {
+    const charges = recurringExpenses(account, `${year}-01-01`, `${year}-12-31`, true);
+    for (let month = 1; month <= 12; month++) {
+      const monthly = charges.filter((row) => row.month === month);
+      assert.equal(monthly.length, 2);
+      assert.equal(monthly.reduce((sum, row) => sum + row.amount, 0), month >= 3 && month <= 10 ? 300 : 200);
+    }
+  }
+});

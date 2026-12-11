@@ -40,6 +40,7 @@ import { Closeouts } from "@/components/Closeouts";
 import { LegacyReportArchive } from "@/components/LegacyReportArchive";
 import { AnnualDocuments } from "@/components/AnnualDocuments";
 import { EranCleaningPaymentControl } from "@/components/EranCleaningPayment";
+import { ownerSchedule } from "@/lib/reporting/owner-schedule";
 import type { CleaningPaymentSplit } from "@/lib/eran-cleaning";
 import { OwnerPasswordCopy } from "@/components/OwnerPasswordCopy";
 import { OwnerMessenger } from "@/components/OwnerMessenger";
@@ -65,6 +66,7 @@ type Owner = {
   mailingAddress?: string;
   phone?: string;
   w9LegalName?: string;
+  managementStartMonth?: string;
   projectedRevenue?: number;
   propertyRevenueProjections?: { property: string; amount: number }[];
   w9BusinessName?: string;
@@ -90,7 +92,7 @@ type Owner = {
   recurringCharges?: unknown[];
   monthlyRecurringCharges?: unknown[];
   specificDateRecurringCharges?: unknown[];
-  dateRangeRecurringCharges?: unknown[];
+  dateRangeRecurringCharges?: import("@/lib/types").DateRangeCharge[];
 };
 
 type Expense = {
@@ -275,6 +277,7 @@ const emptyOwnerForm = {
   email: "",
   type: "draft",
   percent: "0",
+  managementStartMonth: "",
   projectedRevenue: "",
   propertyRevenueProjections: {} as Record<string, string>,
   splitOwnerPercent: "0",
@@ -829,6 +832,7 @@ export function DashboardApp({ user }: { user: SessionUser }) {
   }
 
   function ownerToForm(owner: Owner) {
+    const schedule = ownerSchedule(owner);
     return {
       name: owner.name || "",
       portalGreetingName: owner.portalGreetingName || "",
@@ -840,6 +844,7 @@ export function DashboardApp({ user }: { user: SessionUser }) {
       email: owner.email || "",
       type: owner.type || "draft",
       percent: String(storedPmcFraction(owner.percent)),
+      managementStartMonth: schedule.startMonth,
       projectedRevenue: owner.projectedRevenue ? String(owner.projectedRevenue) : "",
       propertyRevenueProjections: Object.fromEntries((owner.propertyRevenueProjections || []).map(({ property, amount }) => [property, String(amount)])),
       splitOwnerPercent: String(owner.splitOwnerPercent || 0),
@@ -853,7 +858,7 @@ export function DashboardApp({ user }: { user: SessionUser }) {
       recurringCharges: stringify(owner.recurringCharges),
       monthlyRecurringCharges: stringify(owner.monthlyRecurringCharges),
       specificDateRecurringCharges: stringify(owner.specificDateRecurringCharges),
-      dateRangeRecurringCharges: stringify(owner.dateRangeRecurringCharges),
+      dateRangeRecurringCharges: stringify(schedule.ranges),
       cleaningCaps: stringify(owner.cleaningCaps),
       taxFlags: new Set(Object.entries(owner.taxFlags || {}).filter(([, enabled]) => enabled).map(([flag]) => flag))
     };
@@ -899,6 +904,7 @@ export function DashboardApp({ user }: { user: SessionUser }) {
         email: ownerForm.email,
         type: ownerForm.type,
         percent: pmcFractionFromInput(ownerForm.percent),
+        managementStartMonth: ownerForm.managementStartMonth,
         projectedRevenue: Number(ownerForm.projectedRevenue),
         propertyRevenueProjections: Object.entries(ownerForm.propertyRevenueProjections)
           .filter(([property, amount]) => amount !== "" && projectionProperties.some((name) => sameProperty(property, name)))
@@ -3048,6 +3054,10 @@ export function DashboardApp({ user }: { user: SessionUser }) {
                   <CircleDollarSign size={18} />
                   <h3>Fees and recurring charges</h3>
                 </div>
+                <label>First management month
+                  <input type="month" value={ownerForm.managementStartMonth}
+                    onChange={(event) => setOwnerForm({ ...ownerForm, managementStartMonth: event.target.value })} />
+                </label>
 
                 <div className="charge-section">
                   <div className="charge-heading">
@@ -3110,8 +3120,8 @@ export function DashboardApp({ user }: { user: SessionUser }) {
 
                 <div className="charge-section">
                   <div className="charge-heading">
-                    <strong>Date range recurring</strong>
-                    <button className="secondary-action small" type="button" onClick={() => addArrayRow("dateRangeRecurringCharges", { startDate: "", endDate: "", label: "", amount: 0, schedule: "monthly" })}>
+                    <strong>Seasonal and date range charges</strong>
+                    <button className="secondary-action small" type="button" onClick={() => addArrayRow("dateRangeRecurringCharges", { startDate: "", endDate: "", label: "", amount: 0, schedule: "annual" })}>
                       <Plus size={16} />
                       Add
                     </button>
@@ -3121,25 +3131,25 @@ export function DashboardApp({ user }: { user: SessionUser }) {
                       <details>
                         <summary>{charge.startDate && charge.endDate
                           ? charge.schedule === "annual"
-                            ? `${charge.startDate.slice(5).replace("-", "/")} to ${charge.endDate.slice(5).replace("-", "/")}`
+                            ? `${months[Number(charge.startDate.slice(5, 7)) - 1]} to ${months[Number(charge.endDate.slice(5, 7)) - 1]} each year`
                             : `${charge.startDate} to ${charge.endDate}`
                           : "Choose dates"}</summary>
                         <fieldset>
                           <legend>Charge date range</legend>
                           {charge.schedule === "annual" ? (
                             <>
-                              <label>Season starts
-                                <input required inputMode="numeric" placeholder="MM/DD" pattern="(0[1-9]|1[0-2])/(0[1-9]|[12][0-9]|3[01])"
-                                  value={charge.startDate?.slice(5).replace("-", "/") || ""}
-                                  onChange={(event) => updateArrayField("dateRangeRecurringCharges", index, "startDate",
-                                    `${charge.startDate?.slice(0, 4) || "2000"}-${event.target.value.replace("/", "-")}`)} />
-                              </label>
-                              <label>Season ends
-                                <input required inputMode="numeric" placeholder="MM/DD" pattern="(0[1-9]|1[0-2])/(0[1-9]|[12][0-9]|3[01])"
-                                  value={charge.endDate?.slice(5).replace("-", "/") || ""}
-                                  onChange={(event) => updateArrayField("dateRangeRecurringCharges", index, "endDate",
-                                    `${charge.endDate?.slice(0, 4) || "2000"}-${event.target.value.replace("/", "-")}`)} />
-                              </label>
+                              {(["startDate", "endDate"] as const).map((field) => (
+                                <label key={field}>{field === "startDate" ? "First month" : "Last month"}
+                                  <select required value={charge[field]?.slice(5, 7) || ""}
+                                    onChange={(event) => updateArrayField("dateRangeRecurringCharges", index, field,
+                                      event.target.value ? `2000-${event.target.value}-01` : "")}>
+                                    <option value="">Choose month</option>
+                                    {months.map((month, monthIndex) => (
+                                      <option key={month} value={String(monthIndex + 1).padStart(2, "0")}>{month}</option>
+                                    ))}
+                                  </select>
+                                </label>
+                              ))}
                             </>
                           ) : (
                             <>
