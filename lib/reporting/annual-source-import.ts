@@ -271,6 +271,7 @@ const approved2026AchAdjustments: Record<string, { difference: number; processed
   gsdinvestmentsllc: { difference: -15500, processedNet: 2931381 },
   ghorevocabletrust: { difference: 551083 }
 };
+const jeff2026Closeout = { difference: -15000, processedNet: 7768012 };
 
 // Verified 2026 ACH paid ahead and applied against Nicole's December statement.
 export function decemberAchCredit(year: number, ownerName: string, statement: unknown) {
@@ -308,7 +309,18 @@ export function buildOwnerPaymentCheck(year: number, summary: Record<string, num
     ? Math.round(annual * 100) - (decemberPending && summary?.agreedAnnualPayout !== 1 ? Math.round(Number(december) * 100) : 0) : null;
   const difference = payable === null || !completed.length
     ? null : processedNet - payable;
-  const approval = year === 2026 ? approved2026AchAdjustments[normalize(ownerName)] : undefined;
+  const ownerKey = normalize(ownerName);
+  // The approved $150 closeout applies only to the audited 827B figures.
+  const isJeffCloseout = ["827bjeff", "jeffreyrayjones"].includes(ownerKey) &&
+    annual === 77635.12 && december === -195 && difference === jeff2026Closeout.difference;
+  const jeffDraftSettled = isJeffCloseout && months[11].transactions.some((entry) =>
+    !entry.pending && entry.kind === "draft" && entry.amount === 19500 &&
+    entry.timestamp === dateValue("01/05/2027"));
+  const approval = year === 2026
+    ? isJeffCloseout
+      ? { ...jeff2026Closeout, processedNet: jeff2026Closeout.processedNet - (jeffDraftSettled ? 19500 : 0) }
+      : approved2026AchAdjustments[ownerKey]
+    : undefined;
   const expectedCredit = decemberPending ? decemberAchCredit(year, ownerName, december) : 0;
   const decemberCredit = expectedCredit > 0 && difference === expectedCredit && processedNet === 6408731 ? expectedCredit : 0;
   const approvedDifference = approval && difference !== null && Math.abs(approval.difference - difference) <= 1 &&

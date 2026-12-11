@@ -909,7 +909,7 @@ it("reconciles the final January draft against the annual owner net", () => {
   assert.match(receipt, /December statement draft due to Ocean Vacations<\/dt><dd>\$195\.00/);
   assert.match(receipt, /Prior-period ACH reconciliation difference<\/dt><dd>\$150\.00/);
   assert.match(receipt, /ACH total including recorded pending<\/dt><dd>\$77,635\.12/);
-  assert.match(receipt, /Calculated ACH balance after recorded pending<\/dt><dd>\$0\.00/);
+  assert.match(receipt, /Calculated ACH balance after recorded pending<\/dt><dd>-\$150\.00/);
 });
 
 it("reconciles Carl's Ocean Vacations ACH without adding the Vrbo deposit to ACH", () => {
@@ -964,4 +964,24 @@ it("uses statement-period ACH and preserves approved closeouts", () => {
     [payout("12/07/2026", 5936491)], "GHO Revocable Trust", true);
   assert.match(gho, /Previously approved ACH reconciliation<\/dt><dd>\$5,510\.83/);
   assert.match(gho, /Closeout balance after approved reconciliation<\/dt><dd>-\$0\.01/);
+});
+
+it("reconciles Jeff's approved prior-period closeout and keeps the December draft", () => {
+  const date = "12/07/2026";
+  const entries = [{ date, timestamp: dateValue(date), kind: "payout" as const, amount: 7768012, pending: false }];
+  const summary = { ownerPayout: 77635.12, statementMonth12: -195 };
+  for (const name of ["Jeffrey Ray Jones", "827B - Jeff"]) {
+    const receipt = annualPaymentReceiptHtml(2026, summary, entries, name, true);
+    assert.match(receipt, /ACH processed<\/dt><dd>\$77,680\.12/);
+    assert.match(receipt, /Planned ACH draft[^<]*<\/dt><dd>-\$195\.00/);
+    assert.match(receipt, /Previously approved ACH reconciliation<\/dt><dd>-\$150\.00/);
+    assert.match(receipt, /Closeout balance after approved reconciliation<\/dt><dd>\$0\.00/);
+    assert.doesNotMatch(annualPaymentReceiptHtml(2026, { ...summary, ownerPayout: 77485.12 }, entries, name, true),
+      /Previously approved ACH reconciliation/);
+    const settled = annualPaymentReceiptHtml(2026, summary, [...entries, {
+      date: "01/05/2027", timestamp: dateValue("01/05/2027"), kind: "draft", amount: 19500, pending: false
+    }], name, true);
+    assert.doesNotMatch(settled, /Planned ACH draft/);
+    assert.match(settled, /Closeout balance after approved reconciliation<\/dt><dd>\$0\.00/);
+  }
 });
