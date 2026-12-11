@@ -1682,11 +1682,11 @@ function current1099Receipt(owner: OwnerLike, rows: CalculatedReservation[], exp
     ${receiptLine(directVrboOwnerNet === null ? "Owner-stay cleaning" : "Owner Stay Cleaning", formatMoney(-statementTotals.ownerStay || 0))}
     ${statementTotals.annualAdjustment ? receiptLine("Agreed Payout Adjustment", formatMoney(statementTotals.annualAdjustment)) : ""}
   </dl><dl>
-    ${receiptLine(isDraft ? "Owner net payout / draft" : directVrboOwnerNet === null ? "Owner net" : "Net To Owner From Ocean Vacations", formatMoney(ownerPayout), true)}
     ${directVrboOwnerNet === null ? "" : `
       ${receiptLine("Vrbo Direct Deposit Paid To Owner", formatMoney(directVrboDeposit!))}
       ${receiptLine("Total Net To Owner (incl. VRBO)", formatMoney(totalWithDirectVrbo(ownerPayout, directVrboDeposit!)), true)}
     `}
+    ${receiptLine(isDraft ? "Owner net payout / draft" : directVrboOwnerNet === null ? "Owner net" : "Net To Owner From Ocean Vacations", formatMoney(ownerPayout), true)}
     <!-- annual-ach-summary -->
   </dl>${directVrboOwnerNet === null ? "" : vrboCleaningPaymentNote}${internalFee ? `<!-- annual-admin-paf-start --><div class="annual-admin-paf"><strong>PAF</strong> ${formatMoney(bookingFeeDifference / 100)}
     <small>Original fees ${formatMoney(previousBookingFeeCents / 100)} · PAF added ${formatMoney(bookingFeeDifference / 100)} · Displayed fees ${formatMoney(groupedBookingFeeCents / 100)}</small></div><!-- annual-admin-paf-end -->` : ""}</section>

@@ -402,7 +402,7 @@ it("reconciles the annual receipt to processed ACH without showing payment excep
   assert.doesNotMatch(receipt, /Amount due|Overpaid|Underpaid|OVP|UDP/i);
   const over = annualPaymentReceiptHtml(2026, summary, [{ ...payment, amount: 1618518 }], "Yen C. French");
   assert.match(over, /Remaining ACH balance after pending<\/dt><dd>\$0\.00/);
-  assert.match(over, /Final ACH draft pending · effective Jan 5, 2027<\/dt><dd>-\$145\.00/);
+  assert.match(over, /Final ACH draft pending \(overpayment recovery\) · effective Jan 5, 2027<\/dt><dd>-\$145\.00/);
   assert.doesNotMatch(over, /Amount due|Overpaid|Underpaid|OVP|UDP/i);
 });
 
@@ -478,7 +478,7 @@ it("includes Carl's direct Vrbo payment in 2026 property performance without cha
     reportKey: "1099", year: 2026, current1099: true, annualAchEntries: []
   });
   assert.equal(annualReport.summary.ownerPayout, Math.round(managementNet * 100) / 100);
-  assert.match(annualReport.html, /Net To Owner From Ocean Vacations[\s\S]*?<dt>Vrbo Direct Deposit Paid To Owner<\/dt><dd>\$2,527\.87<\/dd><\/div>\s*<div[^>]*><dt>Total Net To Owner/);
+  assert.match(annualReport.html, /<dt>Vrbo Direct Deposit Paid To Owner<\/dt><dd>\$2,527\.87<\/dd><\/div>\s*<div[^>]*><dt>Total Net To Owner[\s\S]*?Net To Owner From Ocean Vacations/);
   assert.doesNotMatch(annualReport.html, /Net To Owner From VRBO \(After Cleaning\)/);
   assert.match(annualLines, /Management Reimbursements<\/dt><dd>\$0\.00/);
   assert.match(annualReport.html, /Management Reimbursements<\/dt><dd>\$0\.00/);
@@ -891,7 +891,17 @@ it("reconciles the final January draft against the annual owner net", () => {
   const date = "12/05/2026";
   const receipt = annualPaymentReceiptHtml(2026, { ownerPayout: 77635.12, statementMonth12: -195 },
     [{ date, timestamp: dateValue(date), kind: "payout", amount: 7768012, pending: false }], "Jeffrey Ray Jones");
-  assert.match(receipt, /Final ACH draft pending · effective Jan 5, 2027<\/dt><dd>-\$45\.00/);
+  assert.match(receipt, /Final ACH draft pending \(overpayment recovery\) · effective Jan 5, 2027<\/dt><dd>-\$45\.00/);
   assert.match(receipt, /ACH total including pending<\/dt><dd>\$77,635\.12/);
   assert.match(receipt, /Remaining ACH balance after pending<\/dt><dd>\$0\.00/);
+});
+
+it("reconciles Carl's Ocean Vacations ACH without adding the Vrbo deposit to ACH", () => {
+  const date = "12/05/2026";
+  const html = annualPaymentReceiptHtml(2026, { ownerPayout: 51739.18, statementMonth12: -45.01, directVrboDeposit: 2527.87 },
+    [{ date, timestamp: dateValue(date), kind: "payout", amount: 5178419, pending: false }], "Carl H. Richards");
+  assert.match(html, /ACH processed<\/dt><dd>\$51,784\.19/);
+  assert.match(html, /overpayment recovery[^<]*<\/dt><dd>-\$45\.01/);
+  assert.match(html, /Ocean Vacations ACH total including pending<\/dt><dd>\$51,739\.18/);
+  assert.doesNotMatch(html, /\$2,527\.87|\$54,312\.06/);
 });
