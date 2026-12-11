@@ -6468,3 +6468,13 @@ a.closeout-document {
   white-space: nowrap;
 }
 .side-nav.staff-sidebar .nav-brand { margin-bottom: .5rem; }
+
+.report-document .annual-ledger-frame,
+.owner-portal-content .annual-ledger-frame {
+  background: #fff;
+  border: 1px solid var(--line-strong);
+  border-radius: .45rem;
+  padding: .75rem;
+}
+.annual-ledger-frame > :is(h3, summary) { margin: 0 0 .65rem; }
+.annual-ledger-frame > .table-wrap { margin: 0; }

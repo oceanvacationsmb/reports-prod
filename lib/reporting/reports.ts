@@ -1,3 +1,4 @@
+import { stripStatementOverview } from "@/lib/reporting/sanitize";
 import { hasFullYearPropertyProgress, ownerGrossSummaryVisible, ownerReservationGrossVisible } from "@/lib/owner-report-visibility";
 import crypto from "crypto";
 import type { AppSettings, CalculatedReservation, ExpenseLike, NormalizedReservation, OwnerLike, PropertyLike, ReportKey } from "@/lib/types";
@@ -587,11 +588,6 @@ function positionStatementNetNote(html: string, payout: boolean) {
 const propertyPerformanceBox = /<!-- owner-statement-gross-start -->[\s\S]*?<!-- owner-statement-gross-end -->/;
 const adminYearGrossSection = /<!-- admin-year-gross-start -->[\s\S]*?<!-- admin-year-gross-end -->/;
 
-function statementHeaderOverview(header: string, overview: string) {
-  return header.replace(adminYearGrossSection, "")
-    .replace("</header>", () => overview + "</header>");
-}
-
 function visitStatementExpenses(html: string, rowLink: (fields: string[], property: string, id: string, link: string) => string) {
   const parts = /<section class="property-section"[^>]*>|<h2[^>]*>[^<]*<\/h2>|<summary[^>]*>[\s\S]*?<\/summary>|<table\b[^>]*>[\s\S]*?<\/table>/gi;
   let property = "";
@@ -680,38 +676,28 @@ function statementSnapshotExpenses(html: string, year: number, month: number): E
 
 const statementPropertyAddressList = /<div class="payout-property-details">(?:<div><div><strong>Property ID:<\/strong> [^<]+<\/div>\s*(?:<div><strong>Property Address:<\/strong><br>[^<]+<\/div>)?<\/div>)*<\/div>/;
 
-export function layoutSavedStatement(html: string, month: number, performance?: string, yearToDate = "", currentStatementHtml?: string) {
+export function layoutSavedStatement(html: string, month: number, performance?: string, _yearToDate = "", currentStatementHtml?: string) {
   const performanceSection = /<section id="property-performance" class="property-performance"[\s\S]*?<\/section>/;
   const summaryHeading = /<h2 class="statement-month-summary">[\s\S]*?<\/h2>/;
   const period = /<span class="statement-period">([^<]*)<\/span>/;
   const savedPerformance = html.match(performanceSection)?.[0] ?? "";
-  const ytdSection = html.includes("<!-- statement-year-overview-end -->")
-    ? /<div class="statement-year-to-date">[\s\S]*?<!-- statement-year-overview-end -->/
-    : /<div class="statement-year-to-date">[\s\S]*?<\/section><\/div>/;
-  const savedYearToDate = html.match(ytdSection)?.[0] ?? "";
   const monthlyLines = currentStatementHtml?.match(/<dl class="payout-statement-lines payout-monthly-lines"[^>]*>[\s\S]*?<\/dl>/)?.[0];
   const hero = /<header class="report-hero[^"]*"[^>]*>[\s\S]*?<\/header>/;
-  const currentHeader = currentStatementHtml?.match(hero)?.[0].replace(
-    /<div class="statement-year-to-date">[\s\S]*?<!-- statement-year-overview-end -->/, ""
-  );
-  const overview = month === 12 ? (yearToDate || savedYearToDate).replace(adminYearGrossSection, "").replace(propertyPerformanceBox, "") : "";
-  const overviewInHeader = Boolean(overview && (currentStatementHtml?.includes('data-annual-summary-in-header') || html.includes('data-annual-summary-in-header')));
-  const intro = (performance ?? savedPerformance) + (overviewInHeader ? "" : overview);
-  const insertOverview = (header: string) => overviewInHeader ? statementHeaderOverview(header, overview) : header;
+  const currentHeader = currentStatementHtml ? stripStatementOverview(currentStatementHtml).match(hero)?.[0] : undefined;
+  const intro = performance ?? savedPerformance;
   const headerAndSummary = (header: string) => {
     const headerPeriod = /(<p>[^<]*<\/p>\s*)<span(?: class="statement-period")?>([^<]*)<\/span>/;
     const date = currentStatementHtml?.match(period)?.[1] ?? header.match(headerPeriod)?.[2] ?? html.match(period)?.[1];
     const statementHeader = header.replace(headerPeriod, "$1").replace(propertyPerformanceBox, "")
       .replace(statementPropertyAddressList, "")
-      .replace(/ data-annual-summary-in-header\b/g, overviewInHeader ? " data-annual-summary-in-header" : "")
       .replace(/<div class="net-accommodation-note">[\s\S]*?<\/div>/g, "")
       .replace(/<header\b([^>]*)>/, (opening, attributes: string) =>
         attributes.includes("data-monthly-statement") ? opening : `<header${attributes} data-monthly-statement>`)
       .replace(/(<p>[^<]*<\/p>)/, (_paragraph, company: string) =>
         company + (date ? `<span class="statement-period">${date}</span>` : ""));
-    return insertOverview(statementHeader) + intro + statementSummaryHeading(month);
+    return statementHeader + intro + statementSummaryHeading(month);
   };
-  let body = (currentStatementHtml ? restoreStatementInvoiceLinks(html, currentStatementHtml) : html).replace(/<details class="statement-details">/g, '<details class="statement-details" open>').replace(/<button\b[^>]*data-report-action="add-expense"[^>]*>[\s\S]*?<\/button>/gi, "").replace(performanceSection, "").replace(ytdSection, "").replace(summaryHeading, "")
+  let body = stripStatementOverview(currentStatementHtml ? restoreStatementInvoiceLinks(html, currentStatementHtml) : html).replace(/<details class="statement-details">/g, '<details class="statement-details" open>').replace(/<button\b[^>]*data-report-action="add-expense"[^>]*>[\s\S]*?<\/button>/gi, "").replace(performanceSection, "").replace(summaryHeading, "")
     .replace(/(<header class="report-hero[^"]*"[^>]*>[\s\S]*?<h1[^>]*>)[^<]*(<\/h1>)/,
       (_match, start: string, end: string) => `${start}Statement${end}`);
   if (monthlyLines || /<div class="metric"><span>Owner Payout<\/span>/i.test(body)) {
@@ -1561,8 +1547,8 @@ function annualExpenseLedger(label: string, items: ExpenseLike[], recipientCopy:
     const heading = `${label} - ${formatMoney(total)}`;
     const showInvoice = label !== "Recurring Charges";
     return `${recipientCopy
-      ? `<section class="property-section annual-expense-list"><h3>${heading}</h3>`
-      : `<details class="property-section" open><summary><strong>${heading}</strong></summary>`}
+      ? `<section class="property-section annual-expense-list annual-ledger-frame"><h3>${heading}</h3>`
+      : `<details class="property-section annual-ledger-frame" open><summary><strong>${heading}</strong></summary>`}
       <div class="table-wrap"><table><thead><tr><th>Month</th><th>Expense</th><th>Amount</th>${showInvoice ? "<th>Invoice</th>" : ""}</tr></thead>
       <tbody>${sorted.map((item) => `<tr><td>${escapeHtml(monthLabels[item.month - 1] || String(item.month))}</td>
         <td>${annualExpenseDescription(item)}</td><td>${formatMoney(item.amount)}</td>${showInvoice ? `<td>${expenseInvoiceLink(item.invoiceUrl)}</td>` : ""}</tr>`).join("")}</tbody>
@@ -2671,10 +2657,10 @@ export function buildOwnerReport(
     netReviewHtml,
     cleaningSplit,
     html: reportShell(`${legalName} Statement`, period.label, monthlyBreakdown + cleaningSplitHtml + body, displaySummary(summary), statementHeader, "Statement",
-      performance + (request.month === 12 && owner.type !== "payout" ? yearToDateHtml : "") + statementSummaryHeading(request.month),
+      performance + statementSummaryHeading(request.month),
       owner.type === "payout" || /^eran maron$/i.test(owner.name.trim()) ? payoutStatementLines(/^eran maron$/i.test(owner.name.trim()) ? { ...statementDisplay, recurringCharges: "" } : statementDisplay, pmcPercent(owner))
         .replace('class="payout-statement-lines"', 'class="payout-statement-lines payout-monthly-lines"') : undefined,
-      request.month === 12 && owner.type === "payout" ? yearToDateHtml : "", owner.type === "payout" && !/^eran maron$/i.test(owner.name.trim()))
+      "", owner.type === "payout" && !/^eran maron$/i.test(owner.name.trim()))
   };
 }
 

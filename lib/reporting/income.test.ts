@@ -252,7 +252,7 @@ it("shows separate property targets above the December statement totals", () => 
     reportKey: "statement", year: 2026, month: 12, lockedMonths: [], showAccommodationProgress: true
   });
   assert.match(portal.yearToDateHtml || "", /Owner Payout<\/span><strong>\$7,000\.00/);
-  assert.match(portal.html, /Year-to-Date Summary[\s\S]*December Summary/);
+  assert.doesNotMatch(portal.html, /Year-to-Date Summary/);
   assert.match(portal.performanceHtml || "", /property-target-status reached">\+\$1,000\.00<\/small>/);
   assert.match(portal.performanceHtml || "", /property-target-status">-\$1,000\.00<\/small>/);
   assert.match(report.performanceHtml || "", /<tfoot><tr><th scope="row">Total<\/th><td>\$7,000\.00<\/td>\s*<td><strong>\$7,000\.00/);
@@ -636,7 +636,7 @@ it("shows bookings through the selected statement month and keeps the full-year 
   const saved = layoutSavedStatement(january.html, 1, "", january.yearToDateHtml, january.html);
   assert.doesNotMatch(saved, /2027 Annual Summary/);
   const december = buildOwnerReport(owner, rows, [], settings, { ...request, month: 12, statementYearOverview: "owner" });
-  assert.match(december.html, /<h2>2027 Annual Summary<\/h2>[\s\S]*December Summary/);
+  assert.doesNotMatch(december.html, /2027 Annual Summary/);
   assert.match(july.html, /July Property Breakdown[\s\S]*?Cottage A[\s\S]*?\$4,000\.00/);
   assert.match(july.html, /<th>Net Acc\.<\/th><th>PMC \(10%\)<\/th><th>Expenses<\/th><th>Recurring Charges<\/th><th>Owner Payout<\/th><th>Expected By<\/th>/);
   const single = buildOwnerReport({ ...owner, properties: ["Cottage A"] }, rows.slice(0, 1), [], settings, { ...request, month: 7 });
@@ -659,7 +659,7 @@ it("shows bookings through the selected statement month and keeps the full-year 
   assert.match(december.html, /December Property Breakdown/);
   const published = buildOwnerReport(owner, rows, [], settings, { reportKey: "1099", current1099: true, year: 2027 });
   assert.match(published.html, /<\/header>[\s\S]*Property Breakdown[\s\S]*Cottage A[\s\S]*\$4,000\.00[\s\S]*Cottage B[\s\S]*\$3,000\.00[\s\S]*Total<\/th><td>\$7,000\.00/);
-  assert.match(layoutSavedStatement(december.html, 12, "", december.yearToDateHtml, december.html), /2027 Annual Summary[\s\S]*December Summary/);
+  assert.doesNotMatch(layoutSavedStatement(december.html, 12, "", december.yearToDateHtml, december.html), /2027 Annual Summary/);
   assert.match(saved, /<header[^>]*>[\s\S]*?class="statement-period"[\s\S]*?<\/header>[\s\S]*?January Summary<\/h2>/);
   assert.equal(saved.match(/class="statement-period"/g)?.length, 1);
   for (const html of [january.html, december.html, saved, layoutSavedStatement(december.html, 12)]) {

@@ -4,7 +4,7 @@ import { layoutSavedMonthlyReport, restoreArchivedStatementInvoices } from "@/li
 import { renderPdf } from "@/lib/reporting/render-pdf";
 import { connectDb } from "@/lib/db";
 import { Expense, SavedReport } from "@/lib/models";
-import { prepareSharedReportHtml, stripReportEditControls, statementWithDecemberSummary } from "@/lib/reporting/sanitize";
+import { prepareSharedReportHtml, stripReportEditControls, stripStatementOverview } from "@/lib/reporting/sanitize";
 
 export const runtime = "nodejs";
 export const maxDuration = 60;
@@ -30,7 +30,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ shareId:
     const user = await userFromCookies();
     const html = await sharedReportHtml(source, savedReport.reportKey, Boolean(new URL(req.url).searchParams.get("ownerCopy") !== "1" && user && isPrimaryAdmin(user)), savedReport.ownerId ? String(savedReport.ownerId) : undefined);
     if (html === null) return new Response("Saved report not found.", { status: 404 });
-    const pdf = await renderPdf(stripReportEditControls(savedReport.reportKey === "statement" ? statementWithDecemberSummary(html) : html), savedReport.reportTitle, false, new URL(req.url).origin);
+    const pdf = await renderPdf(stripReportEditControls(savedReport.reportKey === "statement" ? stripStatementOverview(html) : html), savedReport.reportTitle, false, new URL(req.url).origin);
     const filename = `${String(savedReport.reportTitle || "ocean-vacations-report").replace(/[^a-z0-9]+/gi, "-").replace(/^-|-$/g, "")}.pdf`;
 
     return new Response(pdf, {

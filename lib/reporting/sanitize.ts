@@ -75,13 +75,6 @@ export function stripStatementOverview(html: string) {
   return result + statement.slice(cursor);
 }
 
-export function statementWithDecemberSummary(html: string) {
-  if (!/<h2 class="statement-month-summary">December Summary<\/h2>/.test(html)) return stripStatementOverview(html);
-  return removeOwnerPropertyProgress(html)
-    .replace(/<!-- owner-statement-gross-start -->[\s\S]*?<!-- owner-statement-gross-end -->/g, "")
-    .replace(/<!-- admin-year-gross-start -->[\s\S]*?<!-- admin-year-gross-end -->/g, "");
-}
-
 export function ownerStatementHtml(html: string, progress: boolean, detailed = false, grossSummary = false, reservationGross = false) {
   const ownerHtml = stripBookedNights(html);
   const allowedHtml = grossSummary ? ownerHtml : ownerHtml.replace(/<!-- owner-statement-gross-start -->[\s\S]*?<!-- owner-statement-gross-end -->/g, "");
