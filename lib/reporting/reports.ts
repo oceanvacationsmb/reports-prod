@@ -2306,9 +2306,10 @@ export function buildOwnerReport(
           <dl class="annual-booking-activity"><div><dt>Booked nights</dt><dd>${reportRows.reduce((sum, row) => sum + (row.isOwnerStay ? 0 : row.nights), 0)}</dd></div>
           <div><dt>Owner stays</dt><dd>${reportRows.filter((row) => row.isOwnerStay).length}</dd></div></dl>
           ${/^eran maron$/i.test(owner.name.trim()) ? "" : netAccommodationNote}`, {}, headerDetails, "Annual Owner Summary", "", "",
-        `<div class="annual-header-breakdown"><h2>${year} Annual Summary</h2>
+        `<div class="annual-header-breakdown">
           <!-- annual-progress-start -->${projectedCards ? `<section class="property-performance annual-performance-summary"><h3>Property Performance</h3>${projectedCards}</section>` : ""}<!-- annual-progress-end -->
-          ${body.replace("<!-- annual-ach-summary -->", paymentReceipt)}</div>`)
+          <div class="annual-summary-frame"><h2>${year} Annual Summary</h2>
+            ${body.replace("<!-- annual-ach-summary -->", paymentReceipt)}</div></div>`)
         + (entries ? annualAchHistoryHtml(entries, year, annualSummary, recipient) : "")
     };
   }

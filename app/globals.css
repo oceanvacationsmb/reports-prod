@@ -6199,11 +6199,14 @@ a.closeout-document {
   align-self: start;
   margin-top: 0.75rem;
 }
-.annual-header-breakdown .annual-performance-summary {
+.annual-header-breakdown .annual-performance-summary,
+.annual-header-breakdown .annual-summary-frame {
   border: 1px solid var(--line-strong);
   border-radius: 0.4rem;
   padding: 0.6rem 0.75rem;
 }
+.annual-header-breakdown .annual-summary-frame { break-inside: avoid; }
+.annual-header-breakdown .annual-summary-frame > h2,
 .annual-header-breakdown .annual-performance-summary h3 { text-align: center; margin: 0 0 0.5rem; }
 .report-document .annual-header-breakdown .annual-performance-inline {
   display: block;
