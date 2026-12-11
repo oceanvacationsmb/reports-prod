@@ -3,19 +3,13 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { ChevronDown, Settings } from "lucide-react";
-import { annualAchEntries, annualOwnerDisplayName, buildOwnerPaymentCheck, eligibleForAnnual1099, inspectAnnualCsv, type AnnualAchEntry, type AnnualImport, type ImportOwner } from "@/lib/reporting/annual-source-import";
+import { annualAchEntries, annualOwnerDisplayName, buildOwnerPaymentCheck, eligibleForAnnual1099, inspectAnnualCsv, type AnnualImport, type ImportOwner } from "@/lib/reporting/annual-source-import";
 
 const money = (value: number) => new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(value / 100);
 
 type LoadedFile = { name: string; result: AnnualImport };
 type ReviewSummary = Record<string, number | string>;
 type Source = "ach" | "guesty";
-export type AnnualPaymentSource = {
-  year: string;
-  account: string;
-  entries: Record<string, AnnualAchEntry[]>;
-  waivers: Record<string, number>;
-};
 
 export async function annualPreviewStorage<T>(key: string, value?: T): Promise<T | undefined> {
   const db = await new Promise<IDBDatabase>((resolve, reject) => {
@@ -53,13 +47,12 @@ export async function loadAnnualSourceFile(account: string, year: string, kind: 
   return browserFile;
 }
 
-export function AnnualSourceUploads({ year, ownerId, account, uploadTarget, paymentTarget, totalsTarget, owners, includeArchived, reviews, onProcess, processing, processed, progress, onPaymentSource }: {
+export function AnnualSourceUploads({ year, ownerId, account, uploadTarget, paymentTarget, totalsTarget, owners, includeArchived, reviews, onProcess, processing, processed, progress }: {
   year: string; ownerId: string; account: string; owners: ImportOwner[]; reviews?: Record<string, { summary: ReviewSummary }>;
   includeArchived: boolean;
   uploadTarget: HTMLDivElement | null;
   paymentTarget: HTMLDivElement | null;
   totalsTarget: HTMLDivElement | null;
-  onPaymentSource: (source: AnnualPaymentSource) => void;
   onProcess: () => void; processing: boolean; processed: boolean; progress?: ReactNode;
 }) {
   const [ach, setAch] = useState<LoadedFile>();
@@ -78,10 +71,6 @@ export function AnnualSourceUploads({ year, ownerId, account, uploadTarget, paym
     }).catch(() => {});
     return () => { active = false; };
   }, [waiverKey]);
-
-  useEffect(() => {
-    if (ach) onPaymentSource({ account, year, entries: ach.result.achEntries, waivers });
-  }, [account, ach, onPaymentSource, waivers, year]);
 
   async function saveWaiver(id: string, difference: number) {
     const next = { ...waivers };

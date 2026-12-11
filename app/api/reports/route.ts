@@ -159,8 +159,7 @@ export async function POST(req: NextRequest) {
       const expenses = asPlain(await Expense.find({ year, ownerId: { $in: owners.map((owner) => String(owner._id || owner.id)) } }).lean()) as ExpenseLike[];
       const properties = asPlain(await Property.find().lean()) as PropertyLike[];
       const sections: string[] = [];
-      const storedAch = body.achEntries && Object.keys(body.achEntries).length ? {} :
-        await loadAnnualAchEntries(year, owners.map((owner) => ({ ...owner, _id: String(owner._id || owner.id) })));
+      const storedAch = await loadAnnualAchEntries(year, owners.map((owner) => ({ ...owner, _id: String(owner._id || owner.id) })));
       for (const owner of owners) {
         const ownerId = String(owner._id || owner.id);
         try {
@@ -171,7 +170,7 @@ export async function POST(req: NextRequest) {
           const report = buildOwnerReport(owner, rows, expenses.filter((expense) => String(expense.ownerId) === ownerId),
             settings, { reportKey: "1099", year, current1099: true, lockedMonths,
               annualRecipientCopy: ownerCopy || req.nextUrl.searchParams.get("format") === "pdf",
-              annualAchEntries: body.achEntries?.[ownerId] ?? storedAch[ownerId],
+              annualAchEntries: storedAch[ownerId],
               annualAchWaiver: body.achWaivers?.[ownerId],
               annualOwnerTaxId: annualTaxId(owner) }, properties);
           const visibility = ownerReportVisibility(owner);
@@ -290,12 +289,12 @@ export async function POST(req: NextRequest) {
     const lockedMonths = body.reportKey === "1099" || body.reportKey === "statement"
       ? await listFinalMonths(ownerId, body.year || new Date().getUTCFullYear())
       : undefined;
-    const annualAch = current1099 && !staff && !body.achEntries?.[ownerId]
+    const annualAch = current1099 && !staff
       ? (await loadAnnualAchEntries(body.year || new Date().getUTCFullYear(), [{ ...owner, _id: ownerId }]))[ownerId] : undefined;
     const report = buildOwnerReport(owner, rows, expenses, settings, { ...body, current1099, readOnly: staff, lockedMonths, showAccommodationProgress: body.reportKey === "statement",
       statementYearOverview: body.reportKey === "statement" ? "admin" : undefined,
       annualRecipientCopy: ownerCopy || body.publishAnnual || req.nextUrl.searchParams.get("format") === "pdf",
-      annualAchEntries: current1099 && !staff ? body.achEntries?.[ownerId] ?? annualAch : undefined,
+      annualAchEntries: annualAch,
       annualAchWaiver: current1099 ? body.achWaivers?.[ownerId] : undefined,
       annualOwnerTaxId: includeAnnualEin ? annualTaxId({
         ...owner, ...(await Owner.findById(ownerId).select("+w9TinType +w9TinEncrypted").lean())

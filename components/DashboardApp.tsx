@@ -50,9 +50,8 @@ import { TaxHistory } from "@/components/TaxHistory";
 import { TaxesPage, TaxProgressBar } from "@/components/TaxesPage";
 import { ToolBox, ToolBoxNav } from "@/components/ToolBox";
 import { StatementDelivery } from "@/components/StatementDelivery";
-import { AnnualSourceUploads, annualPreviewStorage, loadAnnualSourceFile, type AnnualPaymentSource } from "@/components/AnnualSourceUploads";
-import { annualPaymentReceiptHtml } from "@/lib/reporting/annual-payment-receipt";
-import { annualAchEntries, annualOwnerDisplayName, annualOwnerPickerLabel, archivedManagementMonths, eligibleForAnnual1099, inspectAnnualCsv } from "@/lib/reporting/annual-source-import";
+import { AnnualSourceUploads, annualPreviewStorage } from "@/components/AnnualSourceUploads";
+import { annualOwnerDisplayName, annualOwnerPickerLabel, archivedManagementMonths, eligibleForAnnual1099 } from "@/lib/reporting/annual-source-import";
 import { griAssignedProperties, reportPropertyChoices, reportYearChoices, sameProperty } from "@/lib/reporting/report-options";
 import { ownerReportReservationQuery } from "@/lib/reporting/reservation-query";
 import { pmcFractionFromInput, percentPointsFromInput, storedPmcFraction } from "@/lib/reporting/rates";
@@ -519,7 +518,6 @@ export function DashboardApp({ user }: { user: SessionUser }) {
     ? [...(owner.properties || []), "MB - BRK-1670"] : griAssignedProperties(owner) })), [annualOwners]);
   const [annualUploadTarget, setAnnualUploadTarget] = useState<HTMLDivElement | null>(null);
   const [annualPaymentTarget, setAnnualPaymentTarget] = useState<HTMLDivElement | null>(null);
-  const [annualPaymentSource, setAnnualPaymentSource] = useState<AnnualPaymentSource>();
   const [annualTotalsTarget, setAnnualTotalsTarget] = useState<HTMLDivElement | null>(null);
   const activeAnnualBatch = annualBatch?.year === reportForm.year ? annualBatch : undefined;
   useEffect(() => {
@@ -600,15 +598,6 @@ export function DashboardApp({ user }: { user: SessionUser }) {
       receipt.querySelectorAll("dt").forEach((label) => {
         if (label.textContent?.trim() === "Total Gross payout") label.parentElement?.classList.add("annual-total-gross-payout");
       });
-      const ownerId = selectedOwnerId || receipt.closest<HTMLElement>("[data-annual-owner]")?.dataset.annualOwner;
-      const recipient = annualRecipients.find((item) => item._id === ownerId);
-      const summary = ownerId && annualReports?.[ownerId]?.summary;
-      const source = annualPaymentSource;
-      if (!ownerId || !recipient || !summary || source?.year !== reportForm.year || source.account !== user.id) return;
-      const totals = receipt.querySelector("dl:last-of-type");
-      totals?.querySelectorAll("[data-annual-ach-receipt-row]").forEach((row) => row.remove());
-      totals?.insertAdjacentHTML("beforeend", annualPaymentReceiptHtml(Number(source.year), summary,
-        annualAchEntries(recipient.name, source.year, source.entries[ownerId]), annualOwnerDisplayName(recipient)));
     });
     document.querySelectorAll(".property-performance").forEach((section) =>
       section.classList.add("annual-payout-receipt", "annual-performance-summary"));
@@ -662,7 +651,7 @@ export function DashboardApp({ user }: { user: SessionUser }) {
       name.after(line);
     }
     return { __html: document.body.innerHTML };
-  }, [adminAnnual, annualPaymentSource, annualRecipients, annualReports, currentReport?.html, owners, reportForm.year, selectedOwnerId, taxIdDisplay, user.id]);
+  }, [adminAnnual, currentReport?.html, owners, selectedOwnerId, taxIdDisplay]);
   const [currentSavedReport, setCurrentSavedReport] = useState<SavedReport | null>(null);
   const [emailDraft, setEmailDraft] = useState<EmailDraft | null>(null);
   const [busy, setBusy] = useState("");
@@ -1545,19 +1534,12 @@ export function DashboardApp({ user }: { user: SessionUser }) {
     setError("");
     try {
       const year = reportForm.year;
-      const source = await loadAnnualSourceFile(user.id, year, "ach");
       const savedWaivers = await annualPreviewStorage<Record<string, number>>(JSON.stringify([user.id, year, "ach-waivers"]));
       const achWaivers = ownerId ? { [ownerId]: savedWaivers?.[ownerId] } : savedWaivers;
-      const entries = source ? inspectAnnualCsv(await source.text(), "ach", year, annualAchOwners, new Date(), true).achEntries : {};
-      const achEntries = source ? Object.fromEntries(annualAchOwners
-        .filter((owner) => !ownerId || owner._id === ownerId)
-        .map((owner) => [owner._id, annualAchEntries(owner.name, year, entries[owner._id])
-          .slice().sort((a, b) => a.timestamp - b.timestamp)
-          .map(({ date, kind, amount, pending }) => ({ date, kind, amount, pending }))])) : {};
       const response = await fetch(publish ? "/api/reports" : `/api/reports?format=pdf${includeTaxId ? "&taxId=full" : ""}${ownerCopy ? "&ownerCopy=1" : ""}`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ reportKey: "1099", current1099: true, year: Number(year), ownerId, achEntries, achWaivers, includeArchived: showArchivedAnnual, publishAnnual: publish || undefined, annualEmailDraft })
+        body: JSON.stringify({ reportKey: "1099", current1099: true, year: Number(year), ownerId, achWaivers, includeArchived: showArchivedAnnual, publishAnnual: publish || undefined, annualEmailDraft })
       });
       if (!response.ok) {
         const failure = await response.json().catch(() => null);
@@ -2827,7 +2809,7 @@ export function DashboardApp({ user }: { user: SessionUser }) {
                   progress={activeAnnualBatch && <TaxProgressBar completed={activeAnnualBatch.completed}
                     total={activeAnnualBatch.total} completedText="Done!"
                     label={activeAnnualBatch.reports ? "Annual owner reports generated" : "Generating annual owner reports"} />}
-                  onPaymentSource={setAnnualPaymentSource} onProcess={() => void processAnnualOwners()} />
+                  onProcess={() => void processAnnualOwners()} />
               </>
             )}
             </form>
