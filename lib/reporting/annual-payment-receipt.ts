@@ -12,6 +12,9 @@ export function annualPaymentReceiptHtml(
   const payment = buildOwnerPaymentCheck(year, summary, entries, ownerName);
   const hasVerifiedAch = payment.difference !== null;
   const line = (label: string, value: string) => `<div data-annual-ach-receipt-row><dt>${label}</dt><dd>${value}</dd></div>`;
+  const yearEndCredit = hasVerifiedAch && payment.decemberPending && typeof payment.december === "number" &&
+    typeof payment.annual === "number" && payment.december < 0 && !payment.reconciled && payment.difference! <= 0
+    ? Math.max(0, payment.processedNet - Math.round(payment.annual * 100)) : 0;
   const deposit = summary.directVrboDeposit;
   const showDirectVrbo = showsAnnualDirectVrbo(ownerName ?? "");
   return [
@@ -24,7 +27,10 @@ export function annualPaymentReceiptHtml(
       ? money(payment.processedNet / 100 + deposit) : "—") : "",
     payment.difference !== null && payment.difference > 0 && !payment.reconciled
       ? line("ACH overpayment credit", money(payment.difference / 100)) : "",
+    yearEndCredit ? line("ACH balance before December", money(Math.max(0, -payment.difference!) / 100)) : "",
+    yearEndCredit ? line("Pending December statement", money(Number(payment.december))) : "",
+    yearEndCredit ? line("Year-end ACH overpayment credit", money(yearEndCredit / 100)) : "",
     payment.difference === null ? "" : line("Remaining ACH balance",
-      money(payment.reconciled ? 0 : Math.max(0, -payment.difference) / 100))
+      money(payment.reconciled || yearEndCredit ? 0 : Math.max(0, -payment.difference) / 100))
   ].join("");
 }

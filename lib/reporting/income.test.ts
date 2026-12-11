@@ -886,3 +886,13 @@ it("uses the same saved May expense ledger in annual reports and the owner overv
     assert.doesNotMatch(html, /Live-only adjustment/i);
   }
 });
+
+it("shows the year-end credit separately from the ACH balance before a pending December charge", () => {
+  const date = "12/05/2026";
+  const receipt = annualPaymentReceiptHtml(2026, { ownerPayout: 77635.12, statementMonth12: -195 },
+    [{ date, timestamp: dateValue(date), kind: "payout", amount: 7768012, pending: false }], "Jeffrey Ray Jones");
+  assert.match(receipt, /ACH balance before December<\/dt><dd>\$150\.00/);
+  assert.match(receipt, /Pending December statement<\/dt><dd>-\$195\.00/);
+  assert.match(receipt, /Year-end ACH overpayment credit<\/dt><dd>\$45\.00/);
+  assert.match(receipt, /Remaining ACH balance<\/dt><dd>\$0\.00/);
+});
