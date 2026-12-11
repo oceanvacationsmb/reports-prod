@@ -10,25 +10,35 @@ export function annualPaymentReceiptHtml(
   ownerName?: string
 ) {
   const payment = buildOwnerPaymentCheck(year, summary, entries, ownerName);
-  const hasVerifiedAch = payment.difference !== null;
+  const net = (pending: boolean) => entries.filter((entry) => entry.pending === pending)
+    .reduce((sum, entry) => sum + (entry.kind === "draft" ? -entry.amount : entry.amount), 0);
+  const processedNet = net(false);
+  const hasProcessed = entries.some((entry) => !entry.pending);
+  const hasPending = entries.some((entry) => entry.pending);
+  const pendingNet = net(true);
+  const outstanding = typeof payment.annual === "number" && hasProcessed
+    ? Math.round(payment.annual * 100) - processedNet : null;
+  const decemberDraft = typeof payment.december === "number" && payment.december < 0
+    ? Math.round(payment.december * 100) : 0;
+  const priorDifference = outstanding === null ? null : outstanding - decemberDraft;
+  // Approved closeout for the former 7401 owner. Match both verified totals.
+  const waivedRecovery = year === 2026 && /^v\s*(?:and|&)\s*c\s+llc$/i.test(ownerName?.trim() ?? "") &&
+    processedNet === 875840 && outstanding === -4500 ? 4500 : 0;
   const line = (label: string, value: string) => `<div data-annual-ach-receipt-row><dt>${label}</dt><dd>${value}</dd></div>`;
-  const pendingFinal = hasVerifiedAch && payment.decemberPending && typeof payment.annual === "number" &&
-    typeof payment.december === "number"
-    ? Math.round(payment.annual * 100) - payment.processedNet : null;
-  const effectiveDate = new Intl.DateTimeFormat("en-US", {
-    month: "short", day: "numeric", year: "numeric", timeZone: "UTC"
-  }).format(Date.UTC(year + 1, 0, 5));
   return [
-    line("ACH processed", hasVerifiedAch ? money(payment.processedNet / 100) : "—"),
+    line("ACH processed", hasProcessed ? money(processedNet / 100) : "—"),
+    decemberDraft ? line("December statement draft due to Ocean Vacations", money(-decemberDraft / 100)) : "",
+    decemberDraft && priorDifference
+      ? line("Prior-period ACH reconciliation difference", money(priorDifference / 100)) : "",
     payment.decemberCredit ? line("December statement payout", money(Number(payment.december))) : "",
     payment.decemberCredit ? line("Adjustment/Credit (ACH already paid)", money(-payment.decemberCredit / 100)) : "",
     payment.decemberCredit ? line("December payout remaining", money(Number(payment.december) - payment.decemberCredit / 100)) : "",
-    pendingFinal === null && payment.difference !== null && payment.difference > 0 && !payment.reconciled
-      ? line("ACH overpayment credit", money(payment.difference / 100)) : "",
-    pendingFinal === null || pendingFinal === 0 ? "" :
-      line(`Final ACH ${pendingFinal < 0 ? "draft pending (overpayment recovery)" : "payout pending"} · effective ${effectiveDate}`, money(pendingFinal / 100)),
-    pendingFinal === null ? "" : line("Ocean Vacations ACH total including pending", money((payment.processedNet + pendingFinal) / 100)),
-    payment.difference === null ? "" : line(pendingFinal === null ? "Remaining ACH balance" : "Remaining ACH balance after pending",
-      money(pendingFinal !== null || payment.reconciled ? 0 : Math.max(0, -payment.difference) / 100))
+    hasPending ? line("Recorded pending ACH", money(pendingNet / 100)) : "",
+    hasPending ? line("Ocean Vacations ACH total including recorded pending", money((processedNet + pendingNet) / 100)) : "",
+    outstanding === null ? "" : line(decemberDraft ? "Calculated full-year ACH balance" : "Calculated ACH balance", money(outstanding / 100)),
+    waivedRecovery ? line("Approved overpayment recovery waived", money(waivedRecovery / 100)) : "",
+    waivedRecovery ? line("Closeout balance", money((outstanding! + waivedRecovery) / 100)) : "",
+    outstanding === null || !hasPending ? "" :
+      line("Calculated ACH balance after recorded pending", money((outstanding - pendingNet) / 100))
   ].join("");
 }

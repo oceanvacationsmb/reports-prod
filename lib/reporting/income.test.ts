@@ -398,11 +398,11 @@ it("reconciles the annual receipt to processed ACH without showing payment excep
   const receipt = annualPaymentReceiptHtml(2026, summary, [payment], "Yen C. French");
   assert.doesNotMatch(receipt, /ACH reconciliation adjustment|Vrbo direct deposit/);
   assert.match(receipt, /ACH processed<\/dt><dd>\$15,085\.19/);
-  assert.match(receipt, /Final ACH payout pending · effective Jan 5, 2027<\/dt><dd>\$954\.99/);
+  assert.match(receipt, /Calculated full-year ACH balance<\/dt><dd>\$954\.99/);
   assert.doesNotMatch(receipt, /Amount due|Overpaid|Underpaid|OVP|UDP/i);
   const over = annualPaymentReceiptHtml(2026, summary, [{ ...payment, amount: 1618518 }], "Yen C. French");
-  assert.match(over, /Remaining ACH balance after pending<\/dt><dd>\$0\.00/);
-  assert.match(over, /Final ACH draft pending \(overpayment recovery\) · effective Jan 5, 2027<\/dt><dd>-\$145\.00/);
+  assert.match(over, /Calculated full-year ACH balance<\/dt><dd>-\$145\.00/);
+  assert.doesNotMatch(over, /Recorded pending ACH/);
   assert.doesNotMatch(over, /Amount due|Overpaid|Underpaid|OVP|UDP/i);
 });
 
@@ -526,7 +526,7 @@ it("applies Yen's agreed 2026 terms without changing the December expense", () =
   assert.match(report.html, /insurance<\/dt><dd>-\$1,549\.58/);
   assert.match(report.html, /Net accommodation<\/strong><\/dt><dd><strong>\$18,964\.62/);
   assert.match(report.html, /Agreed Payout Adjustment<\/dt><dd>\$45\.30/);
-  assert.match(report.html, /Remaining ACH balance after pending<\/dt><dd>\$0\.00/);
+  assert.match(report.html, /Calculated full-year ACH balance<\/dt><dd>\$0\.00/);
   const december = buildOwnerReport(owner, rows, expenses, settings, { reportKey: "statement", year: 2026, month: 12 });
   assert.equal(december.summary.ownerPayout, -45);
   const statement = buildOwnerReport(owner, rows, expenses, settings, {
@@ -890,10 +890,13 @@ it("uses the same saved May expense ledger in annual reports and the owner overv
 it("reconciles the final January draft against the annual owner net", () => {
   const date = "12/05/2026";
   const receipt = annualPaymentReceiptHtml(2026, { ownerPayout: 77635.12, statementMonth12: -195 },
-    [{ date, timestamp: dateValue(date), kind: "payout", amount: 7768012, pending: false }], "Jeffrey Ray Jones");
-  assert.match(receipt, /Final ACH draft pending \(overpayment recovery\) · effective Jan 5, 2027<\/dt><dd>-\$45\.00/);
-  assert.match(receipt, /ACH total including pending<\/dt><dd>\$77,635\.12/);
-  assert.match(receipt, /Remaining ACH balance after pending<\/dt><dd>\$0\.00/);
+    [{ date, timestamp: dateValue(date), kind: "payout", amount: 7768012, pending: false },
+      { date: "01/05/2027", timestamp: dateValue("01/05/2027"), kind: "draft", amount: 4500, pending: true }], "Jeffrey Ray Jones");
+  assert.match(receipt, /Recorded pending ACH<\/dt><dd>-\$45\.00/);
+  assert.match(receipt, /December statement draft due to Ocean Vacations<\/dt><dd>\$195\.00/);
+  assert.match(receipt, /Prior-period ACH reconciliation difference<\/dt><dd>\$150\.00/);
+  assert.match(receipt, /ACH total including recorded pending<\/dt><dd>\$77,635\.12/);
+  assert.match(receipt, /Calculated ACH balance after recorded pending<\/dt><dd>\$0\.00/);
 });
 
 it("reconciles Carl's Ocean Vacations ACH without adding the Vrbo deposit to ACH", () => {
@@ -901,7 +904,17 @@ it("reconciles Carl's Ocean Vacations ACH without adding the Vrbo deposit to ACH
   const html = annualPaymentReceiptHtml(2026, { ownerPayout: 51739.18, statementMonth12: -45.01, directVrboDeposit: 2527.87 },
     [{ date, timestamp: dateValue(date), kind: "payout", amount: 5178419, pending: false }], "Carl H. Richards");
   assert.match(html, /ACH processed<\/dt><dd>\$51,784\.19/);
-  assert.match(html, /overpayment recovery[^<]*<\/dt><dd>-\$45\.01/);
-  assert.match(html, /Ocean Vacations ACH total including pending<\/dt><dd>\$51,739\.18/);
+  assert.match(html, /Calculated full-year ACH balance<\/dt><dd>-\$45\.01/);
+  assert.doesNotMatch(html, /Recorded pending ACH/);
   assert.doesNotMatch(html, /\$2,527\.87|\$54,312\.06/);
+});
+
+it("shows the approved 7401 waiver separately from processed ACH", () => {
+  const date = "12/07/2026";
+  const entries = [{ date, timestamp: dateValue(date), kind: "payout" as const, amount: 875840, pending: false }];
+  const receipt = annualPaymentReceiptHtml(2026, { ownerPayout: 8713.40 }, entries, "V and C LLC");
+  assert.match(receipt, /ACH processed<\/dt><dd>\$8,758\.40/);
+  assert.match(receipt, /Approved overpayment recovery waived<\/dt><dd>\$45\.00/);
+  assert.match(receipt, /Closeout balance<\/dt><dd>\$0\.00/);
+  assert.doesNotMatch(annualPaymentReceiptHtml(2026, { ownerPayout: 8713.41 }, entries, "V and C LLC"), /waived/);
 });
