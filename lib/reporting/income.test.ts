@@ -947,3 +947,21 @@ it("projects the January 5 statement draft without adding it to processed ACH", 
   assert.doesNotMatch(annualPaymentReceiptHtml(2026, summary, [...entries, { ...draft, pending: false }], "Chris", true), /Planned ACH draft/);
   assert.doesNotMatch(annualPaymentReceiptHtml(2026, summary, entries, "Eran Maron"), /Planned ACH draft/);
 });
+
+it("uses statement-period ACH and preserves approved closeouts", () => {
+  const payout = (date: string, amount: number) => ({ date, timestamp: dateValue(date), kind: "payout" as const, amount, pending: false });
+  const chris = annualPaymentReceiptHtml(2026, { ownerPayout: 52025.69, statementMonth12: -545, firstStatementMonth: 3 },
+    [payout("03/05/2026", 76387), payout("12/07/2026", 5257069)], "Chris", true);
+  assert.match(chris, /ACH processed<\/dt><dd>\$52,570\.69/);
+  const gsd = annualPaymentReceiptHtml(2026, { ownerPayout: 29423.81, statementMonth12: -45 },
+    [payout("12/07/2026", 2931381)], "GSD Investments LLC", true);
+  assert.match(gsd, /Planned ACH draft[^<]*<\/dt><dd>-\$45\.00/);
+  assert.match(gsd, /Closeout balance after approved reconciliation<\/dt><dd>\$0\.00/);
+  const yen = annualPaymentReceiptHtml(2026, { ownerPayout: 15085.19, statementMonth12: -45, agreedAnnualPayout: 1 },
+    [payout("09/04/2026", 1508519)], "Yen C. French", true);
+  assert.doesNotMatch(yen, /Planned ACH draft/);
+  const gho = annualPaymentReceiptHtml(2026, { ownerPayout: 53854.07, statementMonth12: 0 },
+    [payout("12/07/2026", 5936491)], "GHO Revocable Trust", true);
+  assert.match(gho, /Previously approved ACH reconciliation<\/dt><dd>\$5,510\.83/);
+  assert.match(gho, /Closeout balance after approved reconciliation<\/dt><dd>-\$0\.01/);
+});

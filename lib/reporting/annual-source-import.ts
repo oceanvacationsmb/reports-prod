@@ -311,7 +311,8 @@ export function buildOwnerPaymentCheck(year: number, summary: Record<string, num
   const approval = year === 2026 ? approved2026AchAdjustments[normalize(ownerName)] : undefined;
   const expectedCredit = decemberPending ? decemberAchCredit(year, ownerName, december) : 0;
   const decemberCredit = expectedCredit > 0 && difference === expectedCredit && processedNet === 6408731 ? expectedCredit : 0;
-  const reconciled = decemberCredit > 0 || (approval !== undefined && approval.difference === difference &&
-    (approval.processedNet === undefined || approval.processedNet === processedNet));
-  return { annual, december, decemberPending, difference, firstMonth, lastMonth, months, processedNet, reconciled, decemberCredit };
+  const approvedDifference = approval && difference !== null && Math.abs(approval.difference - difference) <= 1 &&
+    (approval.processedNet === undefined || approval.processedNet === processedNet) ? approval.difference : 0;
+  const reconciled = decemberCredit > 0 || approvedDifference !== 0;
+  return { annual, december, decemberPending, difference, firstMonth, lastMonth, months, processedNet, reconciled, decemberCredit, approvedDifference };
 }

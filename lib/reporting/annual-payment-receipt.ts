@@ -11,12 +11,13 @@ export function annualPaymentReceiptHtml(
   includeJanuaryCloseout = false
 ) {
   const payment = buildOwnerPaymentCheck(year, summary, entries, ownerName);
-  const net = (pending: boolean) => entries.filter((entry) => entry.pending === pending)
-    .reduce((sum, entry) => sum + (entry.kind === "draft" ? -entry.amount : entry.amount), 0);
-  const processedNet = net(false);
-  const hasProcessed = entries.some((entry) => !entry.pending);
-  const hasPending = entries.some((entry) => entry.pending);
-  const pendingNet = net(true);
+  const transactions = payment.months.slice(payment.firstMonth - 1, payment.lastMonth)
+    .flatMap((month) => month.transactions);
+  const processedNet = payment.processedNet;
+  const hasProcessed = transactions.some((entry) => !entry.pending);
+  const pending = transactions.filter((entry) => entry.pending);
+  const hasPending = pending.length > 0;
+  const pendingNet = pending.reduce((sum, entry) => sum + (entry.kind === "draft" ? -entry.amount : entry.amount), 0);
   const outstanding = typeof payment.annual === "number" && hasProcessed
     ? Math.round(payment.annual * 100) - processedNet : null;
   const decemberDraft = typeof payment.december === "number" && payment.december < 0
@@ -26,7 +27,8 @@ export function annualPaymentReceiptHtml(
   const waivedRecovery = year === 2026 && /^v\s*(?:and|&)\s*c\s+llc$/i.test(ownerName?.trim() ?? "") &&
     processedNet === 875840 && outstanding === -4500 ? 4500 : 0;
   const plannedJanuaryNet = includeJanuaryCloseout && year === 2026 && payment.decemberPending &&
-    !hasPending && !waivedRecovery && typeof payment.december === "number"
+    !hasPending && !waivedRecovery && !(summary.agreedAnnualPayout === 1 && outstanding === 0) &&
+    typeof payment.december === "number"
     ? Math.round(payment.december * 100) - payment.decemberCredit : 0;
   const line = (label: string, value: string) => `<div data-annual-ach-receipt-row><dt>${label}</dt><dd>${value}</dd></div>`;
   return [
@@ -43,11 +45,14 @@ export function annualPaymentReceiptHtml(
       money(plannedJanuaryNet / 100)) : "",
     plannedJanuaryNet && hasProcessed ? line("Projected net ACH after Jan 5", money((processedNet + plannedJanuaryNet) / 100)) : "",
     plannedJanuaryNet && outstanding !== null
-      ? line("Remaining balance after planned Jan 5 ACH", money((outstanding - plannedJanuaryNet) / 100)) : "",
+      ? line("Remaining balance after planned Jan 5 ACH", money((outstanding - plannedJanuaryNet + payment.approvedDifference) / 100)) : "",
     outstanding === null ? "" : line(decemberDraft ? "Calculated full-year ACH balance" : "Calculated ACH balance", money(outstanding / 100)),
     waivedRecovery ? line("Approved overpayment recovery waived", money(waivedRecovery / 100)) : "",
     waivedRecovery ? line("Closeout balance", money((outstanding! + waivedRecovery) / 100)) : "",
+    payment.approvedDifference ? line("Previously approved ACH reconciliation", money(payment.approvedDifference / 100)) : "",
+    payment.approvedDifference && outstanding !== null
+      ? line("Closeout balance after approved reconciliation", money((outstanding - (plannedJanuaryNet || pendingNet) + payment.approvedDifference) / 100)) : "",
     outstanding === null || !hasPending ? "" :
-      line("Calculated ACH balance after recorded pending", money((outstanding - pendingNet) / 100))
+      line("Calculated ACH balance after recorded pending", money((outstanding - pendingNet + payment.approvedDifference) / 100))
   ].join("");
 }
