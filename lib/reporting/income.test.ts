@@ -402,6 +402,7 @@ it("reconciles the annual receipt to processed ACH without showing payment excep
   assert.doesNotMatch(receipt, /Amount due|Overpaid|Underpaid|OVP|UDP/i);
   const over = annualPaymentReceiptHtml(2026, summary, [{ ...payment, amount: 1618518 }], "Yen C. French");
   assert.match(over, /Remaining ACH balance<\/dt><dd>\$0\.00/);
+  assert.match(over, /ACH overpayment credit<\/dt><dd>\$100\.00/);
   assert.doesNotMatch(over, /Amount due|Overpaid|Underpaid|OVP|UDP/i);
 });
 
@@ -557,7 +558,7 @@ it("keeps the approved annual statement figures while independently controlling 
       assert.equal(copy.includes("Guest cleaning fees"), detailed);
       assert.equal(copy.includes("Property Performance"), detailed && progress);
       assert.match(copy, /Net accommodation[\s\S]*PMC[\s\S]*Owner net[\s\S]*ACH processed/);
-      assert.doesNotMatch(copy, /Remaining ACH balance|Statement amount|Full-year statement total/);
+      assert.doesNotMatch(copy, /Statement amount|Full-year statement total/);
       assert.match(copy, /Net ACH received/);
       assert.match(copy, /Repairs[\s\S]*Owner stays/);
       assert.doesNotMatch(copy, /Booked nights/i);

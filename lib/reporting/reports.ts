@@ -1690,8 +1690,8 @@ function current1099Receipt(owner: OwnerLike, rows: CalculatedReservation[], exp
     ${receiptLine(directVrboOwnerNet === null ? pmcLabel : `Property Management Commission (PMC) ${rate}`, formatMoney(-pmc || 0))}
     ${showDirectVrbo ? receiptLine(directVrboOwnerNet === null ? `Direct Vrbo ${pmcLabel}`
       : `Vrbo Property Management Commission (PMC) ${rate}`, formatMoney(-annualVrboPmc || 0)) : ""}
-    ${owner.type === "payout" ? `${receiptLine(directVrboOwnerNet === null ? "Recurring charges" : "Recurring Charges", formatMoney(-recurringTotal))}
-      ${receiptLine("Management Reimbursements", formatMoney(-ledgerReimbursements || 0))}`
+    ${owner.type === "payout" ? `${receiptLine(directVrboOwnerNet === null ? "Recurring charges" : "Recurring Charges", formatMoney(-statementTotals.recurringCharges))}
+      ${receiptLine("Management Reimbursements", formatMoney(-(showDirectVrbo ? ledgerReimbursements : statementTotals.expenses) || 0))}`
       : receiptLine("Expenses/Adjustments/credits (see account ledger)", formatMoney(-(statementTotals.expenses + recurringTotal) || 0))}
     ${receiptLine(directVrboOwnerNet === null ? "Owner-stay cleaning" : "Owner Stay Cleaning", formatMoney(-statementTotals.ownerStay || 0))}
     ${statementTotals.annualAdjustment ? receiptLine("Agreed Payout Adjustment", formatMoney(statementTotals.annualAdjustment)) : ""}

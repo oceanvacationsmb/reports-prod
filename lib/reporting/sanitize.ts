@@ -35,7 +35,6 @@ export function ownerAnnualReportHtml(html: string, detailed: boolean, progress:
   const ownerCopy = stripBookedNights(stripAnnualInternalFees(annualReportCalendarPeriod(html))).replace(/<section class="property-section"><h2>[^<]* Reservations<\/h2>\s*<div class="table-wrap">\s*<table[\s\S]*?<\/section>/gi, "");
   const ownerWithoutComparisons = ownerCopy
     .replace(/<(tr|th|td) data-annual-statement-comparison>[\s\S]*?<\/\1>/gi, "")
-    .replace(/<div data-annual-ach-receipt-row><dt>Remaining ACH balance<\/dt>[\s\S]*?<\/div>/gi, "")
     .replace(/<section class="report-document annual-ach-section">[\s\S]*?<\/section>/gi, (history) => {
       if (!/<th>Statement amount<\/th>/i.test(history)) return history;
       return history.replace(/<tr><th>Full-year statement total<\/th>[\s\S]*?<\/tr>/i, "")

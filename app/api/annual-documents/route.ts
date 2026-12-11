@@ -9,9 +9,14 @@ import { assertAdmin, assertUser, isPrimaryAdmin } from "@/lib/auth";
 import { connectDb } from "@/lib/db";
 import { fail, ok } from "@/lib/http";
 import { listFinalMonths } from "@/lib/locked-statement-store";
-import { layoutPublishedAnnualPropertyBreakdown, restoreAnnualInvoiceLinks } from "@/lib/reporting/reports";
-import type { ExpenseLike } from "@/lib/types";
-import { Expense, Owner } from "@/lib/models";
+import { buildOwnerReport, restoreAnnualInvoiceLinks } from "@/lib/reporting/reports";
+import { loadAnnualAchEntries } from "@/lib/server-annual-ach";
+import { getSettings } from "@/lib/settings";
+import { getGuestyReservations } from "@/lib/guesty";
+import { reservationQueryForPeriod } from "@/lib/reporting/reservation-query";
+import { asPlain } from "@/lib/http";
+import type { ExpenseLike, PropertyLike } from "@/lib/types";
+import { Expense, Owner, Property } from "@/lib/models";
 import { eligibleForAnnual1099 } from "@/lib/reporting/annual-source-import";
 import { annualDocumentLimit, annualDocumentStatus, availableAnnualYear, readAnnualDocument, saveAnnualDocument, setAnnualDocumentActive } from "@/lib/annual-documents";
 
@@ -34,15 +39,14 @@ export async function GET(req: NextRequest) {
   try {
     const { admin, ownerId, year, kind } = selection(req);
     await connectDb();
-    const owner = admin ? null : await Owner.findById(ownerId)
-      .select("name w9LegalName w9BusinessName grossViewEnabled").lean() as OwnerLike | null;
+    const owner = asPlain(await Owner.findById(ownerId).lean()) as OwnerLike | null;
     if (!admin && !owner) throw problem("Owner not found.", 404);
     const { detailedAnnual: detailed, propertyProgress: progress } = ownerReportVisibility(owner ?? {});
     const grossOverview = Boolean(owner && ownerGrossSummaryVisible(owner));
     const requestedReview = req.nextUrl.searchParams.get("review");
     const reviewRestricted = !admin && requestedReview === "gross" &&
       !(detailed && (progress || grossOverview));
-    const hide1099 = Boolean(owner && /^eran maron$/i.test(owner.name.trim()));
+    const hide1099 = !admin && Boolean(owner && /^eran maron$/i.test(owner.name.trim()));
     if (hide1099 && kind === "1099") throw problem("Document unavailable.", 404);
     const htmlPreview = req.nextUrl.searchParams.get("format") === "html";
     if (htmlPreview && (admin || kind !== "summary")) throw problem("Document unavailable.", 404);
@@ -57,10 +61,19 @@ export async function GET(req: NextRequest) {
     if (!document) throw problem("Document unavailable.", 404);
     const filename = kind === "summary" ? `Annual-Owner-Summary-${year}.pdf` : `1099-${year}.pdf`;
     let pdf = Buffer.from(document.pdf, "base64");
-    const savedHtml = kind === "summary" ? document.summaryHtml : undefined;
-    const annualHtml = savedHtml?.includes('class="payout-property-details"')
-      ? layoutPublishedAnnualPropertyBreakdown(savedHtml, await listFinalMonths(ownerId, year))
-      : savedHtml;
+    let annualHtml: string | undefined;
+    if (kind === "summary" && owner) {
+      const [settings, properties, expenses, locks, rows, ach] = await Promise.all([
+        getSettings(), Property.find().lean(), Expense.find({ ownerId, year }).lean(), listFinalMonths(ownerId, year),
+        owner.guestyReportUrl || owner.guestyAllPropertiesUrl
+          ? getGuestyReservations(owner, reservationQueryForPeriod(`${year}-01-01`, `${year}-12-31`)) : [],
+        loadAnnualAchEntries(year, [{ ...owner, _id: ownerId }])
+      ]);
+      annualHtml = buildOwnerReport(owner, rows, asPlain(expenses) as ExpenseLike[], settings, {
+        reportKey: "1099", current1099: true, year, annualRecipientCopy: true, lockedMonths: locks,
+        annualAchEntries: ach[ownerId]
+      }, asPlain(properties) as PropertyLike[]).html;
+    }
     if (!admin && kind === "summary") {
       if (annualHtml) {
         let html = ownerAnnualReportHtml(annualHtml, detailed && requestedReview !== "net", progress || grossOverview);

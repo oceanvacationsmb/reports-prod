@@ -22,6 +22,8 @@ export function annualPaymentReceiptHtml(
     showDirectVrbo ? line("Vrbo direct deposit received", typeof deposit === "number" ? money(deposit) : "—") : "",
     showDirectVrbo ? line("Total received", hasVerifiedAch && typeof deposit === "number"
       ? money(payment.processedNet / 100 + deposit) : "—") : "",
+    payment.difference !== null && payment.difference > 0 && !payment.reconciled
+      ? line("ACH overpayment credit", money(payment.difference / 100)) : "",
     payment.difference === null ? "" : line("Remaining ACH balance",
       money(payment.reconciled ? 0 : Math.max(0, -payment.difference) / 100))
   ].join("");
