@@ -81,8 +81,6 @@ export async function renderPdf(html: string, title: string, overviewOnly = fals
         .annual-performance-summary td { font-size: 8pt; padding: 4px 5px; }
         .annual-performance-summary th { font-size: 7pt; padding: 4px 5px; }
         .annual-performance-summary h2 { font-size: 11pt; margin-bottom: 4px; }
-        .annual-performance-summary .annual-performance-inline dt { font-size: 7.5pt; }
-        .annual-performance-summary .annual-performance-inline dd { font-size: 10pt; }
         .annual-expense-list thead { display: table-header-group; }
         .annual-expense-list table { table-layout: fixed; width: 100%; }
         .annual-expense-list th:first-child { width: 10%; }

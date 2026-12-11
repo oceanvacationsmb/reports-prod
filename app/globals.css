@@ -6049,16 +6049,6 @@ a.closeout-document {
   background: transparent;
   box-shadow: none;
 }
-.annual-header-breakdown .annual-performance-inline {
-  display: block;
-  margin: 0;
-}
-.annual-header-breakdown .annual-performance-inline > div {
-  display: flex;
-  justify-content: space-between;
-  gap: 0.5rem;
-  padding: 0.2rem 0;
-}
 .annual-header-breakdown .table-wrap table { min-width: 0; }
 @media screen and (max-width: 650px) {
   .annual-report-hero[data-annual-receipt-in-header] { grid-template-columns: minmax(0, 1fr); }
@@ -6215,14 +6205,32 @@ a.closeout-document {
   padding: 0.6rem 0.75rem;
 }
 .annual-header-breakdown .annual-performance-summary h3 { text-align: center; margin: 0 0 0.5rem; }
-.annual-header-breakdown .annual-performance-inline > div {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: baseline;
-  padding: 0.3rem 0;
+.report-document .annual-header-breakdown .annual-performance-inline {
+  display: block;
+  margin: 0;
 }
-.annual-header-breakdown .annual-performance-inline dt { color: inherit; font-size: inherit; text-align: left; }
-.annual-header-breakdown .annual-performance-inline dd { width: auto; font-size: inherit; text-align: right; }
+.report-document .annual-header-breakdown .annual-performance-inline > div {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) max-content;
+  align-items: baseline;
+  gap: 1rem;
+  padding: 0.45rem 0.65rem;
+  background: #fff;
+}
+.report-document .annual-header-breakdown .annual-performance-inline > div:nth-child(odd) {
+  background: #f0f0f0;
+}
+.report-document .annual-header-breakdown .annual-performance-inline :is(dt, dd) {
+  width: auto;
+  color: inherit;
+  font-size: inherit;
+}
+.report-document .annual-header-breakdown .annual-performance-inline dt { text-align: left; }
+.report-document .annual-header-breakdown .annual-performance-inline dd {
+  text-align: right;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
 .annual-header-breakdown .annual-single-property { display: none; }
 @media screen and (max-width: 650px) {
   .annual-report-hero[data-annual-receipt-in-header] { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto; }
