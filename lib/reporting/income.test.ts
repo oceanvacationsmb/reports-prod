@@ -398,11 +398,11 @@ it("reconciles the annual receipt to processed ACH without showing payment excep
   const receipt = annualPaymentReceiptHtml(2026, summary, [payment], "Yen C. French");
   assert.doesNotMatch(receipt, /ACH reconciliation adjustment|Vrbo direct deposit/);
   assert.match(receipt, /ACH processed<\/dt><dd>\$15,085\.19/);
-  assert.match(receipt, /Remaining ACH balance<\/dt><dd>\$999\.99/);
+  assert.match(receipt, /Final ACH payout pending · effective Jan 5, 2027<\/dt><dd>\$954\.99/);
   assert.doesNotMatch(receipt, /Amount due|Overpaid|Underpaid|OVP|UDP/i);
   const over = annualPaymentReceiptHtml(2026, summary, [{ ...payment, amount: 1618518 }], "Yen C. French");
-  assert.match(over, /Remaining ACH balance<\/dt><dd>\$0\.00/);
-  assert.match(over, /ACH overpayment credit<\/dt><dd>\$100\.00/);
+  assert.match(over, /Remaining ACH balance after pending<\/dt><dd>\$0\.00/);
+  assert.match(over, /Final ACH draft pending · effective Jan 5, 2027<\/dt><dd>-\$145\.00/);
   assert.doesNotMatch(over, /Amount due|Overpaid|Underpaid|OVP|UDP/i);
 });
 
@@ -526,7 +526,7 @@ it("applies Yen's agreed 2026 terms without changing the December expense", () =
   assert.match(report.html, /insurance<\/dt><dd>-\$1,549\.58/);
   assert.match(report.html, /Net accommodation<\/strong><\/dt><dd><strong>\$18,964\.62/);
   assert.match(report.html, /Agreed Payout Adjustment<\/dt><dd>\$45\.30/);
-  assert.match(report.html, /Remaining ACH balance<\/dt><dd>\$0\.00/);
+  assert.match(report.html, /Remaining ACH balance after pending<\/dt><dd>\$0\.00/);
   const december = buildOwnerReport(owner, rows, expenses, settings, { reportKey: "statement", year: 2026, month: 12 });
   assert.equal(december.summary.ownerPayout, -45);
   const statement = buildOwnerReport(owner, rows, expenses, settings, {
@@ -887,12 +887,11 @@ it("uses the same saved May expense ledger in annual reports and the owner overv
   }
 });
 
-it("shows the year-end credit separately from the ACH balance before a pending December charge", () => {
+it("reconciles the final January draft against the annual owner net", () => {
   const date = "12/05/2026";
   const receipt = annualPaymentReceiptHtml(2026, { ownerPayout: 77635.12, statementMonth12: -195 },
     [{ date, timestamp: dateValue(date), kind: "payout", amount: 7768012, pending: false }], "Jeffrey Ray Jones");
-  assert.match(receipt, /ACH balance before December<\/dt><dd>\$150\.00/);
-  assert.match(receipt, /Pending December statement<\/dt><dd>-\$195\.00/);
-  assert.match(receipt, /Year-end ACH overpayment credit<\/dt><dd>\$45\.00/);
-  assert.match(receipt, /Remaining ACH balance<\/dt><dd>\$0\.00/);
+  assert.match(receipt, /Final ACH draft pending · effective Jan 5, 2027<\/dt><dd>-\$45\.00/);
+  assert.match(receipt, /ACH total including pending<\/dt><dd>\$77,635\.12/);
+  assert.match(receipt, /Remaining ACH balance after pending<\/dt><dd>\$0\.00/);
 });

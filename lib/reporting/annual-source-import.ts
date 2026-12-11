@@ -207,7 +207,8 @@ export function inspectAnnualCsv(text: string, kind: "ach" | "guesty", year: str
     if (kind === "ach") {
       const status = normalize(cell("settlementstatus", "status"));
       if (/^(?:failed|rejected|returned|cancelled|canceled|voided)$/.test(status)) continue;
-      const pending = januaryCarryover || (!assumeReportYearProcessed && transactionDate >= endOfToday) || /pending|scheduled|processing/.test(status);
+      const explicitlySettled = /^(?:settled|completed|paid|posted|success|succeeded|processed)$/.test(status);
+      const pending = (januaryCarryover && !explicitlySettled) || (!assumeReportYearProcessed && transactionDate >= endOfToday) || /pending|scheduled|processing/.test(status);
       if (pending) {
         amounts.scheduled = direction === "draft" ? -Math.abs(primaryAmount) : Math.abs(primaryAmount);
         if (januaryCarryover) {
