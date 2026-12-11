@@ -1,6 +1,6 @@
 import { readAnnualSource } from "@/lib/annual-source-store";
 import { Owner, User } from "@/lib/models";
-import { annualAchEntries, inspectAnnualCsv, type ImportOwner } from "@/lib/reporting/annual-source-import";
+import { annualAchEntries, eligibleForAnnual1099, inspectAnnualCsv, type ImportOwner } from "@/lib/reporting/annual-source-import";
 import { ownerPortalProperties } from "@/lib/reporting/report-options";
 
 export async function loadAnnualAchEntries(year: number, owners: ImportOwner[]) {
@@ -14,7 +14,8 @@ export async function loadAnnualAchEntries(year: number, owners: ImportOwner[]) 
   const allOwners = await Owner.find({ name: { $not: /^all properties$/i } })
     .select("name properties w9LegalName w9BusinessName archived").lean() as ImportOwner[];
   const parsed = inspectAnnualCsv(source.content.toString("utf8"), "ach", yearText,
-    allOwners.map((owner) => ({ ...owner, _id: String(owner._id), properties: ownerPortalProperties(owner) })), new Date(), true);
+    allOwners.filter((owner) => eligibleForAnnual1099(owner.name))
+      .map((owner) => ({ ...owner, _id: String(owner._id), properties: ownerPortalProperties(owner) })), new Date(), true);
   return Object.fromEntries(owners.map((owner) => [owner._id,
     annualAchEntries(owner.name, yearText, parsed.achEntries[owner._id])]));
 }

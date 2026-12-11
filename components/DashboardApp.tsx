@@ -52,7 +52,7 @@ import { ToolBox, ToolBoxNav } from "@/components/ToolBox";
 import { StatementDelivery } from "@/components/StatementDelivery";
 import { AnnualSourceUploads, annualPreviewStorage } from "@/components/AnnualSourceUploads";
 import { annualOwnerDisplayName, annualOwnerPickerLabel, archivedManagementMonths, eligibleForAnnual1099 } from "@/lib/reporting/annual-source-import";
-import { griAssignedProperties, reportPropertyChoices, reportYearChoices, sameProperty } from "@/lib/reporting/report-options";
+import { griAssignedProperties, ownerPortalProperties, reportPropertyChoices, reportYearChoices, sameProperty } from "@/lib/reporting/report-options";
 import { ownerReportReservationQuery } from "@/lib/reporting/reservation-query";
 import { pmcFractionFromInput, percentPointsFromInput, storedPmcFraction } from "@/lib/reporting/rates";
 import type { ReportKey, SessionUser } from "@/lib/types";
@@ -514,8 +514,9 @@ export function DashboardApp({ user }: { user: SessionUser }) {
   const annualRecipients = useMemo(() => showArchivedAnnual
     ? [...activeAnnualOwners, ...archivedAnnualOwners]
     : activeAnnualOwners, [activeAnnualOwners, archivedAnnualOwners, showArchivedAnnual]);
-  const annualAchOwners = useMemo(() => annualOwners.map((owner) => ({ ...owner, properties: owner.name.toUpperCase() === "BREAKERS 1670 LLC"
-    ? [...(owner.properties || []), "MB - BRK-1670"] : griAssignedProperties(owner) })), [annualOwners]);
+  const annualAchOwners = useMemo(() => annualOwners.map((owner) => ({
+    ...owner, properties: ownerPortalProperties(owner)
+  })), [annualOwners]);
   const [annualUploadTarget, setAnnualUploadTarget] = useState<HTMLDivElement | null>(null);
   const [annualPaymentTarget, setAnnualPaymentTarget] = useState<HTMLDivElement | null>(null);
   const [annualTotalsTarget, setAnnualTotalsTarget] = useState<HTMLDivElement | null>(null);
