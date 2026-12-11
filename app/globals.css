@@ -6481,3 +6481,16 @@ a.closeout-document {
 }
 .annual-ledger-frame > :is(h3, summary) { margin: 0 0 .65rem; }
 .annual-ledger-frame > .table-wrap { margin: 0; }
+
+table[data-report-table] {
+  print-color-adjust: exact;
+  -webkit-print-color-adjust: exact;
+}
+table[data-report-table] :is(thead tr, tbody tr:nth-child(even)) > :is(th, td) { background: #fff !important; }
+table[data-report-table] tbody tr:nth-child(odd) > :is(th, td) { background: #f0f0f0 !important; }
+table[data-report-table] :is(tfoot tr, tr[data-report-total]) > :is(th, td) {
+  background: #dcebe7 !important;
+  border-top: 1px solid #a9c1b9;
+  font-weight: 700;
+}
+[data-report-deduction] { color: #8b302d !important; }

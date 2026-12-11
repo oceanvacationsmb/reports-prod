@@ -1,3 +1,4 @@
+import { styleReportTables } from "@/lib/reporting/sanitize";
 import { stripAnnualInternalFees } from "./sanitize";
 import chromium from "@sparticuz/chromium";
 import { readFile } from "fs/promises";
@@ -33,6 +34,7 @@ export async function findLocalChrome() {
 }
 
 export async function renderPdf(html: string, title: string, overviewOnly = false, origin?: string) {
+  html = styleReportTables(html);
   const localChrome = await findLocalChrome();
   const css = await readFile(path.join(process.cwd(), "app/globals.css"), "utf8");
 

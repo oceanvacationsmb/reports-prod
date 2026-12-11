@@ -1,4 +1,5 @@
 "use client";
+import { styleReportTables } from "@/lib/reporting/sanitize";
 import { useEffect, useState } from "react";
 import type { SessionUser } from "@/lib/types";
 import { reportYearChoices } from "@/lib/reporting/report-options";
@@ -60,7 +61,7 @@ export function StaffDashboard({ user }: { user: SessionUser }) {
               ...(key === "gri" ? { property } : {}), ...(key === "1099" ? { current1099: true } : {}) }) });
           const result = await response.json();
           if (!response.ok) throw new Error(result.error || "Could not load the report.");
-          setHtml(result.report.html);
+          setHtml(styleReportTables(result.report.html));
         } catch (issue) { setError(issue instanceof Error ? issue.message : "Could not load the report."); }
         finally { setBusy(false); }
       }}>

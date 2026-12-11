@@ -1,5 +1,6 @@
 "use client";
 
+import { styleReportTables } from "@/lib/reporting/sanitize";
 import { PortalNotifications } from "@/components/PortalNotifications";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import type { MouseEvent } from "react";
@@ -47,13 +48,13 @@ function labelOwnerTables(root: ParentNode) {
 }
 
 function ownerReportPreview(html: string) {
-  const document = new DOMParser().parseFromString(html, "text/html");
+  const document = new DOMParser().parseFromString(styleReportTables(html), "text/html");
   labelOwnerTables(document);
   return document.body.innerHTML;
 }
 
 function statementOverview(report: PortalReport) {
-  const document = new DOMParser().parseFromString(report.overviewHtml, "text/html");
+  const document = new DOMParser().parseFromString(styleReportTables(report.overviewHtml), "text/html");
   labelOwnerTables(document);
   const gross = document.querySelector(".owner-statement-gross");
   const annual = document.querySelector(".statement-year-to-date");

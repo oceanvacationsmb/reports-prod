@@ -1,5 +1,6 @@
 "use client";
 
+import { styleReportTables } from "@/lib/reporting/sanitize";
 import { ManageStaffUsers } from "@/components/ManageStaffUsers";
 import { PortalNotifications } from "@/components/PortalNotifications";
 import { ownerGrossViewLocked, ownerReportVisibility } from "@/lib/owner-report-visibility";
@@ -590,7 +591,7 @@ export function DashboardApp({ user }: { user: SessionUser }) {
   const reportSelection = JSON.stringify([isAdmin ? selectedOwnerId : user.ownerId, reportForm]);
   const selectionChanged = !adminAnnual && Boolean(generatedSelection && generatedSelection !== reportSelection);
   const statementHtml = useMemo(() => {
-    const html = currentReport?.html || "";
+    const html = styleReportTables(currentReport?.html || "");
     const owner = owners.find((item) => item._id === selectedOwnerId);
     if (!adminAnnual || !html || typeof DOMParser === "undefined") return { __html: html };
     const document = new DOMParser().parseFromString(html, "text/html");

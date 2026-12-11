@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { addTableDataLabels, ownerStatementHtml, stripStatementOverview } from "@/lib/reporting/sanitize";
+import { styleReportTables, addTableDataLabels, ownerStatementHtml, stripStatementOverview } from "@/lib/reporting/sanitize";
 
 describe("shared statement tables", () => {
   it("labels every charge row and hides an empty invoice cell", () => {
@@ -57,4 +57,14 @@ it("removes reservation gross breakdowns and totals even with detailed owner acc
   assert.match(visible, /<td>Sample Guest<\/td><td>\$850\.00<\/td>/);
   assert.match(visible, /<th>Totals<\/th><td>\$850\.00<\/td>/);
   assert.match(ownerStatementHtml(report, true, true, false, true), /Gross Payout[\s\S]*Cleaning Fee[\s\S]*Accommodation Taxes[\s\S]*\$975\.00/);
+});
+
+it("marks report deductions and totals while preserving the displayed amounts", () => {
+  const html = '<table><thead><tr><th>Property</th><th>PMC</th><th>Cleaning Fee</th><th>Draft Due</th></tr></thead><tbody>' +
+    '<tr><th scope="row">Cottage</th><td>$12.00</td><td>$45.00</td><td>$57.00</td></tr></tbody>' +
+    '<tfoot><tr><th scope="row">Totals</th><td>$12.00</td><td>$45.00</td><td>$57.00</td></tr></tfoot></table>';
+  const styled = styleReportTables(html);
+  assert.match(styled, /<td data-report-deduction>\$12\.00<\/td><td data-report-deduction>\$45\.00<\/td><td>\$57\.00/);
+  assert.match(styled, /<tfoot><tr data-report-total>/);
+  assert.equal(styleReportTables(styled), styled);
 });

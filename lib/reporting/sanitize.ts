@@ -147,10 +147,35 @@ export function addTableDataLabels(html: string) {
   });
 }
 
+const deductionLabel = /^(?:pmc(?:\s|$)|property management commission|expenses?\b|property expenses\b|management reimbursements?\b|recurring charges?\b|owner[- ]stays?\b|(?:guest )?cleaning fees?\b|vrbo(?:\s*\/\s*(?:website|homeaway))? (?:fees?|commission|cleaning)\b|website fees?\b|booking fees\b)/i;
+
+export function styleReportTables(html: string) {
+  return html.replace(/<table\b([^>]*)>([\s\S]*?)<\/table>/gi, (table, attrs: string, content: string) => {
+    if (/\bdata-report-table\b/i.test(attrs)) return table;
+    const head = content.match(/<thead\b[^>]*>[\s\S]*?<\/thead>/i)?.[0] || "";
+    const deductions = [...head.matchAll(/<th\b[^>]*>([\s\S]*?)<\/th>/gi)]
+      .map(([, label]) => deductionLabel.test(cellText(label)));
+    const rows = content.replace(/<tr\b([^>]*)>([\s\S]*?)<\/tr>/gi, (_row, rowAttrs: string, cells: string) => {
+      const rowLabel = cells.match(/^\s*<(?:th|td)\b[^>]*>([\s\S]*?)<\/(?:th|td)>/i)?.[1] || "";
+      let column = 0;
+      const styled = cells.replace(/<(th|td)\b([^>]*)>/gi, (cell, tag: string, cellAttrs: string) => {
+        const deduction = deductions[column];
+        column += Number(cellAttrs.match(/colspan=["']?(\d+)/i)?.[1] || 1);
+        return deduction ? `<${tag}${cellAttrs} data-report-deduction>` : cell;
+      });
+      const total = /^(?:grand )?totals?$/i.test(cellText(rowLabel));
+      return `<tr${rowAttrs}${total ? " data-report-total" : ""}>${styled}</tr>`;
+    });
+    return `<table${attrs} data-report-table>${rows}</table>`;
+  }).replace(/<dt>([\s\S]*?)<\/dt>\s*<dd(\s[^>]*)?>/gi, (pair, label: string, attrs = "") =>
+    deductionLabel.test(cellText(label)) && !/data-report-deduction/.test(attrs)
+      ? pair.replace(/<dd(?=[\s>])/, "<dd data-report-deduction") : pair);
+}
+
 export function prepareSharedReportHtml(html: string, shareId: string) {
   const encodedShareId = encodeURIComponent(shareId);
 
-  return addTableDataLabels(stripReportEditControls(html)).replace(
+  return styleReportTables(addTableDataLabels(stripReportEditControls(html))).replace(
     /(href=["'])([^"']*\/api\/invoices\/[a-f\d]{24})(?:\?[^"']*)?(["'])/gi,
     `$1$2?shareId=${encodedShareId}$3`
   );
