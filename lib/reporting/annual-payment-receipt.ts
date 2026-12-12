@@ -8,7 +8,8 @@ export function annualPaymentReceiptHtml(
   summary: Record<string, number | string>,
   entries: AnnualAchEntry[],
   ownerName?: string,
-  includeJanuaryCloseout = false
+  includeJanuaryCloseout = false,
+  overview = false
 ) {
   const payment = buildOwnerPaymentCheck(year, summary, entries, ownerName);
   const transactions = payment.months.slice(payment.firstMonth - 1, payment.lastMonth)
@@ -32,19 +33,22 @@ export function annualPaymentReceiptHtml(
     typeof payment.december === "number"
     ? Math.round(payment.december * 100) : 0;
   const line = (label: string, value: string) => `<div data-annual-ach-receipt-row><dt>${label}</dt><dd>${value}</dd></div>`;
-  return [
-    payment.ownerCredit ? line("Prior-period owner credit", money(payment.ownerCredit / 100)) : "",
+  const payments = [
+    !overview && payment.ownerCredit ? line("Prior-period owner credit", money(payment.ownerCredit / 100)) : "",
     payment.ownerCredit && totalPayout !== null ? line("Total owner payout", money(totalPayout / 100)) : "",
     line("ACH processed", hasProcessed ? money(processedNet / 100) : "—"),
-    decemberDraft ? line("December statement draft due to Ocean Vacations", money(-decemberDraft / 100)) : "",
-    decemberDraft && priorDifference
+    !overview && decemberDraft ? line("December statement draft due to Ocean Vacations", money(-decemberDraft / 100)) : "",
+    !overview && decemberDraft && priorDifference
       ? line("Prior-period ACH reconciliation difference", money(priorDifference / 100)) : "",
-    payment.ownerCredit ? line("December statement payout", money(Number(payment.december))) : "",
+    !overview && payment.ownerCredit ? line("December statement payout", money(Number(payment.december))) : "",
     hasPending ? line("Recorded pending ACH", money(pendingNet / 100)) : "",
     hasPending ? line("Ocean Vacations ACH total including recorded pending", money((processedNet + pendingNet) / 100)) : "",
     plannedJanuaryNet ? line(plannedJanuaryNet < 0 ? "Planned ACH draft · Jan 5, 2027" : "Planned ACH payout · Jan 5, 2027",
       money(plannedJanuaryNet / 100)) : "",
     plannedJanuaryNet && hasProcessed ? line("Projected net ACH after Jan 5", money((processedNet + plannedJanuaryNet) / 100)) : "",
+  ].join("");
+  if (overview) return payments;
+  return payments + [
     plannedJanuaryNet && outstanding !== null
       ? line("Remaining balance after planned Jan 5 ACH", money((outstanding - plannedJanuaryNet + payment.approvedDifference) / 100)) : "",
     outstanding === null ? "" : line(decemberDraft ? "Calculated full-year ACH balance" : "Calculated ACH balance", money(outstanding / 100)),

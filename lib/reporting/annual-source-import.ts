@@ -141,7 +141,7 @@ export function annualAchEntries(ownerName: string, year: string, entries: Annua
   return [...entries, { date, timestamp, amount, kind: "payout" as const, pending: false }];
 }
 
-export function inspectAnnualCsv(text: string, kind: "ach" | "guesty", year: string, owners: ImportOwner[], today = new Date(), assumeReportYearProcessed = false): AnnualImport {
+export function inspectAnnualCsv(text: string, kind: "ach" | "guesty", year: string, owners: ImportOwner[], today = new Date(), assumeReportYearProcessed = false, includeEranAch = false): AnnualImport {
   const rows = readCsv(text);
   const result: AnnualImport = { totals: empty(), owners: {}, issues: [], hasSettlementStatus: false, achEntries: {} };
   let columns: string[] = [];
@@ -177,6 +177,8 @@ export function inspectAnnualCsv(text: string, kind: "ach" | "guesty", year: str
       new Date(transactionDate).getMonth() === 0;
     if (yearFromDate(date) !== year && !januaryCarryover) continue;
     const ownerLabel = cell("owner", "beneficiary");
+    const eranLabel = kind === "ach" && ["eran", "eranmaron"].includes(normalize(ownerLabel));
+    if (eranLabel && !includeEranAch) continue;
     const property = cell("propertyid", "listingsnickname", "listingnickname", "listing");
     const rentalOwners = kind === "guesty" && property ? owners.filter((candidate) =>
       (candidate.properties || []).some((name) => propertyCode(name) === propertyCode(property))) : [];
@@ -190,7 +192,9 @@ export function inspectAnnualCsv(text: string, kind: "ach" | "guesty", year: str
       : rentalOwners;
     const owner = kind === "ach" ? payoutOwner(owners, ownerLabel, property)
       : managedRentalOwners.length === 1 ? managedRentalOwners[0] : undefined;
-    if (owner && !eligibleForAnnual1099(owner.name)) continue;
+    // Eran's separate draft account is excluded from tax reports. Never infer his ACH by property alone.
+    if (eranLabel && normalize(owner?.name || "") !== "eranmaron") continue;
+    if (owner && !eligibleForAnnual1099(owner.name) && !eranLabel) continue;
     const primaryAmount = amountInCents(cell(kind === "ach" ? "amount" : "totalpayout"));
     if (primaryAmount === null || (kind === "ach" && !direction)) {
       result.issues.push(`Row ${index + 1}: amount or ACH section could not be read.`);

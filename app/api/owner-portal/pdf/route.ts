@@ -1,8 +1,6 @@
 import { NextRequest } from "next/server";
 import { assertOwnerAccess, assertUser, isPrimaryAdmin } from "@/lib/auth";
 import { loadOwnerPortal } from "@/lib/owner-portal";
-import { readAnnualDocument } from "@/lib/annual-documents";
-import { ownerAnnualReportHtml } from "@/lib/reporting/sanitize";
 import { renderPdf } from "@/lib/reporting/render-pdf";
 
 export const runtime = "nodejs";
@@ -26,11 +24,8 @@ export async function GET(req: NextRequest) {
         : new Date().getMonth() + 1;
     const overviewOnly = req.nextUrl.searchParams.get("overview") === "1";
     const portal = await loadOwnerPortal(ownerId, year, month, overviewOnly);
-    const published = overviewOnly ? await readAnnualDocument(ownerId, year, "summary") : null;
-    const annualHtml = published?.summaryHtml ? ownerAnnualReportHtml(published.summaryHtml, false, false) : null;
-    const ach = annualHtml?.match(/<section class="report-document annual-ach-section">[\s\S]*?<\/section>/)?.[0] || "";
     const html = overviewOnly
-      ? `${portal.report.overviewHtml}<div class="overview-export-details">${portal.report.netReviewHtml || ""}${ach}</div>`
+      ? `${portal.report.overviewHtml}<div class="overview-export-details">${portal.report.netReviewHtml || ""}</div>`
       : portal.report.html;
     const pdf = await renderPdf(html, overviewOnly ? `Financial Overview ${year}` : portal.report.title, overviewOnly, req.nextUrl.origin);
     const period = month ? `${year}-${String(month).padStart(2, "0")}` : String(year);

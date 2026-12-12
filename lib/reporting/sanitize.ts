@@ -41,6 +41,7 @@ export function ownerAnnualReportHtml(html: string, detailed: boolean, progress:
   // Also remove the unmarked reservation sections in previously approved HTML snapshots.
   const ownerCopy = stripBookedNights(stripAnnualInternalFees(annualReportCalendarPeriod(html))).replace(/<section class="property-section"><h2>[^<]* Reservations<\/h2>\s*<div class="table-wrap">\s*<table[\s\S]*?<\/section>/gi, "");
   const ownerWithoutComparisons = ownerCopy
+    .replace(/<div data-annual-ach-receipt-row(?:="")?><dt>December statement (?:payout|draft due to Ocean Vacations)<\/dt><dd>[^<]*<\/dd><\/div>/gi, "")
     .replace(/<(tr|th|td) data-annual-statement-comparison>[\s\S]*?<\/\1>/gi, "")
     .replace(/<section class="report-document annual-ach-section">[\s\S]*?<\/section>/gi, (history) => {
       if (!/<th>Statement amount<\/th>/i.test(history)) return history;

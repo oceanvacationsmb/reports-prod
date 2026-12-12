@@ -54,7 +54,8 @@ export function annualAchHistoryHtml(
   const payment = buildOwnerPaymentCheck(year, summary, transactions, ownerName);
   const completedNet = payment.processedNet;
   const included = payment.months.slice(payment.firstMonth - 1, payment.lastMonth).flatMap((month) => month.transactions);
-  const rows = [...included].sort((a, b) => Number(a.pending) - Number(b.pending) || a.timestamp - b.timestamp)
+  if (!included.length) return '<section class="report-document annual-ach-section"><h3>ACH transactions</h3><p>No ACH transactions on file for this period.</p></section>';
+  const rows = [...included].sort((a, b) => a.timestamp - b.timestamp)
     .map((entry) => `<tr><td>${escapeHtml(entry.date)}</td><td>${entry.kind === "draft" ? "Draft" : "Payout"}</td>
       <td>${formatMoney((entry.kind === "draft" ? -entry.amount : entry.amount) / 100)}</td>
       <td>${entry.pending ? "Pending" : "Processed"}</td></tr>`).join("");
@@ -2350,7 +2351,7 @@ export function buildOwnerReport(
           <!-- annual-progress-start -->${projectedCards ? `<section class="property-performance annual-performance-summary"><h3>Property Performance</h3>${projectedCards}</section>` : ""}<!-- annual-progress-end -->
           <div class="annual-summary-frame"><h2>${year} Annual Summary</h2>
             ${request.annualRecipientCopy ? stripAnnualCreditDetails(receipt) : receipt}</div></div>`)
-        + (entries ? annualAchHistoryHtml(entries, year, annualSummary, recipient) : "")
+        + (entries || request.annualRecipientCopy ? annualAchHistoryHtml(entries, year, annualSummary, recipient) : "")
     };
   }
 
@@ -2666,6 +2667,25 @@ export function buildOwnerReport(
       yearToDateHtml = yearToDateHtml.replace(/<\/div>$/, () => `${table}</div><!-- statement-year-overview-end -->`);
     } else performance = propertyPerformanceHtml(figures, request.month ? monthLabels[request.month - 1] : undefined,
       address === listing ? undefined : address, fullYearProgress);
+    if (request.statementYearOverview === "owner" && request.annualAchEntries && months.length) {
+      // Match the annual report's management window and December closeout. Direct Vrbo is outside ACH.
+      const totals = rollup(months.map(monthlyResult));
+      const draft = owner.type === "draft";
+      const achSummary = {
+        firstStatementMonth: management.firstMonth, lastStatementMonth: throughMonth,
+        ownerPayout: draft ? -totals.draftDue : totals.ownerPayout,
+        ...(totals.annualAdjustment ? { agreedAnnualPayout: 1 } : {}),
+        ...(throughMonth === 12 ? { statementMonth12: (draft ? -1 : 1) *
+          Number(monthlyResult(12)[draft ? "draftDue" : "ownerPayout"] || 0) } : {})
+      };
+      const recipient = annualOwnerDisplayName(owner);
+      const entries = request.annualAchEntries;
+      const receipt = annualPaymentReceiptHtml(year, achSummary,
+        entries.map(entry => ({ ...entry, timestamp: dateValue(entry.date) })), recipient, !draft && entries.length > 0, true);
+      const history = annualAchHistoryHtml(entries, year, achSummary, recipient);
+      yearToDateHtml = yearToDateHtml.replace(/<\/div><!-- statement-year-overview-end -->$/, () =>
+        `<dl class="payout-statement-lines">${receipt}</dl>${history}</div><!-- statement-year-overview-end -->`);
+    }
   }
   const dba = owner.w9BusinessName?.trim();
   const statementHeader = `<address class="annual-company-details">

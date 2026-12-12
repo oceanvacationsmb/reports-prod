@@ -10,6 +10,7 @@ import { calculateReservation, ownerStayCleaningFee } from "@/lib/reporting/form
 import { buildOwnerReport, layoutSavedStatement, samePerformanceProperty } from "@/lib/reporting/reports";
 import { ownerPortalProperties } from "@/lib/reporting/report-options";
 import { getSettings } from "@/lib/settings";
+import { loadAnnualAchEntries } from "@/lib/server-annual-ach";
 import type { CalculatedReservation, ExpenseLike, NormalizedReservation, OwnerLike, PropertyLike } from "@/lib/types";
 
 const NEW_RESERVATION_DAYS = 14;
@@ -134,14 +135,15 @@ export async function loadOwnerPortal(ownerId: string, year: number, month?: num
 
   if (overview && ownerReservationGrossVisible(owner)) month = null;
   const fullYear = ownerPortalPeriod(year);
-  const [settings, properties, expenses, fetchedRows, lockedMonths] = await Promise.all([
+  const [settings, properties, expenses, fetchedRows, lockedMonths, annualAch] = await Promise.all([
     getSettings(),
     Property.find().select("-cleaningCost").lean(),
     Expense.find({ ownerId }).lean(),
     owner.guestyReportUrl || owner.guestyAllPropertiesUrl
       ? getGuestyReservations(owner, reservationQueryForPeriod(fullYear.startDate, fullYear.endDate))
       : [],
-    listFinalMonths(ownerId, year)
+    listFinalMonths(ownerId, year),
+    overview ? loadAnnualAchEntries(year, [{ ...owner, _id: ownerId }]) : undefined
   ]);
 
   const propertyList = asPlain(properties) as PropertyLike[];
@@ -165,6 +167,7 @@ export async function loadOwnerPortal(ownerId: string, year: number, month?: num
       hideZeroReservations: true,
       showAccommodationProgress: true,
       statementYearOverview: "owner",
+      annualAchEntries: overview ? annualAch?.[ownerId] ?? [] : undefined,
       ownerDetailedStatement: visibility.detailedStatement,
       lockedMonths
     },
