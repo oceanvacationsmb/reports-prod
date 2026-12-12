@@ -273,12 +273,6 @@ const approved2026AchAdjustments: Record<string, { difference: number; processed
 };
 const jeff2026Closeout = { difference: -15000, processedNet: 7768012 };
 
-// Verified 2026 ACH paid ahead and applied against Nicole's December statement.
-export function decemberAchCredit(year: number, ownerName: string, statement: unknown) {
-  return year === 2026 && ["1463nicole", "1463nicolebrokawwood", "nicolebrokawwood"].includes(normalize(ownerName))
-    && typeof statement === "number" && Math.round(statement * 100) === 276884 ? 28795 : 0;
-}
-
 export function buildOwnerPaymentCheck(year: number, summary: Record<string, number | string> | undefined, entries: AnnualAchEntry[], ownerName = "") {
   const annual = summary?.ownerPayout;
   const december = summary?.statementMonth12;
@@ -307,9 +301,17 @@ export function buildOwnerPaymentCheck(year: number, summary: Record<string, num
   const processedNet = processedPayout - processedDraft;
   const payable = typeof annual === "number" && (!decemberPending || typeof december === "number")
     ? Math.round(annual * 100) - (decemberPending && summary?.agreedAnnualPayout !== 1 ? Math.round(Number(december) * 100) : 0) : null;
-  const difference = payable === null || !completed.length
-    ? null : processedNet - payable;
   const ownerKey = normalize(ownerName);
+  // Nicole keeps the verified prior-period excess. Never apply it against December.
+  // Check the pre-December ledger independently so a later partial payout remains visible.
+  const priorProcessed = processedNet - months[11].net;
+  const priorDue = typeof annual === "number" && typeof december === "number"
+    ? Math.round(annual * 100) - Math.round(december * 100) : null;
+  const ownerCredit = year === 2026 && lastMonth === 12 &&
+    ["1463nicole", "1463nicolebrokawwood", "nicolebrokawwood"].includes(ownerKey) &&
+    priorProcessed === 6408731 && priorDue === 6379936 ? priorProcessed - priorDue : 0;
+  const difference = payable === null || !completed.length
+    ? null : processedNet - payable - ownerCredit;
   // The approved $150 closeout applies only to the audited 827B figures.
   const isJeffCloseout = ["827bjeff", "jeffreyrayjones"].includes(ownerKey) &&
     annual === 77635.12 && december === -195 && difference === jeff2026Closeout.difference;
@@ -321,10 +323,8 @@ export function buildOwnerPaymentCheck(year: number, summary: Record<string, num
       ? { ...jeff2026Closeout, processedNet: jeff2026Closeout.processedNet - (jeffDraftSettled ? 19500 : 0) }
       : approved2026AchAdjustments[ownerKey]
     : undefined;
-  const expectedCredit = decemberPending ? decemberAchCredit(year, ownerName, december) : 0;
-  const decemberCredit = expectedCredit > 0 && difference === expectedCredit && processedNet === 6408731 ? expectedCredit : 0;
   const approvedDifference = approval && difference !== null && Math.abs(approval.difference - difference) <= 1 &&
     (approval.processedNet === undefined || approval.processedNet === processedNet) ? approval.difference : 0;
-  const reconciled = decemberCredit > 0 || approvedDifference !== 0;
-  return { annual, december, decemberPending, difference, firstMonth, lastMonth, months, processedNet, reconciled, decemberCredit, approvedDifference };
+  const reconciled = (ownerCredit > 0 && difference === 0) || approvedDifference !== 0;
+  return { annual, december, decemberPending, difference, firstMonth, lastMonth, months, processedNet, reconciled, ownerCredit, approvedDifference };
 }

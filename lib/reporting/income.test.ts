@@ -448,12 +448,14 @@ it("groups the annual booking deductions without changing recorded amounts or ex
   assert.doesNotMatch(eran.html, /Booking fees, taxes, linens|annual-admin-paf/);
 });
 
-it("applies Nicole's confirmed ACH credit to the pending December payout", () => {
+it("keeps the prior owner credit separate from the full December payout", () => {
   const date = "12/05/2026";
   const receipt = annualPaymentReceiptHtml(2026, { ownerPayout: 66568.20, statementMonth12: 2768.84 },
-    [{ date, timestamp: dateValue(date), kind: "payout", amount: 6408731, pending: false }], "Nicole Brokaw Wood");
-  assert.match(receipt, /Adjustment\/Credit \(ACH already paid\)<\/dt><dd>-\$287\.95/);
-  assert.match(receipt, /December payout remaining<\/dt><dd>\$2,480\.89/);
+    [{ date, timestamp: dateValue(date), kind: "payout", amount: 6408731, pending: false }], "Nicole Brokaw Wood", true);
+  assert.match(receipt, /Prior-period owner credit<\/dt><dd>\$287\.95/);
+  assert.match(receipt, /Planned ACH payout[^<]*<\/dt><dd>\$2,768\.84/);
+  assert.match(receipt, /Remaining balance after planned Jan 5 ACH<\/dt><dd>\$0\.00/);
+  assert.doesNotMatch(receipt, /already paid|payout remaining|2,480\.89/i);
 });
 
 it("includes Carl's direct Vrbo payment in 2026 property performance without changing the statement totals", () => {

@@ -54,7 +54,7 @@ import { TaxesPage, TaxProgressBar } from "@/components/TaxesPage";
 import { ToolBox, ToolBoxNav } from "@/components/ToolBox";
 import { StatementDelivery } from "@/components/StatementDelivery";
 import { AnnualSourceUploads, annualPreviewStorage } from "@/components/AnnualSourceUploads";
-import { annualOwnerDisplayName, annualOwnerPickerLabel, archivedManagementMonths, eligibleForAnnual1099 } from "@/lib/reporting/annual-source-import";
+import { annualOwnerDisplayName, annualOwnerPickerLabel, eligibleForAnnual1099 } from "@/lib/reporting/annual-source-import";
 import { griAssignedProperties, ownerPortalProperties, reportPropertyChoices, reportYearChoices, sameProperty } from "@/lib/reporting/report-options";
 import { ownerReportReservationQuery } from "@/lib/reporting/reservation-query";
 import { pmcFractionFromInput, percentPointsFromInput, storedPmcFraction } from "@/lib/reporting/rates";
@@ -526,42 +526,7 @@ export function DashboardApp({ user }: { user: SessionUser }) {
   const [annualPaymentTarget, setAnnualPaymentTarget] = useState<HTMLDivElement | null>(null);
   const [annualTotalsTarget, setAnnualTotalsTarget] = useState<HTMLDivElement | null>(null);
   const activeAnnualBatch = annualBatch?.year === reportForm.year ? annualBatch : undefined;
-  useEffect(() => {
-    if (!adminAnnual) return;
-    let active = true;
-    const year = reportForm.year;
-    void annualPreviewStorage<Record<string, ReportResponse>>(JSON.stringify([user.id, year, "preview-v3"]))
-      .then((reports) => {
-        if (!active || !reports) return;
-        const total = Math.max(0, Object.keys(reports).length - 1);
-        setAnnualBatch((current) => current?.year === year ? current : { year, completed: total, total, reports });
-      }).catch(() => {});
-    return () => { active = false; };
-  }, [adminAnnual, reportForm.year, user.id]);
   const annualReports = activeAnnualBatch?.reports;
-  useEffect(() => {
-    if (!adminAnnual || !annualReports || !selectedOwnerId) return;
-    const owner = annualRecipients.find((item) => item._id === selectedOwnerId && item.archived);
-    if (!owner) return;
-    const managed = archivedManagementMonths(owner.name, Number(reportForm.year)) ??
-      archivedManagementMonths(owner.w9LegalName || "", Number(reportForm.year));
-    const preview = annualReports[selectedOwnerId];
-    if (preview && (!managed || preview.summary.lastStatementMonth === managed.lastMonth)) return;
-    let active = true;
-    const year = reportForm.year;
-    setError("");
-    void api<{ report: ReportResponse }>("/api/reports", {
-      method: "POST",
-      body: JSON.stringify({ reportKey: "1099", current1099: true, year: Number(year), ownerId: selectedOwnerId })
-    }).then(({ report }) => {
-      if (!active) return;
-      const reports = { ...annualReports, [selectedOwnerId]: report };
-      setAnnualBatch((current) => current?.reports === annualReports ? { ...current, reports } : current);
-      void annualPreviewStorage(JSON.stringify([user.id, year, "preview-v3"]), reports).catch(() =>
-        setError("This browser could not save the archived preview."));
-    }).catch(() => { if (active) setError("The archived owner’s annual report could not load."); });
-    return () => { active = false; };
-  }, [adminAnnual, annualReports, annualRecipients, reportForm.year, selectedOwnerId, user.id]);
   const currentReport = useMemo(() => {
     if (!adminAnnual) return loadedReport;
     if (selectedOwnerId) return annualReports?.[selectedOwnerId] || null;
@@ -1233,7 +1198,7 @@ export function DashboardApp({ user }: { user: SessionUser }) {
     setGeneratedSelection("");
   }
 
-  async function processAnnualOwners() {
+  const processAnnualOwners = useCallback(async () => {
     const requestId = ++annualBatchRequestId.current;
     const year = reportForm.year;
     const recipients = annualRecipients;
@@ -1261,9 +1226,16 @@ export function DashboardApp({ user }: { user: SessionUser }) {
       html: recipients.map((owner) => `<section class="view-band">${reports[owner._id].html}</section>`).join("")
     };
     setAnnualBatch((current) => current?.year === year ? { ...current, reports } : current);
-    void annualPreviewStorage(JSON.stringify([user.id, year, "preview-v3"]), reports).catch(() =>
-      setError("The preview was generated, but this browser could not save it for next time."));
-  }
+  }, [annualRecipients, reportForm.year]);
+
+  // Never restore rendered financial figures from a previous browser session.
+  // A change of year or archived-owner scope invalidates the entire pending batch.
+  const cancelAnnualBatch = useCallback(() => { annualBatchRequestId.current++; }, []);
+  useEffect(() => {
+    if (!adminAnnual || !annualRecipients.length) return;
+    void processAnnualOwners();
+    return cancelAnnualBatch;
+  }, [adminAnnual, annualRecipients, processAnnualOwners, cancelAnnualBatch]);
 
   function stepStatementPeriod(monthDelta: number, yearDelta = 0) {
     const date = new Date(Number(reportForm.year) + yearDelta, Number(reportForm.month) - 1 + monthDelta, 1);

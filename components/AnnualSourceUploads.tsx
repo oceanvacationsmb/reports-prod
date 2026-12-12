@@ -42,6 +42,11 @@ export async function loadAnnualSourceFile(account: string, year: string, kind: 
     const name = decodeURIComponent(response.headers.get("x-annual-source-filename") || `${kind}.csv`);
     return new File([await response.blob()], name, { type: "text/csv" });
   }
+  // ACH reconciliation must use the same source as the server-rendered owner copy.
+  if (kind === "ach") {
+    if (response?.status === 404) return undefined;
+    throw new Error("The server ACH file could not be loaded.");
+  }
   const browserFile = await annualPreviewStorage<File>(browserKey).catch(() => undefined);
   if (!browserFile && response && response.status !== 404) throw new Error("The saved file could not be loaded.");
   return browserFile;
@@ -59,6 +64,7 @@ export function AnnualSourceUploads({ year, ownerId, account, uploadTarget, paym
   const [guesty, setGuesty] = useState<LoadedFile>();
   const [errors, setErrors] = useState({ ach: "", guesty: "" });
   const [restored, setRestored] = useState(false);
+  const [uploading, setUploading] = useState(false);
   const [showDone, setShowDone] = useState(false);
   const [waivers, setWaivers] = useState<Record<string, number>>({});
   const [waiverMessage, setWaiverMessage] = useState("");
@@ -136,27 +142,31 @@ export function AnnualSourceUploads({ year, ownerId, account, uploadTarget, paym
     const store = kind === "ach" ? setAch : setGuesty;
     setErrors((old) => ({ ...old, [kind]: "" }));
     if (!file) return;
+    setUploading(true);
+    let result: ReturnType<typeof inspectAnnualCsv>;
     try {
       if (!/\.csv$/i.test(file.name)) throw new Error("Choose the CSV export for this comparison.");
       if (file.size > 10_000_000) throw new Error("Choose a CSV smaller than 10 MB.");
-      const result = inspectAnnualCsv(await file.text(), kind, year, owners, new Date(), true);
-      store({ name: file.name, result });
+      result = inspectAnnualCsv(await file.text(), kind, year, owners, new Date(), true);
     } catch (error) {
+      setUploading(false);
       setErrors((old) => ({ ...old, [kind]: error instanceof Error ? error.message : "This export could not be read." }));
       return;
     }
-    const [server, browser] = await Promise.allSettled([
-      fetch(annualSourceUrl(year, kind), {
+    try {
+      const response = await fetch(annualSourceUrl(year, kind), {
         method: "PUT", headers: { "Content-Type": "text/csv", "X-Annual-Source-Filename": encodeURIComponent(file.name) },
         body: file
-      }).then((response) => {
-        if (!response.ok) throw new Error("Server copy could not be saved.");
-      }),
-      annualPreviewStorage<File>(JSON.stringify([account, year, kind]), file)
-    ]);
-    if (server.status === "rejected") setErrors((old) => ({ ...old, [kind]: browser.status === "fulfilled"
-      ? "The file is saved in this browser only. The server copy could not be saved."
-      : "The file is loaded for this session. It could not be saved." }));
+      });
+      if (!response.ok) throw new Error("Upload failed");
+      store({ name: file.name, result });
+      if (kind === "guesty") void annualPreviewStorage<File>(JSON.stringify([account, year, kind]), file).catch(() => {});
+      if (kind === "ach" && processed) onProcess();
+    } catch {
+      setErrors((old) => ({ ...old, [kind]: "Upload failed. The previous report source is still selected." }));
+    } finally {
+      setUploading(false);
+    }
   }
 
   const visibleOwners = reportOwners.filter((owner) => !ownerId || owner._id === ownerId);
@@ -178,7 +188,7 @@ export function AnnualSourceUploads({ year, ownerId, account, uploadTarget, paym
     <dialog ref={uploadDialog} className="annual-files-dialog editor-panel" aria-labelledby="annual-files-title">
     <h2 id="annual-files-title">Report files</h2>
     {failures > 0 && <p role="alert">{failures} owner statement(s) could not load. Try Generate again.</p>}
-    <fieldset className="annual-upload-fields" aria-label="Annual report files" disabled={processing || !restored}>
+    <fieldset className="annual-upload-fields" aria-label="Annual report files" disabled={uploading || processing || !restored}>
       <div>
       <label>Guesty reservation report<input type="file" accept=".csv" onChange={(event) => void load("guesty", event.target.files?.[0])} /></label>
       {guesty && <small>{guesty.name}</small>}
@@ -192,7 +202,7 @@ export function AnnualSourceUploads({ year, ownerId, account, uploadTarget, paym
     </fieldset>
     <div className="tax-generate-controls tax-generate-swap">
       <button type="button" className="primary-action" data-swapped={showProgress}
-        disabled={showProgress || processing || !restored || !ready} onClick={onProcess}>Generate</button>
+        disabled={uploading || showProgress || processing || !restored || !ready} onClick={onProcess}>Generate</button>
       {showProgress && progress}
     </div>
     <button type="button" className="secondary-action" onClick={() => uploadDialog.current?.close()}>Close</button>
@@ -281,8 +291,8 @@ function OwnerPaymentCheck({ owner, check, waived = false, children }: { owner: 
     <summary className={`annual-payment-label ${waived || check.reconciled || (difference !== null && difference <= 0) ? "matched" : "review"}`}>{owner} · {label}</summary>
     <p>Portal payout {typeof annual === "number" ? money(Math.round(annual * 100)) : "—"} · ACH processed net {money(processedNet)}</p>
     {decemberPending && typeof december === "number" && december !== 0 && <p>December pending {money(Math.round(december * 100))}</p>}
-    {check.decemberCredit > 0
-      ? <p>Adjustment/Credit (ACH already paid) {money(check.decemberCredit)} · December payout remaining {money(Math.round(Number(december) * 100) - check.decemberCredit)}</p>
+    {check.ownerCredit > 0
+      ? <p>Prior-period owner credit {money(check.ownerCredit)}</p>
       : check.reconciled && difference !== null && <p>Approved ACH reconciliation adjustment {money(difference)}</p>}
     {findings.length > 0 && <ul aria-label="Monthly reconciliation findings">
       {findings.map((finding) => <li key={finding}>{finding}</li>)}
