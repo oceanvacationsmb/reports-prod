@@ -1,9 +1,16 @@
+export function stripAnnualCreditDetails(html: string) {
+  // Also handle previously saved receipts that predate the total payout row.
+  if (!html.includes("<dt>Prior-period owner credit</dt>")) return html;
+  return html.replace("<dt>Owner net</dt>", "<dt>Net from monthly statements</dt>")
+    .replace(/<div data-annual-ach-receipt-row(?:="")?><dt>Prior-period owner credit<\/dt><dd>[^<]*<\/dd><\/div>/gi, "");
+}
+
 function stripBookedNights(html: string) {
   return html.replace(/<div(?: class="(?:property-)?metric")?>\s*<(dt|span)>Booked Nights<\/\1>\s*<(dd|strong)>[^<]*<\/\2>\s*<\/div>/gi, "");
 }
 
 export function stripAnnualInternalFees(html: string) {
-  return html.replace(/<!-- annual-admin-paf-start -->[\s\S]*?<!-- annual-admin-paf-end -->/g, "")
+  return stripAnnualCreditDetails(html).replace(/<!-- annual-admin-paf-start -->[\s\S]*?<!-- annual-admin-paf-end -->/g, "")
     .replace(/<span data-owner-booking-fees="(-?\$[\d,.]+)">[^<]*<\/span>/g, "$1")
     .replace(/<small class="annual-fee-review">[\s\S]*?<\/small>/gi, "");
 }

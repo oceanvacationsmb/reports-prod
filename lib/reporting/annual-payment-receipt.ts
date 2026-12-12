@@ -18,8 +18,9 @@ export function annualPaymentReceiptHtml(
   const pending = transactions.filter((entry) => entry.pending);
   const hasPending = pending.length > 0;
   const pendingNet = pending.reduce((sum, entry) => sum + (entry.kind === "draft" ? -entry.amount : entry.amount), 0);
-  const outstanding = typeof payment.annual === "number" && hasProcessed
-    ? Math.round(payment.annual * 100) + payment.ownerCredit - processedNet : null;
+  const totalPayout = typeof payment.annual === "number"
+    ? Math.round(payment.annual * 100) + payment.ownerCredit : null;
+  const outstanding = totalPayout !== null && hasProcessed ? totalPayout - processedNet : null;
   const decemberDraft = typeof payment.december === "number" && payment.december < 0
     ? Math.round(payment.december * 100) : 0;
   const priorDifference = outstanding === null ? null : outstanding - decemberDraft;
@@ -32,11 +33,12 @@ export function annualPaymentReceiptHtml(
     ? Math.round(payment.december * 100) : 0;
   const line = (label: string, value: string) => `<div data-annual-ach-receipt-row><dt>${label}</dt><dd>${value}</dd></div>`;
   return [
+    payment.ownerCredit ? line("Prior-period owner credit", money(payment.ownerCredit / 100)) : "",
+    payment.ownerCredit && totalPayout !== null ? line("Total owner payout", money(totalPayout / 100)) : "",
     line("ACH processed", hasProcessed ? money(processedNet / 100) : "—"),
     decemberDraft ? line("December statement draft due to Ocean Vacations", money(-decemberDraft / 100)) : "",
     decemberDraft && priorDifference
       ? line("Prior-period ACH reconciliation difference", money(priorDifference / 100)) : "",
-    payment.ownerCredit ? line("Prior-period owner credit", money(payment.ownerCredit / 100)) : "",
     payment.ownerCredit ? line("December statement payout", money(Number(payment.december))) : "",
     hasPending ? line("Recorded pending ACH", money(pendingNet / 100)) : "",
     hasPending ? line("Ocean Vacations ACH total including recorded pending", money((processedNet + pendingNet) / 100)) : "",

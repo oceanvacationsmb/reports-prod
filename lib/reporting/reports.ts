@@ -13,6 +13,7 @@ import type { TenNinetyNineBasis } from "@/lib/types";
 import { annualOwnerDisplayName, annualOwnerPickerLabel, archivedManagementMonths, buildOwnerPaymentCheck, eligibleForAnnual1099, showsAnnualDirectVrbo, dateValue, isFormer11315Owner, type AnnualAchEntry } from "@/lib/reporting/annual-source-import";
 
 import { annualPaymentReceiptHtml } from "@/lib/reporting/annual-payment-receipt";
+import { stripAnnualCreditDetails } from "@/lib/reporting/sanitize";
 
 export type ReportRequest = {
   reportKey: ReportKey;
@@ -2329,6 +2330,7 @@ export function buildOwnerReport(
     const paymentReceipt = annualPaymentReceiptHtml(year, annualSummary,
       (entries || []).map((entry) => ({ ...entry, timestamp: dateValue(entry.date) })), recipient,
       owner.type === "payout" && !/^eran maron$/i.test(owner.name.trim()));
+    const receipt = body.replace("<!-- annual-ach-summary -->", paymentReceipt);
     return {
       title: `${recipient} — Annual Owner Summary`,
       periodLabel: reportPeriod,
@@ -2347,7 +2349,7 @@ export function buildOwnerReport(
         `<div class="annual-header-breakdown">
           <!-- annual-progress-start -->${projectedCards ? `<section class="property-performance annual-performance-summary"><h3>Property Performance</h3>${projectedCards}</section>` : ""}<!-- annual-progress-end -->
           <div class="annual-summary-frame"><h2>${year} Annual Summary</h2>
-            ${body.replace("<!-- annual-ach-summary -->", paymentReceipt)}</div></div>`)
+            ${request.annualRecipientCopy ? stripAnnualCreditDetails(receipt) : receipt}</div></div>`)
         + (entries ? annualAchHistoryHtml(entries, year, annualSummary, recipient) : "")
     };
   }
