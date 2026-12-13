@@ -2540,6 +2540,11 @@ export function DashboardApp({ user }: { user: SessionUser }) {
         {tab === "monthlyTaxArchive" && isAdmin && <TaxHistory monthly />}
         {tab === "closeouts" && isAdmin && batchMonth > 0 && (
           <Closeouts key={`${batchYear}-${batchMonth}`} month={batchMonth} year={batchYear}
+            onAchChanged={() => {
+              annualBatchRequestId.current++;
+              setAnnualBatch(undefined);
+              setCurrentReport(null);
+            }}
             onEmailAll={() => setDelivery({ year: batchYear, month: batchMonth })} emailBusy={Boolean(delivery)} />
         )}
         {(tab === "legacyStatements" || tab === "legacySummary") && isAdmin && (

@@ -42,7 +42,7 @@ export function AchConfirmation({ review, onSave, refresh }: {
     <div className="inline-actions">
       <button type="button" className="primary-action" onClick={() => {
         setDate(""); setKeys([]); setError(""); setMessage(""); dialog.current?.showModal();
-      }}>{eligible.length ? "Record payment" : "Review ACH records"}</button>
+      }}>{eligible.length ? "Record ACH payment" : "Review ACH records"}</button>
       <span role="status">{message || (eligible.length + " available to record for " + period)}</span>
     </div>
     {!!review.history?.length && <details>

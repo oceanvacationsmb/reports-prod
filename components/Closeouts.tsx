@@ -1,32 +1,38 @@
 "use client";
 
+import { AchConfirmation } from "./AchConfirmation";
+import type { Review, Instruction } from "@/lib/reporting/ach-records";
 import { useState } from "react";
 import { FileText, Mail, Printer } from "lucide-react";
 import { TaxesPage, type CloseoutTaxPacket } from "@/components/TaxesPage";
 
-export function Closeouts({ month, year, onEmailAll, emailBusy }: {
-  month: number; year: number; onEmailAll: () => void; emailBusy: boolean;
+export function Closeouts({ month, year, onEmailAll, emailBusy, onAchChanged }: {
+  month: number; year: number; onEmailAll: () => void; emailBusy: boolean; onAchChanged: () => void;
 }) {
   const [packet, setPacket] = useState<CloseoutTaxPacket | null>(null);
-  const [ach, setAch] = useState({ html: "", busy: false, error: "" });
+  const [ach, setAch] = useState<{ html: string; busy: boolean; error: string; review?: Review }>({ html: "", busy: false, error: "" });
   const [printing, setPrinting] = useState(false);
   const [error, setError] = useState("");
   const period = new Date(year, month - 1, 1).toLocaleDateString("en-US", { month: "long", year: "numeric" });
   const query = new URLSearchParams({ month: String(month), year: String(year) });
 
-  async function loadAch() {
-    if (ach.html || ach.busy) return;
-    setAch({ html: "", busy: true, error: "" });
+  async function loadAch(recordAch?: { processed: string; selected: Instruction[] }) {
+    if (ach.busy) return false;
+    if (!recordAch) setAch({ html: "", busy: true, error: "" });
     try {
       const response = await fetch("/api/reports", {
         method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ reportKey: "summary", summaryView: "ach", month, year })
+        body: JSON.stringify({ reportKey: "summary", summaryView: "ach", month, year, recordAch })
       });
       const result = await response.json();
       if (!response.ok) throw new Error(result.error || "Unable to load ACH instructions.");
-      setAch({ html: result.report.html, busy: false, error: "" });
+      if (recordAch && !result.report.achReview) throw new Error("Reload to verify ACH status before trying again.");
+      setAch({ html: result.report.html, review: result.report.achReview, busy: false, error: "" });
+      return true;
     } catch (err) {
+      if (recordAch) throw err;
       setAch({ html: "", busy: false, error: err instanceof Error ? err.message : "Unable to load ACH instructions." });
+      return false;
     }
   }
 
@@ -83,6 +89,14 @@ export function Closeouts({ month, year, onEmailAll, emailBusy }: {
           <summary>ACH instructions</summary>
           {ach.busy && <p role="status">Loading ACH instructions…</p>}
           {ach.error && <p role="alert">{ach.error}</p>}
+          {ach.review && (ach.review.lines.length > 0 || !!ach.review.history?.length) && (
+            <AchConfirmation review={ach.review}
+              onSave={async (processed, selected) => {
+                if (!await loadAch({ processed, selected })) throw new Error("Wait for ACH instructions to finish loading.");
+                onAchChanged();
+              }}
+              refresh={() => { onAchChanged(); return loadAch(); }} />
+          )}
           {ach.html && <div className="report-preview" dangerouslySetInnerHTML={{ __html: ach.html }} />}
         </details>
       </div>
