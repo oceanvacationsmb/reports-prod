@@ -902,6 +902,68 @@ it("uses the same saved May expense ledger in annual reports and the owner overv
   }
 });
 
+
+it("shows the ten signed 2026 approvals once, without changing recorded ACH or monthly net", () => {
+  const fixtures: [string, number, number, number, string][] = [
+    ["113-13 - CARL", 51739.18, 5178419, -45, "$51,739.19"],
+    ["Nicole Brokaw Wood", 66568.20, 6408731, 2768.84, "$66,856.15"],
+    ["GSD Investments LLC", 29423.81, 2931381, -45, "$29,268.81"],
+    ["3104 - Jacob Zroya", 89302.20, 8943719, -135, "$89,302.19"],
+    ["Jeffrey Ray Jones", 77635.12, 7768012, -195, "$77,485.12"],
+    ["GHO Revocable Trust", 53854.07, 5936491, 0, "$59,364.91"],
+    ["Kobi - 508/1-2", 34886.23, 3510624, -220, "$34,886.24"],
+    ["214 - GTI Group Tal", 26088.93, 2637392, -285, "$26,088.92"],
+    ["469C - Assaf", 6791.14, 679115, 0, "$6,791.15"],
+    ["V and C LLC", 8713.40, 875840, 0, "$8,758.40"]
+  ];
+  for (const [name, ownerPayout, amount, statementMonth12, expected] of fixtures) {
+    const summary = Object.freeze({ ownerPayout, statementMonth12 });
+    const date = "12/07/2026";
+    const entries = [{ date, timestamp: dateValue(date), amount, pending: false, kind: "payout" as const }];
+    for (const overview of [false, true]) {
+      const html = annualPaymentReceiptHtml(2026, summary, entries, name, true, overview);
+      assert.ok(html.includes("Final net to owner after adjustments</dt><dd>" + expected), name);
+      assert.equal(html.split("Final net to owner after adjustments").length, 2);
+      assert.ok(html.endsWith("<dd>$0.00</dd></div>"), name);
+      assert.equal(entries[0].amount, amount);
+    }
+    const statement = annualPaymentReceiptHtml(2026, summary, entries, name, true, true, name, true);
+    assert.ok(statement.includes(expected));
+    assert.doesNotMatch(statement, /ACH processed|Planned ACH/);
+    if (statementMonth12) {
+      const jan = "01/05/2027";
+      const settled = annualPaymentReceiptHtml(2026, summary, [...entries, {
+        date: jan, timestamp: dateValue(jan), amount: Math.round(Math.abs(statementMonth12) * 100),
+        kind: statementMonth12 < 0 ? "draft" : "payout", pending: false
+      }], name, true, true);
+      assert.ok(settled.includes("Final net to owner after adjustments</dt><dd>" + expected), name);
+      assert.doesNotMatch(settled, /Planned ACH/);
+      assert.ok(settled.endsWith("<dd>$0.00</dd></div>"), name);
+    }
+    const changed = [{ ...entries[0], amount: amount + 100 }];
+    assert.doesNotMatch(annualPaymentReceiptHtml(2026, summary, changed, name, true), /Approved rounding/);
+    assert.doesNotMatch(annualPaymentReceiptHtml(2027, summary, entries, name, true), /Final net to owner/);
+  }
+});
+
+it("retains the prior-period credit on the owner copy and only in full-year statement summaries", () => {
+  const owner: OwnerLike = { name: "1463 - Nicole", w9LegalName: "Nicole Brokaw Wood", type: "payout", percent: 0.12, properties: ["Cottage"] };
+  const lockedMonths = [63799.36, 2768.84].map((ownerPayout, index) => ({
+    year: 2026, month: 11 + index, shareId: String(index), depositRecorded: true,
+    totals: { netAccommodation: ownerPayout, pmc: 0, expenses: 0, recurringCharges: 0, ownerPayout }
+  }));
+  const request = { year: 2026, lockedMonths, statementYearOverview: "owner" as const, showAccommodationProgress: true,
+    annualAchEntries: [{ date: "12/07/2026", kind: "payout" as const, amount: 6408731, pending: false }] };
+  const annual = buildOwnerReport(owner, [], [], settings, { ...request, reportKey: "1099", current1099: true, annualRecipientCopy: true });
+  const report = buildOwnerReport(owner, [], [], settings, { ...request, reportKey: "statement" });
+  const monthly = buildOwnerReport(owner, [], [], settings, { ...request, reportKey: "statement", month: 12 });
+  for (const html of [ownerAnnualReportHtml(annual.html, false, false), report.yearToDateHtml, report.html]) {
+    assert.ok(html?.includes("Prior-period owner credit</dt><dd>$287.95"));
+    assert.ok(html?.includes("Final net to owner after adjustments</dt><dd>$66,856.15"));
+  }
+  assert.doesNotMatch(monthly.html, /Prior-period owner credit/);
+});
+
 it("reconciles the final January draft against the annual owner net", () => {
   const date = "12/05/2026";
   const receipt = annualPaymentReceiptHtml(2026, { ownerPayout: 77635.12, statementMonth12: -195 },
@@ -965,7 +1027,8 @@ it("uses statement-period ACH and preserves approved closeouts", () => {
   const gho = annualPaymentReceiptHtml(2026, { ownerPayout: 53854.07, statementMonth12: 0 },
     [payout("12/07/2026", 5936491)], "GHO Revocable Trust", true);
   assert.match(gho, /Previously approved ACH reconciliation<\/dt><dd>\$5,510\.83/);
-  assert.match(gho, /Closeout balance after approved reconciliation<\/dt><dd>-\$0\.01/);
+  assert.match(gho, /Approved rounding adjustment<\/dt><dd>\$0\.01/);
+  assert.match(gho, /Closeout balance after approved reconciliation<\/dt><dd>\$0\.00/);
 });
 
 it("reconciles Jeff's approved prior-period closeout and keeps the December draft", () => {

@@ -143,7 +143,7 @@ export async function loadOwnerPortal(ownerId: string, year: number, month?: num
       ? getGuestyReservations(owner, reservationQueryForPeriod(fullYear.startDate, fullYear.endDate))
       : [],
     listFinalMonths(ownerId, year),
-    overview ? loadAnnualAchEntries(year, [{ ...owner, _id: ownerId }]) : undefined
+    overview || (!month && year === 2026 && owner.type === "payout") ? loadAnnualAchEntries(year, [{ ...owner, _id: ownerId }]) : undefined
   ]);
 
   const propertyList = asPlain(properties) as PropertyLike[];
@@ -167,7 +167,7 @@ export async function loadOwnerPortal(ownerId: string, year: number, month?: num
       hideZeroReservations: true,
       showAccommodationProgress: true,
       statementYearOverview: "owner",
-      annualAchEntries: overview ? annualAch?.[ownerId] ?? [] : undefined,
+      annualAchEntries: annualAch ? annualAch[ownerId] ?? [] : undefined,
       ownerDetailedStatement: visibility.detailedStatement,
       lockedMonths
     },

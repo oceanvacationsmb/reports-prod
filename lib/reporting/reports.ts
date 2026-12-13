@@ -2330,7 +2330,7 @@ export function buildOwnerReport(
       : annualPerformance(owner.projectedRevenue || 0, summary.combinedGrossPayout);
     const paymentReceipt = annualPaymentReceiptHtml(year, annualSummary,
       (entries || []).map((entry) => ({ ...entry, timestamp: dateValue(entry.date) })), recipient,
-      owner.type === "payout" && !/^eran maron$/i.test(owner.name.trim()));
+      owner.type === "payout" && !/^eran maron$/i.test(owner.name.trim()), false, owner.name);
     const receipt = body.replace("<!-- annual-ach-summary -->", paymentReceipt);
     return {
       title: `${recipient} — Annual Owner Summary`,
@@ -2507,6 +2507,7 @@ export function buildOwnerReport(
   const cleaningSplitHtml = cleaningSplit ? eranCleaningSplitHtml(cleaningSplit) : "";
   let performance = "";
   let yearToDateHtml = "";
+  let statementAdjustments = "";
   let netReviewHtml: string | undefined;
   if (request.reportKey === "statement" && request.lockedMonths) {
     const year = request.year ?? Number(period.startDate.slice(0, 4));
@@ -2681,7 +2682,12 @@ export function buildOwnerReport(
       const recipient = annualOwnerDisplayName(owner);
       const entries = request.annualAchEntries;
       const receipt = annualPaymentReceiptHtml(year, achSummary,
-        entries.map(entry => ({ ...entry, timestamp: dateValue(entry.date) })), recipient, !draft && entries.length > 0, true);
+        entries.map(entry => ({ ...entry, timestamp: dateValue(entry.date) })), recipient, !draft && entries.length > 0, true, owner.name);
+      if (!request.month && !draft && year === 2026 && typeof summary.ownerPayout === "number" &&
+          Math.round(summary.ownerPayout * 100) === Math.round(achSummary.ownerPayout * 100)) {
+        statementAdjustments = annualPaymentReceiptHtml(year, achSummary,
+          entries.map(entry => ({ ...entry, timestamp: dateValue(entry.date) })), recipient, true, true, owner.name, true);
+      }
       const history = annualAchHistoryHtml(entries, year, achSummary, recipient);
       yearToDateHtml = yearToDateHtml.replace(/<\/div><!-- statement-year-overview-end -->$/, () =>
         `<dl class="payout-statement-lines">${receipt}</dl>${history}</div><!-- statement-year-overview-end -->`);
@@ -2709,7 +2715,8 @@ export function buildOwnerReport(
     html: reportShell(`${legalName} Statement`, period.label, monthlyBreakdown + cleaningSplitHtml + body, displaySummary(summary), statementHeader, "Statement",
       performance + statementSummaryHeading(request.month),
       owner.type === "payout" || /^eran maron$/i.test(owner.name.trim()) ? payoutStatementLines(/^eran maron$/i.test(owner.name.trim()) ? { ...summary, recurringCharges: "" } : summary, pmcPercent(owner))
-        .replace('class="payout-statement-lines"', 'class="payout-statement-lines payout-monthly-lines"') : undefined,
+        .replace('class="payout-statement-lines"', 'class="payout-statement-lines payout-monthly-lines"')
+        .replace(/<\/dl>$/, () => statementAdjustments + "</dl>") : undefined,
       "", owner.type === "payout" && !/^eran maron$/i.test(owner.name.trim()))
   };
 }

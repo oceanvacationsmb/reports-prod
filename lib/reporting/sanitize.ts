@@ -1,8 +1,7 @@
 export function stripAnnualCreditDetails(html: string) {
-  // Also handle previously saved receipts that predate the total payout row.
-  if (!html.includes("<dt>Prior-period owner credit</dt>")) return html;
-  return html.replace("<dt>Owner net</dt>", "<dt>Net from monthly statements</dt>")
-    .replace(/<div data-annual-ach-receipt-row(?:="")?><dt>Prior-period owner credit<\/dt><dd>[^<]*<\/dd><\/div>/gi, "");
+  // Preserve the signed credit explaining the difference between earned net and final payout.
+  return html.includes("<dt>Prior-period owner credit</dt>")
+    ? html.replace("<dt>Owner net</dt>", "<dt>Net from monthly statements</dt>") : html;
 }
 
 function stripBookedNights(html: string) {

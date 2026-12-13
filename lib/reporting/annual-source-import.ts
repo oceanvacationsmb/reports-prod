@@ -322,10 +322,17 @@ export function buildOwnerPaymentCheck(year: number, summary: Record<string, num
   const jeffDraftSettled = isJeffCloseout && months[11].transactions.some((entry) =>
     !entry.pending && entry.kind === "draft" && entry.amount === 19500 &&
     entry.timestamp === dateValue("01/05/2027"));
+  // Preserve the previously approved GSD adjustment when the exact January draft settles.
+  const gsdSettled = ownerKey === "gsdinvestmentsllc" && annual === 29423.81 &&
+    december === -45 && priorProcessed === 2931381 && months[11].net === -4500 &&
+    months[11].transactions.some(entry => !entry.pending && entry.kind === "draft" &&
+      entry.amount === 4500 && entry.timestamp === dateValue("01/05/2027"));
   const approval = year === 2026
     ? isJeffCloseout
       ? { ...jeff2026Closeout, processedNet: jeff2026Closeout.processedNet - (jeffDraftSettled ? 19500 : 0) }
-      : approved2026AchAdjustments[ownerKey]
+      : gsdSettled
+        ? { ...approved2026AchAdjustments[ownerKey], processedNet: 2931381 - 4500 }
+        : approved2026AchAdjustments[ownerKey]
     : undefined;
   const approvedDifference = approval && difference !== null && Math.abs(approval.difference - difference) <= 1 &&
     (approval.processedNet === undefined || approval.processedNet === processedNet) ? approval.difference : 0;
