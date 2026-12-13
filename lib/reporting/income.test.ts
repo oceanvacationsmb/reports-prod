@@ -221,7 +221,7 @@ describe("SSK November statement", () => {
   });
 });
 
-import { allowCleaningAfterFinal, historyRow, importedPayments, paymentId, recordReturn, mergedAch, reviewedLines, verifiedSelection, type Batch } from "./ach-records";
+import { cancelRecording, allowCleaningAfterFinal, historyRow, importedPayments, paymentId, recordReturn, mergedAch, reviewedLines, verifiedSelection, type Batch } from "./ach-records";
 import { annualAchHistoryHtml } from "./reports";
 
 describe("Admin ACH confirmations", () => {
@@ -239,6 +239,25 @@ describe("Admin ACH confirmations", () => {
       assert.equal(verifiedSelection(review, rows, "2027-01-05"), null);
     const lines = reviewedLines(review.lines, batch.payments, {}, 2026, 12);
     assert.equal(verifiedSelection({ ...review, lines }, [draft], "2027-01-05"), null);
+  });
+  it("cancels one manual entry only for its statement month, preserving the original and allowing correction", () => {
+    const row = batch.payments[0];
+    const input = { id: paymentId(row), period: "2026-12", confirmed: true as const, reason: "Wrong date" };
+    const { payments, cancellation } = cancelRecording(batch, input, "reviewer");
+    assert.equal(cancellation.original.processed, "2027-01-05");
+    assert.equal(cancellation.cancelledBy, "reviewer");
+    assert.equal(cancellation.reason, "Wrong date");
+    assert.deepEqual(payments, [batch.payments[1]]);
+    const after = { ...batch, payments, cancellations: [cancellation] };
+    assert.equal(mergedAch("one", [], [after]).length, 0);
+    assert.equal(buildOwnerPaymentCheck(2026, {}, mergedAch("two", [], [after])).processedNet, -4500);
+    assert.equal(reviewedLines([row], payments, {}, 2026, 12)[0].status, undefined);
+    assert.throws(() => cancelRecording(after, input, "reviewer"));
+    for (const change of [{period:"2027-01"}, {reason:" "}, {id:"other"}])
+      assert.throws(() => cancelRecording(batch, { ...input, ...change }, "reviewer"));
+    assert.throws(() => cancelRecording({ ...batch, payments: [{ ...row, bankId: "bank" }] }, { ...input, id: "bank" }, "reviewer"));
+    const returned = recordReturn(row, { ...input, returned: "2027-01-08" }, "admin", review.today);
+    assert.throws(() => cancelRecording({ ...batch, payments: [returned] }, input, "reviewer"));
   });
   it("requires confirmation, reason and a valid return date and rejects repeated or stale actions", () => {
     const row = batch.payments[0];

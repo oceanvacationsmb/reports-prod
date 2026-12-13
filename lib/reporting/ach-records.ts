@@ -7,13 +7,15 @@ export type Instruction = {
 export type Recorded = Instruction & { processed: string; by: string; recordedAt: Date; bankId?: string;
   reversal?: { returned: string; reason: string; returnedAt: Date; returnedBy: string } };
 export type ReturnInput = { id: string; returned: string; reason: string; confirmed: true };
-export type History = Instruction & { id: string; processed: string; returned?: string; reason?: string };
+export type CancelInput = { id: string; period: string; reason: string; confirmed: true };
+export type Cancellation = { original: Recorded; reason: string; cancelledAt: Date; cancelledBy: string };
+export type History = Instruction & { id: string; cancelled?: string; imported?: boolean; processed: string; returned?: string; reason?: string };
 export function paymentId(row: Recorded) {
   return row.bankId || keyOf(row) + ":" + row.recordedAt.toISOString();
 }
 export function historyRow(row: Recorded): History {
   const { ownerId, name, account, amount, kind, processed } = row;
-  return { ownerId, name, account, amount, kind, processed, id: paymentId(row),
+  return { ownerId, name, account, amount, kind, processed, id: paymentId(row), imported: !!row.bankId,
     returned: row.reversal?.returned, reason: row.reversal?.reason };
 }
 
@@ -25,7 +27,18 @@ export function recordReturn(row: Recorded, input: ReturnInput, admin: string, t
   }
   return { ...row, reversal: { returned: input.returned, reason: input.reason.trim(), returnedAt: new Date(), returnedBy: admin } };
 };
-export type Batch = { _id: string; year: number; month: number; payments: Recorded[] };
+export type Batch = { _id: string; year: number; month: number; payments: Recorded[]; cancellations?: Cancellation[] };
+
+export function cancelRecording(batch: Batch, input: CancelInput, admin: string) {
+  const matches = batch.payments.filter(p => paymentId(p) === input.id);
+  const original = matches[0];
+  if (!input.confirmed || batch._id !== input.period || input.period !== periodKey(batch.year, batch.month) ||
+      matches.length !== 1 || original.bankId || original.reversal || !input.reason.trim() || input.reason.trim().length > 300) {
+    throw Object.assign(new Error("Check the month and payment status before cancelling this entry."), { status: 409 });
+  }
+  const cancellation: Cancellation = { original, reason: input.reason.trim(), cancelledAt: new Date(), cancelledBy: admin };
+  return { payments: batch.payments.filter(p => p !== original), cancellation };
+}
 export type Review = {
   year: number; month: number; today: string; ownerId?: string;
   history?: History[];

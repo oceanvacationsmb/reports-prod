@@ -84,7 +84,8 @@ export function Closeouts({ month, year, onEmailAll, emailBusy, onAchChanged }: 
           <FileText size={18} /> All owner statements
         </a>
         <details className="closeout-document" onToggle={(event) => {
-          if (event.currentTarget.open) void loadAch();
+          // Dialog and history toggles inside this section must not discard its form.
+          if (event.target === event.currentTarget && event.currentTarget.open) void loadAch();
         }}>
           <summary>ACH instructions</summary>
           {ach.busy && <p role="status">Loading ACH instructions…</p>}

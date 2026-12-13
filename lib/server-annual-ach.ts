@@ -2,7 +2,7 @@ import { cleaningAccount } from "@/lib/eran-cleaning";
 import type { OwnerLike } from "@/lib/types";
 import { connectDb } from "@/lib/db";
 import { nyCalendarToday } from "@/lib/owner-request-dates";
-import { historyRow, paymentId, importedPayments, recordReturn, type ReturnInput, mergedAch, periodKey, reviewedLines, verifiedSelection, type Batch, type Instruction, type Review } from "@/lib/reporting/ach-records";
+import { cancelRecording, type CancelInput, historyRow, paymentId, importedPayments, recordReturn, type ReturnInput, mergedAch, periodKey, reviewedLines, verifiedSelection, type Batch, type Instruction, type Review } from "@/lib/reporting/ach-records";
 import type { AnnualAchEntry } from "@/lib/reporting/annual-source-import";
 import { readAnnualSource } from "@/lib/annual-source-store";
 import { LockedStatement, Owner, User } from "@/lib/models";
@@ -43,7 +43,7 @@ export async function loadAnnualAchEntries(year: number, owners: ImportOwner[]):
 }
 
 export async function reviewAch(year: number, month: number, ownerId: string | undefined, owners: (ImportOwner & Pick<OwnerLike, "cleaningPaymentConfirmations">)[],
-  lines: Instruction[], adminId: string, confirmation?: { processed: string; selected: Instruction[] }, reversal?: ReturnInput): Promise<Review> {
+  lines: Instruction[], adminId: string, confirmation?: { processed: string; selected: Instruction[] }, reversal?: ReturnInput | CancelInput): Promise<Review> {
   const collection = await ledger();
   const _id = periodKey(year, month);
   const [batch, bank] = await Promise.all([collection.findOne({ _id }), bankEntries(year, owners)]);
@@ -64,27 +64,41 @@ export async function reviewAch(year: number, month: number, ownerId: string | u
   const history = [...recorded.filter(r => visible.some(o => o._id === r.ownerId)), ...imports];
   const review = { year, month, today: nyCalendarToday(), ownerId, history: history.map(historyRow),
     lines: reviewedLines(lines, recorded, bank, year, month) };
+  for (const c of batch?.cancellations ?? []) {
+    if (visible.some(o => o._id === c.original.ownerId)) {
+      review.history.push({ ...historyRow(c.original), cancelled: c.cancelledAt.toISOString(), reason: c.reason });
+    }
+  }
   if (reversal) {
     const row = history.find(r => paymentId(r) === reversal.id);
     const stale = () => Object.assign(new Error("Payment changed. Refresh before recording a return."), { status: 409 });
     if (!row) throw stale();
-    const updated = recordReturn(row, reversal, adminId, review.today);
-    const payments = recorded.includes(row) ? recorded.map(p => p === row ? updated : p) : [...recorded, updated];
+    let payments: Batch["payments"];
+    let cancellation: ReturnType<typeof cancelRecording>["cancellation"] | undefined;
+    if ("period" in reversal) {
+      if (!batch || !recorded.includes(row)) throw stale();
+      ({ payments, cancellation } = cancelRecording(batch, reversal, adminId));
+    } else {
+      const updated = recordReturn(row, reversal, adminId, review.today);
+      payments = recorded.includes(row) ? recorded.map(p => p === row ? updated : p) : [...recorded, updated];
+    }
     const db = await connectDb();
     await db.connection.transaction(async session => {
       if (row.account === cleaningAccount) {
         const field = "cleaningPaymentConfirmations." + _id;
         if (await LockedStatement.exists({ ownerId: row.ownerId, year, month, locked: true }).session(session))
-          throw Object.assign(new Error("Unlock the statement before returning this cleaning draft."), { status: 409 });
+          throw Object.assign(new Error("Unlock the statement before changing this cleaning draft."), { status: 409 });
         const result = await Owner.updateOne({ _id: row.ownerId, [field + ".confirmedAt"]: row.recordedAt.toISOString() },
           { $unset: { [field]: "" } }, { session });
         if (!result.modifiedCount) throw stale();
       }
       if (!batch) await collection.insertOne({ _id, year, month, payments }, { session });
-      else if (!(await collection.updateOne({ _id, payments: recorded }, { $set: { payments } }, { session })).modifiedCount) throw stale();
+      else if (!(await collection.updateOne({ _id, payments: recorded }, {
+        $set: { payments }, ...(cancellation ? { $push: { cancellations: cancellation } } : {})
+      }, { session })).modifiedCount) throw stale();
     });
     // The caller reloads the instructions, including any changed cleaning balance.
-    return { ...review, lines: [], history: history.map(p => historyRow(p === row ? updated : p)) };
+    return { ...review, lines: [], history: [] };
   }
   if (!confirmation) return review;
   const { processed, selected } = confirmation;

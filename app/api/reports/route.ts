@@ -64,6 +64,8 @@ const schema = z.object({
   reportKey: z.enum(["statement", "splitCleaning", "income", "gri", "1099", "summary", "allOwnersTax"]),
   ownerId: z.string().optional(),
   summaryView: z.literal("ach").optional(),
+  cancelAch: z.object({ id: z.string().min(1).max(300), period: z.string().length(7),
+    reason: z.string().trim().min(1).max(300), confirmed: z.literal(true) }).optional(),
   returnAch: z.object({ id: z.string().min(1).max(300), reason: z.string().trim().min(1).max(300),
     returned: z.string().length(10), confirmed: z.literal(true) }).optional(),
   recordAch: z.object({
@@ -116,7 +118,8 @@ export async function POST(req: NextRequest) {
     const achMonth = body.reportKey === "summary" && body.summaryView === "ach" &&
       Number.isInteger(body.year) && body.year! >= 2026 && Number.isInteger(body.month) &&
       !body.startDate && !body.endDate && !body.property && body.calculationSource === "reports";
-    if ((body.recordAch || body.returnAch) && ((body.recordAch && body.returnAch) || !achMonth || !isPrimaryAdmin(user) ||
+    const actions = [body.recordAch, body.returnAch, body.cancelAch].filter(Boolean);
+    if (actions.length && (actions.length !== 1 || !achMonth || !isPrimaryAdmin(user) ||
       !req.headers.get("content-type")?.startsWith("application/json") || req.headers.get("sec-fetch-site") === "cross-site")) {
       return ok({ error: "Choose a monthly ACH report as primary admin." }, { status: 403 });
     }
@@ -249,8 +252,8 @@ export async function POST(req: NextRequest) {
 
       if (achMonth && report.instructions) {
         const achReview = await reviewAch(body.year!, body.month!, body.ownerId,
-          owners.map(o => ({ ...o, _id: String(o._id || o.id) })), report.instructions, user.id, body.recordAch, body.returnAch);
-        if (body.returnAch) return ok({ saved: true });
+          owners.map(o => ({ ...o, _id: String(o._id || o.id) })), report.instructions, user.id, body.recordAch, body.returnAch ?? body.cancelAch);
+        if (body.returnAch || body.cancelAch) return ok({ saved: true });
         return ok({ report: { ...report, achReview } }, { headers: { "Cache-Control": "no-store" } });
       }
       return ok({ report });

@@ -45,19 +45,21 @@ export function AchConfirmation({ review, onSave, refresh }: {
       }}>{eligible.length ? "Record ACH payment" : "Review ACH records"}</button>
       <span role="status">{message || (eligible.length + " available to record for " + period)}</span>
     </div>
-    {!!review.history?.length && <details>
+    {!!review.history?.length && <details open>
       <summary>ACH history and returns ({review.history.length})</summary>
       <div className="table-wrap"><table>
         <thead><tr><th>Owner / account</th><th>Processed</th><th>Type</th><th>Amount</th><th>Status</th></tr></thead>
         <tbody>{review.history.map(row => <tr key={row.id}>
           <td>{row.name} {row.account}</td><td>{row.processed}</td><td>{row.kind}</td><td>{money(row.amount)}</td>
-          <td>{row.returned ? <span style={{ whiteSpace: "normal" }}>Returned {row.returned} / {row.reason}</span>
+          <td>{row.cancelled ? <span style={{ whiteSpace: "normal" }}>Cancelled {new Date(row.cancelled).toLocaleDateString("en-US", { timeZone: "America/New_York" })} / {row.reason}</span>
+            : row.returned ? <span style={{ whiteSpace: "normal" }}>Returned {row.returned} / {row.reason}</span>
             : <AchReturn row={row} year={review.year} month={review.month} refresh={async () => {
-                setMessage("Return recorded for " + row.name + "."); return refresh();
+                setMessage("ACH history updated for " + row.name + "."); return refresh();
               }} />}</td>
         </tr>)}</tbody>
       </table></div>
     </details>}
+    {eligible.length > 0 && <p>Choose a bank processing date and select payments, then click Confirm ACH processed to save.</p>}
     <dialog className="annual-files-dialog editor-panel" ref={dialog} aria-labelledby="ach-confirm-title"
       onCancel={event => { if (busy) event.preventDefault(); }}>
       <form onSubmit={event => { event.preventDefault(); void confirm(); }}>
