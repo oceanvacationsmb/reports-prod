@@ -1,4 +1,4 @@
-import { loadAnnualAchEntries } from "@/lib/server-annual-ach";
+import { loadAnnualAchEntries, reviewAch } from "@/lib/server-annual-ach";
 import { createStatementDraft, statementMime, validStatementEmail } from "@/lib/gmail-statement-delivery";
 import { ownerGrossSummaryVisible, ownerReportVisibility } from "@/lib/owner-report-visibility";
 import { ownerAnnualReportHtml, stripReportEditControls } from "@/lib/reporting/sanitize";
@@ -64,6 +64,13 @@ const schema = z.object({
   reportKey: z.enum(["statement", "splitCleaning", "income", "gri", "1099", "summary", "allOwnersTax"]),
   ownerId: z.string().optional(),
   summaryView: z.literal("ach").optional(),
+  recordAch: z.object({
+    processed: z.string().length(10),
+    selected: z.array(z.object({
+      ownerId: z.string().min(1).max(64), account: z.string().max(100), name: z.string().max(300),
+      kind: z.enum(["draft", "payout"]), amount: z.number().int().positive().safe()
+    })).min(1).max(500)
+  }).optional(),
   current1099: z.literal(true).optional(),
   publishAnnual: z.literal(true).optional(),
   includeArchived: z.boolean().optional(),
@@ -104,6 +111,13 @@ export async function POST(req: NextRequest) {
   try {
     const user = assertUser(req);
     const body = schema.parse(await req.json());
+    const achMonth = body.reportKey === "summary" && body.summaryView === "ach" &&
+      Number.isInteger(body.year) && body.year! >= 2026 && Number.isInteger(body.month) &&
+      !body.startDate && !body.endDate && !body.property && body.calculationSource === "reports";
+    if (body.recordAch && (!achMonth || !isPrimaryAdmin(user) ||
+      !req.headers.get("content-type")?.startsWith("application/json") || req.headers.get("sec-fetch-site") === "cross-site")) {
+      return ok({ error: "Choose a monthly ACH report as primary admin." }, { status: 403 });
+    }
     const staff = user.role === "staff";
     const staffAccount = staff ? await staffSessionAccount(user) : null;
     if (staff && (!staffAccount || !effectiveStaffReports(staffAccount.username, staffAccount.staffReports).includes(body.reportKey as StaffReport) ||
@@ -231,6 +245,11 @@ export async function POST(req: NextRequest) {
         ? buildSummaryReport(owners, reservationsByOwner, expensesByOwner, settings, { ...body, statementAmounts, statementSnapshots }, properties)
         : buildAllOwnersTaxReport(owners, reservationsByOwner, expensesByOwner, settings, body, properties);
 
+      if (achMonth && report.instructions) {
+        const achReview = await reviewAch(body.year!, body.month!, body.ownerId,
+          owners.map(o => ({ ...o, _id: String(o._id || o.id) })), report.instructions, user.id, body.recordAch);
+        return ok({ report: { ...report, achReview } }, { headers: { "Cache-Control": "no-store" } });
+      }
       return ok({ report });
     }
 
@@ -320,7 +339,7 @@ export async function POST(req: NextRequest) {
         }
         return await annualReviewResponse(req, { ...report, html });
       }
-      return await annualReviewResponse(req, report);
+      return await annualReviewResponse(req, Object.assign(report, { achLedger: annualAch ?? [] }));
     }
     if (body.reportKey === "statement" && body.month) {
       return ok({ report, locked: false, previouslySent: false, shareId: "", recurring: [], history: [] });

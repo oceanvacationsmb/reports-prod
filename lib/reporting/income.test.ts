@@ -221,6 +221,49 @@ describe("SSK November statement", () => {
   });
 });
 
+import { mergedAch, reviewedLines, verifiedSelection, type Batch } from "./ach-records";
+import { annualAchHistoryHtml } from "./reports";
+
+describe("Admin ACH confirmations", () => {
+  const payout = { ownerId: "one", name: "Sample", account: "", amount: 276884, kind: "payout" as const };
+  const draft = { ...payout, ownerId: "two", name: "Second", kind: "draft" as const, amount: 4500 };
+  const review = { year: 2026, month: 12, today: "2027-03-02", lines: [payout, draft] };
+  const batch: Batch = { year: 2026, month: 12, _id: "2026-12", payments: [payout, draft].map(row => ({
+    ...row, processed: "2027-01-05", recordedAt: new Date("2027-01-10"), by: "admin"
+  })) };
+  it("rejects stale, duplicate, future and malformed selections, and supports a subset", () => {
+    assert.deepEqual(verifiedSelection(review, [draft], "2027-01-05"), [draft]);
+    for (const date of ["", "2027-02-29", "2027-03-03", "2026-11-30"])
+      assert.equal(verifiedSelection(review, [payout], date), null);
+    for (const rows of [[], [draft, draft], [{ ...draft, amount: 4501 }], [{ ...draft, kind: "payout" as const }]])
+      assert.equal(verifiedSelection(review, rows, "2027-01-05"), null);
+    const lines = reviewedLines(review.lines, batch.payments, {}, 2026, 12);
+    assert.equal(verifiedSelection({ ...review, lines }, [draft], "2027-01-05"), null);
+  });
+  it("uses actual processing dates, isolates owners and counts December only once", () => {
+    const entries = mergedAch("one", [], [batch]);
+    assert.equal(entries.length, 1);
+    assert.equal(entries[0].date, "01/05/2027");
+    assert.equal(buildOwnerPaymentCheck(2026, {}, entries).processedNet, 276884);
+    assert.equal(buildOwnerPaymentCheck(2027, {}, entries).processedNet, 0);
+    assert.equal(buildOwnerPaymentCheck(2026, {}, mergedAch("two", [], [batch])).processedNet, -4500);
+    assert.match(annualAchHistoryHtml(entries, 2027, {}), /Prior-year ACH processed in 2027.*01\/05\/2027.*2,768.84/);
+    assert.equal(mergedAch("other", [], [batch]).length, 0);
+  });
+  it("merges pending and imported payments and honors a late processing date", () => {
+    const [manual] = mergedAch("one", [], [batch]);
+    const imported = { ...manual, statementPeriod: undefined };
+    assert.equal(mergedAch("one", [imported], [batch]).length, 1);
+    assert.ok(reviewedLines([payout], [], { one: [imported] }, 2026, 12)[0].status);
+    const late = { ...batch, _id: "2027-01", year: 2027, month: 1,
+      payments: [{ ...batch.payments[0], processed: "2027-03-01" }] };
+    const entries = mergedAch("one", [{ ...imported, date: "02/05/2027", timestamp: dateValue("02/05/2027"), pending: true }], [late]);
+    assert.equal(entries.length, 1);
+    assert.equal(buildOwnerPaymentCheck(2027, {}, entries).months[0].net, 276884);
+    assert.equal(buildOwnerPaymentCheck(2027, {}, entries).months[1].net, 0);
+  });
+});
+
 it("keeps SSK payouts and expense-only drafts in their own bank accounts", () => {
   const owner = { ...sskOwner(0), recurringCharges: [] };
   const stays = [reservation("NMB - 1501", 500, "2026-11-17", 0)];
@@ -228,6 +271,8 @@ it("keeps SSK payouts and expense-only drafts in their own bank accounts", () =>
   const report = buildSummaryReport([owner], new Map([["ssk", stays]]), new Map([["ssk", expenses]]),
     settings, { reportKey: "summary", summaryView: "ach", year: 2026, month: 11 });
 
+  assert.deepEqual(report.instructions?.map(r => [r.ownerId, r.account, r.kind, r.amount]),
+    [["ssk", "1704 + 1705 account", "draft", 9000], ["ssk", "1501 account", "payout", 50000]]);
   assert.match(report.html, /From 1704 \+ 1705 account<\/small><\/td>\s*<td>\$90\.00/);
   assert.match(report.html, /To 1501 account<\/small><\/td>\s*<td>\$500\.00/);
 });

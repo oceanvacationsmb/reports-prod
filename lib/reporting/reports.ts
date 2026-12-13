@@ -54,7 +54,13 @@ export function annualAchHistoryHtml(
   const payment = buildOwnerPaymentCheck(year, summary, transactions, ownerName);
   const completedNet = payment.processedNet;
   const included = payment.months.slice(payment.firstMonth - 1, payment.lastMonth).flatMap((month) => month.transactions);
-  if (!included.length) return '<section class="report-document annual-ach-section"><h3>ACH transactions</h3><p>No ACH transactions on file for this period.</p></section>';
+  const prior = transactions.filter(e => e.statementPeriod && !e.statementPeriod.startsWith(year + "-") &&
+    new Date(e.timestamp).getFullYear() === year);
+  const carry = prior.length ? '<section class="report-document annual-ach-section"><h3>Prior-year ACH processed in ' + year +
+    '</h3><p>Included in the original statement year. Excluded from this year\'s net ACH.</p>' +
+    prior.map(e => '<p>' + escapeHtml(e.date) + ' - ' + escapeHtml(e.statementPeriod!) + ' - ' +
+      (e.kind === "draft" ? "Draft " : "Payout ") + formatMoney(e.amount / 100) + '</p>').join("") + '</section>' : "";
+  if (!included.length) return carry || '<section class="report-document annual-ach-section"><h3>ACH transactions</h3><p>No ACH transactions on file for this period.</p></section>';
   const rows = [...included].sort((a, b) => a.timestamp - b.timestamp)
     .map((entry) => `<tr><td>${escapeHtml(entry.date)}</td><td>${entry.kind === "draft" ? "Draft" : "Payout"}</td>
       <td>${formatMoney((entry.kind === "draft" ? -entry.amount : entry.amount) / 100)}</td>
@@ -63,10 +69,11 @@ export function annualAchHistoryHtml(
     <thead><tr><th>Date</th><th>Transaction</th><th>Amount</th><th>Status</th></tr></thead>
     <tbody>${rows}</tbody>
     <tfoot><tr><th colspan="2">Net ACH received</th><td>${formatMoney(completedNet / 100)}</td><td></td></tr></tfoot>
-    </table></div></section>`;
+    </table></div></section>` + carry;
 }
 
 type ReportResult = {
+  instructions?: import("./ach-records").Instruction[];
   internalPaf?: number;
   performanceHtml?: string;
   yearToDateHtml?: string;
@@ -3064,7 +3071,7 @@ export function buildSummaryReport(
         if (locked !== undefined) return [];
       }
       return amounts.map(({ name, amount }) => ({
-        name: owner.name, account: name, review: false,
+        ownerId: id, name: owner.name, account: name, review: false,
         ownerAch: Math.max(0, amount) / 100, ownerDraft: Math.max(0, -amount) / 100
       }));
     });
@@ -3079,7 +3086,7 @@ export function buildSummaryReport(
       const ach = lockedAmount ?? currentAmount;
       const transfer = payoutTransfers(total, reportRows, ach);
       return {
-        name: owner.name,
+        ownerId: id, name: owner.name,
         account: "",
         review: lockedAmount !== undefined && Math.round(lockedAmount * 100) !== Math.round(currentAmount * 100),
         ownerAch: owner.type === "draft" ? 0 : transfer.ownerAch,
@@ -3101,9 +3108,15 @@ export function buildSummaryReport(
       ["Trust → PMC", summary.trustToPmc], ["Trust → Daily", summary.trustToDaily],
       ["Daily → PMC", summary.dailyToPmc], ["Daily → Trust", summary.dailyToTrust]
     ];
+    const instructions: import("./ach-records").Instruction[] = [];
     const accountTable = (heading: string, key: "ownerDraft" | "ownerAch") => {
       const entries = [...transfers.filter((row) => row.name.trim().toUpperCase() !== "SSK G REALTY LLC"), ...ownerAccounts]
         .filter((row) => Math.round(row[key] * 100) > 0);
+      for (const row of entries) {
+        if (sskReview.length && row.account) continue;
+        instructions.push({ ownerId: row.ownerId, name: row.name, account: row.account,
+          kind: key === "ownerDraft" ? "draft" : "payout", amount: Math.round(row[key] * 100) });
+      }
       const total = entries.reduce((sum, row) => sum + Math.round(row[key] * 100), 0) / 100;
       return `<section class="ach-owner-table" aria-label="${heading}"><h2>${heading}</h2>
         <div class="ach-table-frame"><table><thead><tr><th>Owner name</th><th>Amount</th></tr></thead>
@@ -3120,7 +3133,7 @@ export function buildSummaryReport(
       <div class="ach-owner-tables">${accountTable("Draft", "ownerDraft")}${accountTable("Payout", "ownerAch")}</div>
       ${sskReview.map((message) => `<p class="ach-review-note">${escapeHtml(message)}</p>`).join("")}
       ${transfers.some((row) => row.review) ? '<p class="ach-review-note">* Current totals differ from the locked statement. The listed amount comes from the locked copy.</p>' : ''}`;
-    return { title: "Summary / ACH Instructions", periodLabel: period.label, summary,
+    return { title: "Summary / ACH Instructions", periodLabel: period.label, summary, instructions,
       html: reportShell("Summary / ACH Instructions", period.label, body, {}) };
   }
   const summary = {

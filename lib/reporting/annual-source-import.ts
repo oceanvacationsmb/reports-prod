@@ -58,7 +58,7 @@ export type ImportTotals = {
   gross: number; cleaning: number; ownerStay: number; taxes: number;
   commission: number; cardFees: number; payout: number; draft: number; scheduled: number; januaryNet: number; januaryRows: number; rows: number;
 };
-export type AnnualAchEntry = { date: string; timestamp: number; kind: "payout" | "draft"; amount: number; pending: boolean };
+export type AnnualAchEntry = { statementPeriod?: string; date: string; timestamp: number; kind: "payout" | "draft"; amount: number; pending: boolean };
 export type AnnualImport = {
   totals: ImportTotals; owners: Record<string, ImportTotals>; issues: string[]; hasSettlementStatus: boolean;
   achEntries: Record<string, AnnualAchEntry[]>;
@@ -277,17 +277,20 @@ const approved2026AchAdjustments: Record<string, { difference: number; processed
 };
 const jeff2026Closeout = { difference: -15000, processedNet: 7768012 };
 
+export function forStatement(entry: AnnualAchEntry, year: number, month: number) {
+  if (entry.statementPeriod) return entry.statementPeriod === year + "-" + String(month).padStart(2, "0");
+  const date = new Date(entry.timestamp);
+  const due = new Date(year, month, 1);
+  return date.getMonth() === due.getMonth() && date.getFullYear() === due.getFullYear();
+}
+
 export function buildOwnerPaymentCheck(year: number, summary: Record<string, number | string> | undefined, entries: AnnualAchEntry[], ownerName = "") {
   const annual = summary?.ownerPayout;
   const december = summary?.statementMonth12;
   const firstMonth = Number(summary?.firstStatementMonth ?? 1);
   const lastMonth = Number(summary?.lastStatementMonth ?? 12);
   const months = Array.from({ length: 12 }, (_, index) => {
-    const due = new Date(year, index + 1, 1);
-    const transactions = entries.filter((entry) => {
-      const date = new Date(entry.timestamp);
-      return date.getMonth() === due.getMonth() && date.getFullYear() === due.getFullYear();
-    });
+    const transactions = entries.filter(entry => forStatement(entry, year, index + 1));
     const statement = summary?.[`statementMonth${index + 1}`];
     const net = transactions.reduce((sum, entry) => entry.pending ? sum : sum + (entry.kind === "draft" ? -entry.amount : entry.amount), 0);
     const historical = summary?.[`historicalLandscapingMonth${index + 1}`];

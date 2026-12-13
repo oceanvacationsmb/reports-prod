@@ -1,5 +1,7 @@
 "use client";
 
+import { AchConfirmation } from "./AchConfirmation";
+
 import { styleReportTables } from "@/lib/reporting/sanitize";
 import { ManageStaffUsers } from "@/components/ManageStaffUsers";
 import { PortalNotifications } from "@/components/PortalNotifications";
@@ -159,6 +161,8 @@ type StatementEdit = {
 };
 
 type ReportResponse = {
+  achReview?: import("@/lib/reporting/ach-records").Review;
+  achLedger?: import("@/lib/reporting/annual-source-import").AnnualAchEntry[];
   cleaningSplit?: CleaningPaymentSplit;
   title: string;
   periodLabel: string;
@@ -1107,7 +1111,7 @@ export function DashboardApp({ user }: { user: SessionUser }) {
     const monthField = overrides?.month || reportForm.month;
     const yearField = overrides?.year || reportForm.year;
     const ownerId = overrides?.ownerId ?? selectedOwnerId;
-    const property = reportKey === "statement" ? "" : reportForm.property;
+    const property = reportKey === "statement" || reportKey === "summary" ? "" : reportForm.property;
     if (reportKey === "statement") setCloseoutPeriod({ month: monthField, year: yearField });
     if (overrides) {
       setReportForm((current) => ({
@@ -2798,6 +2802,19 @@ export function DashboardApp({ user }: { user: SessionUser }) {
             )}
             </form>
 
+            {isAdmin && summaryActive && !selectionChanged && currentReport?.achReview && currentReport.achReview.lines.length > 0 && (
+              <AchConfirmation key={generatedSelection} review={currentReport.achReview} onSave={async (processed, selected) => {
+                const { year, month, ownerId } = currentReport.achReview!;
+                const result = await api<{ report: ReportResponse }>("/api/reports", {
+                  method: "POST", body: JSON.stringify({ reportKey: "summary", summaryView: "ach",
+                    year, month, ownerId, recordAch: { processed, selected } })
+                });
+                if (!result.report.achReview) throw new Error("Reload the report to verify payment status.");
+                setCurrentReport(old => old === currentReport ? result.report : old);
+                annualBatchRequestId.current++;
+                setAnnualBatch(undefined);
+              }} />
+            )}
             {currentReport && (
               <section className="report-stage" inert={busy === "report" || selectionChanged}>
                 {unlockOpen && statementMatches() && statementLock?.locked && (

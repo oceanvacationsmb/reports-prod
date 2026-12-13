@@ -53,7 +53,7 @@ export async function loadAnnualSourceFile(account: string, year: string, kind: 
 }
 
 export function AnnualSourceUploads({ year, ownerId, account, uploadTarget, paymentTarget, totalsTarget, owners, includeArchived, reviews, onProcess, processing, processed, progress }: {
-  year: string; ownerId: string; account: string; owners: ImportOwner[]; reviews?: Record<string, { summary: ReviewSummary }>;
+  year: string; ownerId: string; account: string; owners: ImportOwner[]; reviews?: Record<string, { summary: ReviewSummary; achLedger?: import("@/lib/reporting/annual-source-import").AnnualAchEntry[] }>;
   includeArchived: boolean;
   uploadTarget: HTMLDivElement | null;
   paymentTarget: HTMLDivElement | null;
@@ -94,7 +94,7 @@ export function AnnualSourceUploads({ year, ownerId, account, uploadTarget, paym
   const ownerList = useRef(owners);
   ownerList.current = owners;
   const ownersReady = owners.length > 0;
-  const ready = Boolean(ach && guesty && owners.length);
+  const ready = Boolean(guesty && owners.length && !errors.ach);
   const showProgress = Boolean(progress && (processing || showDone));
   const reportOwners = owners.filter((owner) => eligibleForAnnual1099(owner.name) && (includeArchived || !owner.archived));
   const missingArchived = reportOwners.some((owner) => owner.archived && !reviews?.[owner._id]);
@@ -170,12 +170,15 @@ export function AnnualSourceUploads({ year, ownerId, account, uploadTarget, paym
   }
 
   const visibleOwners = reportOwners.filter((owner) => !ownerId || owner._id === ownerId);
-  const paymentChecks = processed && ach ? visibleOwners.map((owner) => ({
+  const entriesFor = (owner: ImportOwner) => reviews?.[owner._id]?.achLedger ??
+    (ach ? annualAchEntries(owner.name, year, ach.result.achEntries[owner._id]) : []);
+  const hasAch = !!ach || reportOwners.some(owner => entriesFor(owner).length > 0);
+  const paymentChecks = processed && hasAch ? visibleOwners.map((owner) => ({
     id: owner._id,
     name: annualOwnerDisplayName(owner),
     directDeposit: reviews?.[owner._id]?.summary.directVrboDeposit,
     check: buildOwnerPaymentCheck(Number(year), reviews?.[owner._id]?.summary,
-      annualAchEntries(owner.name, year, ach.result.achEntries[owner._id]), annualOwnerDisplayName(owner))
+      entriesFor(owner), annualOwnerDisplayName(owner))
   })) : [];
   const overpaid = paymentChecks.filter(({ id, check }) => !check.reconciled && check.difference !== null && check.difference > 0 && waivers[id] !== check.difference);
   const underpaid = paymentChecks.filter(({ check }) => !check.reconciled && check.difference !== null && check.difference < 0);
@@ -195,7 +198,7 @@ export function AnnualSourceUploads({ year, ownerId, account, uploadTarget, paym
       {errors.guesty && <p role="alert">{errors.guesty}</p>}
       </div>
       <div>
-      <label>ACH payouts and drafts<input type="file" accept=".csv" onChange={(event) => void load("ach", event.target.files?.[0])} /></label>
+      <label>ACH payouts and drafts (optional for recorded payments)<input type="file" accept=".csv" onChange={(event) => void load("ach", event.target.files?.[0])} /></label>
       {ach && <small>{ach.name}</small>}
       {errors.ach && <p role="alert">{errors.ach}</p>}
       </div>
@@ -226,7 +229,7 @@ export function AnnualSourceUploads({ year, ownerId, account, uploadTarget, paym
       </dl>}
       </OwnerPaymentCheck>
     </div>)}
-    {processed && ach && !ownerId && <details className="annual-payment-review">
+    {processed && hasAch && !ownerId && <details className="annual-payment-review">
       <summary>Review Underpay/Over Pay <ChevronDown size={18} aria-hidden="true" /></summary>
       <div className="annual-payment-columns">
         <section className="annual-payment-group overpaid">
@@ -245,11 +248,11 @@ export function AnnualSourceUploads({ year, ownerId, account, uploadTarget, paym
       </div>}
     </details>}
     </>, paymentTarget)}
-    {processed && ach && totalsTarget && createPortal(<details open className="editor-panel compact" aria-label="ACH transactions">
+    {processed && hasAch && totalsTarget && createPortal(<details open className="editor-panel compact" aria-label="ACH transactions">
       <summary><strong>ACH transactions</strong></summary>
       {visibleOwners.map((owner) => {
         const summary = reviews?.[owner._id]?.summary;
-        const entries = annualAchEntries(owner.name, year, ach.result.achEntries[owner._id]);
+        const entries = entriesFor(owner);
         const check = buildOwnerPaymentCheck(Number(year), summary, entries, owner.name);
         const transactions = check.months.slice(check.firstMonth - 1, check.lastMonth).flatMap((month) => month.transactions)
           .sort((a, b) => Number(a.pending) - Number(b.pending) || a.timestamp - b.timestamp);
