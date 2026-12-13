@@ -247,7 +247,7 @@ export function AnnualSourceUploads({ year, ownerId, account, uploadTarget, paym
           <thead><tr><th>Date</th><th>Transaction</th><th>Amount</th><th>Status</th></tr></thead>
           <tbody>{transactions.map((entry, index) => <tr key={index}>
             <td>{entry.date}</td><td>{entry.kind === "draft" ? "Draft" : "Payout"}</td>
-            <td>{money(entry.kind === "draft" ? -entry.amount : entry.amount)}</td><td>{entry.pending ? "Pending" : "Processed"}</td>
+            <td>{money(entry.kind === "draft" ? -entry.amount : entry.amount)}</td><td>{entry.returned ? "Returned " + entry.returned : entry.pending ? "Pending" : "Processed"}</td>
           </tr>)}</tbody>
           <tfoot><tr><th colSpan={2}>Net ACH received</th><td>{money(check.processedNet)}</td><td>Processed only</td></tr></tfoot>
         </table></div>;

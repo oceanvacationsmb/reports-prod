@@ -1,11 +1,13 @@
 "use client";
 
+import { AchReturn } from "./AchReturn";
 import { useRef, useState } from "react";
 import { keyOf, periodKey, type Review, type Instruction } from "@/lib/reporting/ach-records";
 
 const money = (cents: number) => (cents / 100).toLocaleString("en-US", { style: "currency", currency: "USD" });
 
-export function AchConfirmation({ review, onSave }: {
+export function AchConfirmation({ review, onSave, refresh }: {
+  refresh: () => Promise<boolean>;
   review: Review;
   onSave: (processed: string, selected: Instruction[]) => Promise<void>;
 }) {
@@ -43,6 +45,19 @@ export function AchConfirmation({ review, onSave }: {
       }}>{eligible.length ? "Record payment" : "Review ACH records"}</button>
       <span role="status">{message || (eligible.length + " available to record for " + period)}</span>
     </div>
+    {!!review.history?.length && <details>
+      <summary>ACH history and returns ({review.history.length})</summary>
+      <div className="table-wrap"><table>
+        <thead><tr><th>Owner / account</th><th>Processed</th><th>Type</th><th>Amount</th><th>Status</th></tr></thead>
+        <tbody>{review.history.map(row => <tr key={row.id}>
+          <td>{row.name} {row.account}</td><td>{row.processed}</td><td>{row.kind}</td><td>{money(row.amount)}</td>
+          <td>{row.returned ? <span style={{ whiteSpace: "normal" }}>Returned {row.returned} / {row.reason}</span>
+            : <AchReturn row={row} year={review.year} month={review.month} refresh={async () => {
+                setMessage("Return recorded for " + row.name + "."); return refresh();
+              }} />}</td>
+        </tr>)}</tbody>
+      </table></div>
+    </details>}
     <dialog className="annual-files-dialog editor-panel" ref={dialog} aria-labelledby="ach-confirm-title"
       onCancel={event => { if (busy) event.preventDefault(); }}>
       <form onSubmit={event => { event.preventDefault(); void confirm(); }}>

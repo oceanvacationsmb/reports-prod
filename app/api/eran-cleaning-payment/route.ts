@@ -1,6 +1,6 @@
 import { NextRequest } from "next/server";
 import { nyCalendarToday } from "@/lib/owner-request-dates";
-import { validProcessingDate, type Batch } from "@/lib/reporting/ach-records";
+import { allowCleaningAfterFinal, validProcessingDate, type Batch } from "@/lib/reporting/ach-records";
 import { cleaningAccount } from "@/lib/eran-cleaning";
 import { z } from "zod";
 import { assertAdmin } from "@/lib/auth";
@@ -58,10 +58,14 @@ export async function POST(request: NextRequest) {
       }
       const batch = await ledger.findOne({ _id: period }, { session });
       const existing = batch?.payments ?? [];
-      if (existing.some(row => row.ownerId === ownerId && row.account !== cleaningAccount)) {
+      if (previous?.processed || existing.some(r => !r.reversal && r.ownerId === ownerId && r.account === cleaningAccount))
+        throw problem("Use Record return with a reason before replacing a processed ACH.", 409);
+      if (processed && existing.some(r => r.ownerId === ownerId && r.account === cleaningAccount && r.reversal && processed < r.reversal.returned))
+        throw problem("A replacement cannot precede the bank return.", 409);
+      if (!allowCleaningAfterFinal(existing, ownerId, amountCents)) {
         throw problem("The remaining draft is already recorded. Review the payments before changing the split.", 409);
       }
-      const payments = existing.filter(row => row.ownerId !== ownerId || row.account !== cleaningAccount);
+      const payments = [...existing];
       const recordedAt = new Date();
       if (amountCents !== null && processed) payments.push({ ownerId, name: current.name, account: cleaningAccount,
         kind: "draft", amount: amountCents, processed, recordedAt, by: admin.id });

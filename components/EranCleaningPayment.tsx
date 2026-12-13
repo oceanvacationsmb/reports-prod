@@ -1,5 +1,7 @@
 "use client";
 
+import { AchReturn } from "./AchReturn";
+import { cleaningAccount } from "@/lib/eran-cleaning";
 import { nyCalendarToday } from "@/lib/owner-request-dates";
 import { useState } from "react";
 import type { CleaningPaymentSplit } from "@/lib/eran-cleaning";
@@ -34,6 +36,16 @@ export function EranCleaningPaymentControl({ ownerId, split, onSaved, locked }: 
     } finally {
       setBusy(false);
     }
+  }
+
+  if (split.processed && split.confirmedAt && split.confirmedCents !== null) {
+    return <div className="eran-cleaning-payment">
+      <p>Mid-month cleaning draft of ${(split.confirmedCents / 100).toFixed(2)} processed {split.processed}</p>
+      {locked ? <p>Unlock the statement to record a return.</p> :
+        <AchReturn year={split.year} month={split.month} refresh={onSaved}
+          row={{ ownerId, name: "Eran", kind: "draft", account: cleaningAccount, amount: split.confirmedCents,
+            processed: split.processed, id: ownerId + ":" + cleaningAccount + ":" + split.confirmedAt }} />}
+    </div>;
   }
 
   return <form className="eran-cleaning-payment" onSubmit={(event) => {

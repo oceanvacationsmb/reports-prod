@@ -4,10 +4,31 @@ import { forStatement, dateValue, type AnnualAchEntry } from "./annual-source-im
 export type Instruction = {
   ownerId: string; account: string; name: string; amount: number; kind: "draft" | "payout";
 };
-export type Recorded = Instruction & { processed: string; by: string; recordedAt: Date };
+export type Recorded = Instruction & { processed: string; by: string; recordedAt: Date; bankId?: string;
+  reversal?: { returned: string; reason: string; returnedAt: Date; returnedBy: string } };
+export type ReturnInput = { id: string; returned: string; reason: string; confirmed: true };
+export type History = Instruction & { id: string; processed: string; returned?: string; reason?: string };
+export function paymentId(row: Recorded) {
+  return row.bankId || keyOf(row) + ":" + row.recordedAt.toISOString();
+}
+export function historyRow(row: Recorded): History {
+  const { ownerId, name, account, amount, kind, processed } = row;
+  return { ownerId, name, account, amount, kind, processed, id: paymentId(row),
+    returned: row.reversal?.returned, reason: row.reversal?.reason };
+}
+
+export function recordReturn(row: Recorded, input: ReturnInput, admin: string, today: string): Recorded {
+  if (!input.confirmed || !input.reason.trim() || input.reason.trim().length > 300 ||
+      row.reversal || paymentId(row) !== input.id || input.returned < row.processed ||
+      !validProcessingDate(input.returned, row.processed.slice(0, 7), today)) {
+    throw Object.assign(new Error("Check the return date and reason, then refresh the payment."), { status: 409 });
+  }
+  return { ...row, reversal: { returned: input.returned, reason: input.reason.trim(), returnedAt: new Date(), returnedBy: admin } };
+};
 export type Batch = { _id: string; year: number; month: number; payments: Recorded[] };
 export type Review = {
   year: number; month: number; today: string; ownerId?: string;
+  history?: History[];
   lines: (Instruction & { status?: string })[];
 };
 
@@ -34,16 +55,39 @@ export function mergedAch(ownerId: string, bank: AnnualAchEntry[], batches: Batc
       let i = remaining.findIndex(e => match(e) && e.timestamp === timestamp);
       if (i < 0) i = remaining.findIndex(e => match(e) && e.pending && forStatement(e, batch.year, batch.month));
       if (i >= 0) remaining.splice(i, 1);
-      manual.push({ date, timestamp, amount: row.amount, kind: row.kind, pending: false, statementPeriod: batch._id, cleaningSplit: row.account === cleaningAccount });
+      manual.push({ ...(row.reversal ? { returned: row.reversal.returned } : {}), date, timestamp, amount: row.amount, kind: row.kind, pending: false, statementPeriod: batch._id, cleaningSplit: row.account === cleaningAccount });
     }
   }
   return [...remaining, ...manual];
 }
 
+// Skip previously returned IDs when several imported payments are identical.
+export function importedPayments(ownerId: string, name: string, remaining: AnnualAchEntry[], year: number, month: number, stored: Recorded[]): Recorded[] {
+  const counts = new Map<string, number>();
+  return remaining.filter(e => !e.pending && !e.statementPeriod && forStatement(e, year, month)).map(e => {
+    const d = new Date(e.timestamp);
+    const processed = periodKey(d.getFullYear(), d.getMonth() + 1) + "-" + String(d.getDate()).padStart(2, "0");
+    const key = ["bank", ownerId, processed, e.kind, e.amount].join(":");
+    let n = (counts.get(key) || 0) + 1;
+    while (stored.some(r => r.bankId === key + ":" + n)) n++;
+    counts.set(key, n);
+    return { ownerId, name, account: "Bank import", kind: e.kind, amount: e.amount, processed,
+      recordedAt: d, by: "import", bankId: key + ":" + n };
+  });
+}
+
+// A settled final draft must stay intact. Only replace the returned split itself.
+export function allowCleaningAfterFinal(rows: Recorded[], ownerId: string, amount: number | null) {
+  const ownerRows = rows.filter(r => r.ownerId === ownerId);
+  if (!ownerRows.some(r => !r.reversal && r.account !== cleaningAccount)) return true;
+  const latestSplit = ownerRows.filter(r => r.account === cleaningAccount).at(-1);
+  return !!latestSplit?.reversal && latestSplit.amount === amount;
+}
+
 export function reviewedLines(lines: Instruction[], recorded: Recorded[], bank: Record<string, AnnualAchEntry[]>, year: number, month: number) {
   return lines.map(line => {
-    const prior = recorded.find(p => keyOf(p) === keyOf(line));
-    const imported = bank[line.ownerId]?.filter(e => forStatement(e, year, month)) ?? [];
+    const prior = recorded.find(p => !p.reversal && keyOf(p) === keyOf(line));
+    const imported = bank[line.ownerId]?.filter(e => !e.returned && forStatement(e, year, month)) ?? [];
     const status = prior ? "Recorded " + prior.processed + (prior.kind !== line.kind || prior.amount !== line.amount
       ? " (" + prior.kind + " $" + (prior.amount / 100).toFixed(2) + ", instructions changed)" : "")
       : imported.some(e => !e.pending) ? "Bank activity on file - review"
@@ -55,6 +99,7 @@ export function reviewedLines(lines: Instruction[], recorded: Recorded[], bank: 
 
 export function verifiedSelection(review: Review, selected: Instruction[], date: string) {
   if (!validProcessingDate(date, periodKey(review.year, review.month), review.today) ||
+      review.history?.some(h => h.returned && date < h.returned && selected.some(s => keyOf(s) === keyOf(h))) ||
       !selected.length || new Set(selected.map(keyOf)).size !== selected.length) return null;
   const allowed = review.lines.filter(line => !line.status && selected.some(row =>
     keyOf(row) === keyOf(line) && row.kind === line.kind && row.amount === line.amount && row.name === line.name));

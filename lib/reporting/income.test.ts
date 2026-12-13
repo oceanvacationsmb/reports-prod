@@ -221,7 +221,7 @@ describe("SSK November statement", () => {
   });
 });
 
-import { mergedAch, reviewedLines, verifiedSelection, type Batch } from "./ach-records";
+import { allowCleaningAfterFinal, historyRow, importedPayments, paymentId, recordReturn, mergedAch, reviewedLines, verifiedSelection, type Batch } from "./ach-records";
 import { annualAchHistoryHtml } from "./reports";
 
 describe("Admin ACH confirmations", () => {
@@ -239,6 +239,51 @@ describe("Admin ACH confirmations", () => {
       assert.equal(verifiedSelection(review, rows, "2027-01-05"), null);
     const lines = reviewedLines(review.lines, batch.payments, {}, 2026, 12);
     assert.equal(verifiedSelection({ ...review, lines }, [draft], "2027-01-05"), null);
+  });
+  it("requires confirmation, reason and a valid return date and rejects repeated or stale actions", () => {
+    const row = batch.payments[0];
+    const input = { id: paymentId(row), returned: "2027-01-07", confirmed: true as const, reason: " NSF " };
+    for (const override of [{ reason: "  " }, { id: "other" }, { returned: "2027-01-04" }, { returned: "2027-02-30" }, { returned: "2027-04-02" }])
+      assert.throws(() => recordReturn(row, { ...input, ...override }, "admin", review.today));
+    const returned = recordReturn(row, input, "reviewer", review.today);
+    assert.equal(historyRow(returned).reason, "NSF");
+    assert.equal(returned.reversal?.returnedBy, "reviewer");
+    assert.throws(() => recordReturn(returned, input, "admin", review.today));
+    assert.equal(verifiedSelection({ ...review, history: [historyRow(returned)] }, [payout], "2027-01-06"), null);
+  });
+  it("excludes returned drafts and payouts, keeps original history and counts a replacement once", () => {
+    for (const row of batch.payments) {
+      const returned = recordReturn(row, { id: paymentId(row), returned: "2027-01-07", confirmed: true, reason: "NSF" }, "admin", review.today);
+      const entries = mergedAch(row.ownerId, [], [{ ...batch, payments: [returned] }]);
+      const payment = buildOwnerPaymentCheck(2026, { ownerPayout: 45, statementMonth12: 45 }, entries);
+      assert.equal(payment.processedNet, 0);
+      assert.equal(payment.decemberPending, false);
+      assert.match(annualAchHistoryHtml(entries, 2026, {}), /Returned 2027-01-07/);
+      assert.doesNotMatch(annualAchHistoryHtml(entries, 2026, {}), /NSF/);
+      assert.equal(reviewedLines([row], [returned], {}, 2026, 12)[0].status, undefined);
+      const retry = mergedAch(row.ownerId, [], [{ ...batch, payments: [returned, { ...row, processed: "2027-01-10" }] }]);
+      assert.equal(buildOwnerPaymentCheck(2026, {}, retry).processedNet, row.kind === "draft" ? -row.amount : row.amount);
+    }
+  });
+  it("allows only the returned split amount to be replaced after month-end", () => {
+    const final = batch.payments[1];
+    const split = { ...final, account: "Mid-month cleaning", amount: 7500 };
+    const returned = recordReturn(split, { id: paymentId(split), returned: "2027-01-07", confirmed: true, reason: "NSF" }, "admin", review.today);
+    const rows = [returned, final];
+    assert.equal(allowCleaningAfterFinal(rows, final.ownerId, 7500), true);
+    assert.equal(allowCleaningAfterFinal(rows, final.ownerId, 7600), false);
+    assert.equal(allowCleaningAfterFinal([final], final.ownerId, 7500), false);
+    const entries = mergedAch(final.ownerId, [], [{ ...batch, payments: rows }]);
+    assert.equal(buildOwnerPaymentCheck(2026, {}, entries).processedNet, -4500);
+  });
+  it("returns a single identical imported transaction without reviving it on reimport", () => {
+    const entry = { amount: 5000, kind: "draft" as const, date: "01/05/2027", timestamp: dateValue("01/05/2027"), pending: false };
+    const bank = [entry, entry];
+    const rows = importedPayments("one", "Sample", bank, 2026, 12, []);
+    const returned = recordReturn(rows[0], { id: paymentId(rows[0]), confirmed: true, returned: "2027-01-07", reason: "NSF" }, "admin", review.today);
+    const entries = mergedAch("one", bank, [{ ...batch, payments: [returned] }]);
+    assert.equal(buildOwnerPaymentCheck(2026, {}, entries).processedNet, -5000);
+    assert.equal(importedPayments("one", "Sample", entries, 2026, 12, [returned])[0].bankId, rows[1].bankId);
   });
   it("uses actual processing dates, isolates owners and counts December only once", () => {
     const entries = mergedAch("one", [], [batch]);

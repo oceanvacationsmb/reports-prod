@@ -58,7 +58,7 @@ export type ImportTotals = {
   gross: number; cleaning: number; ownerStay: number; taxes: number;
   commission: number; cardFees: number; payout: number; draft: number; scheduled: number; januaryNet: number; januaryRows: number; rows: number;
 };
-export type AnnualAchEntry = { cleaningSplit?: boolean; statementPeriod?: string; date: string; timestamp: number; kind: "payout" | "draft"; amount: number; pending: boolean };
+export type AnnualAchEntry = { returned?: string; cleaningSplit?: boolean; statementPeriod?: string; date: string; timestamp: number; kind: "payout" | "draft"; amount: number; pending: boolean };
 export type AnnualImport = {
   totals: ImportTotals; owners: Record<string, ImportTotals>; issues: string[]; hasSettlementStatus: boolean;
   achEntries: Record<string, AnnualAchEntry[]>;
@@ -292,17 +292,17 @@ export function buildOwnerPaymentCheck(year: number, summary: Record<string, num
   const months = Array.from({ length: 12 }, (_, index) => {
     const transactions = entries.filter(entry => forStatement(entry, year, index + 1));
     const statement = summary?.[`statementMonth${index + 1}`];
-    const net = transactions.reduce((sum, entry) => entry.pending ? sum : sum + (entry.kind === "draft" ? -entry.amount : entry.amount), 0);
+    const net = transactions.reduce((sum, entry) => entry.pending || entry.returned ? sum : sum + (entry.kind === "draft" ? -entry.amount : entry.amount), 0);
     const historical = summary?.[`historicalLandscapingMonth${index + 1}`];
     const landscaping = typeof historical === "number" ? Math.round(historical * 100) : 0;
     const explained = landscaping > 0 && typeof statement === "number" &&
-      transactions.some((entry) => !entry.pending) && Math.round(statement * 100) - net === landscaping;
+      transactions.some((entry) => !entry.pending && !entry.returned) && Math.round(statement * 100) - net === landscaping;
     return { statement, net, transactions, landscaping: explained ? landscaping : 0,
       label: new Date(year, index, 1).toLocaleDateString("en-US", { month: "long" }) };
   });
   const decemberPending = lastMonth === 12 && !months[11].transactions.some((entry) => !entry.pending);
   const inScope = months.slice(firstMonth - 1, lastMonth);
-  const completed = inScope.flatMap((month) => month.transactions).filter((entry) => !entry.pending);
+  const completed = inScope.flatMap((month) => month.transactions).filter((entry) => !entry.pending && !entry.returned);
   const processedPayout = completed.filter((entry) => entry.kind === "payout").reduce((sum, entry) => sum + entry.amount, 0);
   const processedDraft = completed.filter((entry) => entry.kind === "draft").reduce((sum, entry) => sum + entry.amount, 0);
   const processedNet = processedPayout - processedDraft;
@@ -317,18 +317,18 @@ export function buildOwnerPaymentCheck(year: number, summary: Record<string, num
   const ownerCredit = year === 2026 && lastMonth === 12 &&
     ["1463nicole", "1463nicolebrokawwood", "nicolebrokawwood"].includes(ownerKey) &&
     priorProcessed === 6408731 && priorDue === 6379936 ? priorProcessed - priorDue : 0;
-  const difference = payable === null || !completed.length
+  const difference = payable === null || (!completed.length && !entries.some(e => e.returned))
     ? null : processedNet - payable - ownerCredit;
   // The approved $150 closeout applies only to the audited 827B figures.
   const isJeffCloseout = ["827bjeff", "jeffreyrayjones"].includes(ownerKey) &&
     annual === 77635.12 && december === -195 && difference === jeff2026Closeout.difference;
   const jeffDraftSettled = isJeffCloseout && months[11].transactions.some((entry) =>
-    !entry.pending && entry.kind === "draft" && entry.amount === 19500 &&
+    !entry.pending && !entry.returned && entry.kind === "draft" && entry.amount === 19500 &&
     entry.timestamp === dateValue("01/05/2027"));
   // Preserve the previously approved GSD adjustment when the exact January draft settles.
   const gsdSettled = ownerKey === "gsdinvestmentsllc" && annual === 29423.81 &&
     december === -45 && priorProcessed === 2931381 && months[11].net === -4500 &&
-    months[11].transactions.some(entry => !entry.pending && entry.kind === "draft" &&
+    months[11].transactions.some(entry => !entry.pending && !entry.returned && entry.kind === "draft" &&
       entry.amount === 4500 && entry.timestamp === dateValue("01/05/2027"));
   const approval = year === 2026
     ? isJeffCloseout

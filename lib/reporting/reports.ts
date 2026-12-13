@@ -59,12 +59,12 @@ export function annualAchHistoryHtml(
   const carry = prior.length ? '<section class="report-document annual-ach-section"><h3>Prior-year ACH processed in ' + year +
     '</h3><p>Included in the original statement year. Excluded from this year\'s net ACH.</p>' +
     prior.map(e => '<p>' + escapeHtml(e.date) + ' - ' + escapeHtml(e.statementPeriod!) + ' - ' +
-      (e.kind === "draft" ? "Draft " : "Payout ") + formatMoney(e.amount / 100) + '</p>').join("") + '</section>' : "";
+      (e.kind === "draft" ? "Draft " : "Payout ") + formatMoney(e.amount / 100) + (e.returned ? ' - Returned ' + escapeHtml(e.returned) : '') + '</p>').join("") + '</section>' : "";
   if (!included.length) return carry || '<section class="report-document annual-ach-section"><h3>ACH transactions</h3><p>No ACH transactions on file for this period.</p></section>';
   const rows = [...included].sort((a, b) => a.timestamp - b.timestamp)
     .map((entry) => `<tr><td>${escapeHtml(entry.date)}</td><td>${entry.cleaningSplit ? "Mid-month cleaning draft" : entry.kind === "draft" ? "Draft" : "Payout"}</td>
       <td>${formatMoney((entry.kind === "draft" ? -entry.amount : entry.amount) / 100)}</td>
-      <td>${entry.pending ? "Pending" : "Processed"}</td></tr>`).join("");
+      <td>${entry.returned ? "Returned " + escapeHtml(entry.returned) : entry.pending ? "Pending" : "Processed"}</td></tr>`).join("");
   return `<section class="report-document annual-ach-section"><h3>ACH transactions</h3><div class="table-wrap"><table>
     <thead><tr><th>Date</th><th>Transaction</th><th>Amount</th><th>Status</th></tr></thead>
     <tbody>${rows}</tbody>

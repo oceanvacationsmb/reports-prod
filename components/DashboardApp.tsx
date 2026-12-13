@@ -2802,8 +2802,12 @@ export function DashboardApp({ user }: { user: SessionUser }) {
             )}
             </form>
 
-            {isAdmin && summaryActive && !selectionChanged && currentReport?.achReview && currentReport.achReview.lines.length > 0 && (
-              <AchConfirmation key={generatedSelection} review={currentReport.achReview} onSave={async (processed, selected) => {
+            {isAdmin && summaryActive && !selectionChanged && currentReport?.achReview && (currentReport.achReview.lines.length > 0 || !!currentReport.achReview.history?.length) && (
+              <AchConfirmation key={generatedSelection} review={currentReport.achReview} refresh={async () => {
+                annualBatchRequestId.current++;
+                setAnnualBatch(undefined);
+                return runReport({ preservePosition: true });
+              }} onSave={async (processed, selected) => {
                 const { year, month, ownerId } = currentReport.achReview!;
                 const result = await api<{ report: ReportResponse }>("/api/reports", {
                   method: "POST", body: JSON.stringify({ reportKey: "summary", summaryView: "ach",
@@ -2851,7 +2855,11 @@ export function DashboardApp({ user }: { user: SessionUser }) {
                 {isAdmin && statementActive && !selectionChanged && selectedOwnerId && currentReport.cleaningSplit &&
                   <EranCleaningPaymentControl ownerId={selectedOwnerId} split={currentReport.cleaningSplit}
                     key={`${selectedOwnerId}:${reportForm.year}:${reportForm.month}:${currentReport.cleaningSplit.confirmedAt ?? ""}`}
-                    locked={!!statementLock?.locked} onSaved={() => runReport({ preservePosition: true })} />}
+                    locked={!!statementLock?.locked} onSaved={() => {
+                      annualBatchRequestId.current++;
+                      setAnnualBatch(undefined);
+                      return runReport({ preservePosition: true });
+                    }} />}
                 <div className="statement-preview-frame">
                   {adminAnnual && taxIdError && <p role="alert">{taxIdError}</p>}
                   <div ref={reportPreviewRef} className={isAdmin && (statementActive || annual1099Active) ? "report-preview statement-report-preview" : "report-preview"}
