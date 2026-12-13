@@ -62,7 +62,7 @@ export function annualAchHistoryHtml(
       (e.kind === "draft" ? "Draft " : "Payout ") + formatMoney(e.amount / 100) + '</p>').join("") + '</section>' : "";
   if (!included.length) return carry || '<section class="report-document annual-ach-section"><h3>ACH transactions</h3><p>No ACH transactions on file for this period.</p></section>';
   const rows = [...included].sort((a, b) => a.timestamp - b.timestamp)
-    .map((entry) => `<tr><td>${escapeHtml(entry.date)}</td><td>${entry.kind === "draft" ? "Draft" : "Payout"}</td>
+    .map((entry) => `<tr><td>${escapeHtml(entry.date)}</td><td>${entry.cleaningSplit ? "Mid-month cleaning draft" : entry.kind === "draft" ? "Draft" : "Payout"}</td>
       <td>${formatMoney((entry.kind === "draft" ? -entry.amount : entry.amount) / 100)}</td>
       <td>${entry.pending ? "Pending" : "Processed"}</td></tr>`).join("");
   return `<section class="report-document annual-ach-section"><h3>ACH transactions</h3><div class="table-wrap"><table>
@@ -563,10 +563,10 @@ function eranCleaningSplitHtml(split: CleaningPaymentSplit) {
   const balance = split.monthTotalCents - (split.confirmedCents ?? 0);
   return `<section class="property-section cleaning-payment-split" aria-label="Cleaning payment schedule">
     <h2>Cleaning Payment Schedule</h2>
-    <div class="table-wrap"><table><thead><tr><th>Cleaning payment</th><th>Due date</th><th>Amount</th></tr></thead>
+    <div class="table-wrap"><table><thead><tr><th>Cleaning payment</th><th>Due / processed date</th><th>Amount</th></tr></thead>
     <tbody>
       <tr><th scope="row">Check-ins from the 1st through the 15th</th><td>${formatShortDate(split.midMonthDueDate)}</td><td>${amount(split.firstPaymentCents)}</td></tr>
-      <tr><th scope="row">Confirmed mid-month payment</th><td></td><td>${split.confirmedCents === null ? "Pending confirmation" : amount(split.confirmedCents)}</td></tr>
+      <tr><th scope="row">Confirmed mid-month payment</th><td>${split.processed ? formatShortDate(split.processed) : ""}</td><td>${split.confirmedCents === null ? "Pending confirmation" : amount(split.confirmedCents)}</td></tr>
       <tr><th scope="row">Remaining cleaning balance in next draft</th><td>${formatShortDate(split.finalDueDate)}</td><td><strong>${amount(balance)}</strong></td></tr>
     </tbody></table></div>
   </section>`;
@@ -2498,6 +2498,7 @@ export function buildOwnerReport(
   if (request.reportKey === "statement" && request.month && usesEranCleaningSplit(owner, statementYear)) {
     const month = request.month;
     const key = cleaningPaymentKey(statementYear, month);
+    const savedCleaning = owner.cleaningPaymentConfirmations?.[key];
     const cleaningRows = reportRows.filter((row) => !row.isOwnerStay);
     cleaningSplit = {
       year: statementYear,
@@ -2507,7 +2508,8 @@ export function buildOwnerReport(
       monthTotalCents: Math.round(cleaningRows.reduce((sum, row) => sum + row.cleaning, 0) * 100),
       firstPaymentCents: Math.round(cleaningRows.reduce((sum, row) =>
         (parseDate(row.checkIn)?.getUTCDate() ?? 32) <= 15 ? sum + row.cleaning : sum, 0) * 100),
-      confirmedCents: owner.cleaningPaymentConfirmations?.[key]?.amountCents ?? null
+      confirmedCents: savedCleaning?.amountCents ?? null,
+      ...(savedCleaning ? { processed: savedCleaning.processed, confirmedAt: savedCleaning.confirmedAt } : {})
     };
   }
   const cleaningSplitHtml = cleaningSplit ? eranCleaningSplitHtml(cleaningSplit) : "";
@@ -2658,9 +2660,11 @@ export function buildOwnerReport(
       // Keep the six-property subtotal separate from owner-level and historical adjustments.
       const account = rollup(months.map(monthlyResult));
       const propertyDue = propertyFigures.reduce((sum, row) => sum + Math.round(row.amounts[6] * 100), 0);
-      const difference = Math.round(account.draftDue * 100) - propertyDue;
-      const accountSummary = difference ? `<dl class="payout-statement-lines">
-        <div><dt>Statement adjustments outside property totals</dt><dd>${formatMoney(difference / 100)}</dd></div>
+      const cleaningPaid = months.reduce((sum, month) => sum + Math.round(confirmedCleaningPayment(owner, year, month) * 100), 0);
+      const difference = Math.round(account.draftDue * 100) + cleaningPaid - propertyDue;
+      const accountSummary = difference || cleaningPaid ? `<dl class="payout-statement-lines">
+        ${difference ? `<div><dt>Statement adjustments outside property totals</dt><dd>${formatMoney(difference / 100)}</dd></div>` : ""}
+        ${cleaningPaid ? `<div><dt>Mid-month cleaning already collected</dt><dd>${formatMoney(-cleaningPaid / 100)}</dd></div>` : ""}
         <div><dt>Draft due across statements</dt><dd>${formatMoney(account.draftDue)}</dd></div></dl>` : "";
       yearToDateHtml = `<div class="statement-year-to-date"><!-- eran-year-gross-start --><h2>${year} Annual Summary</h2>
         ${grossTable}${accountSummary}<!-- eran-year-gross-end --></div><!-- statement-year-overview-end -->`;

@@ -9,7 +9,7 @@ const money = (value: number) => new Intl.NumberFormat("en-US", { style: "curren
 
 type LoadedFile = { name: string; result: AnnualImport };
 type ReviewSummary = Record<string, number | string>;
-type Source = "ach" | "guesty";
+type Source = "ach";
 
 export async function annualPreviewStorage<T>(key: string, value?: T): Promise<T | undefined> {
   const db = await new Promise<IDBDatabase>((resolve, reject) => {
@@ -35,21 +35,15 @@ function annualSourceUrl(year: string, kind: Source) {
   return `/api/annual-source-files?${new URLSearchParams({ year, kind })}`;
 }
 
-export async function loadAnnualSourceFile(account: string, year: string, kind: Source) {
-  const browserKey = JSON.stringify([account, year, kind]);
+async function loadAnnualSourceFile(year: string, kind: Source) {
   const response = await fetch(annualSourceUrl(year, kind), { cache: "no-store" }).catch(() => null);
   if (response?.ok) {
     const name = decodeURIComponent(response.headers.get("x-annual-source-filename") || `${kind}.csv`);
     return new File([await response.blob()], name, { type: "text/csv" });
   }
   // ACH reconciliation must use the same source as the server-rendered owner copy.
-  if (kind === "ach") {
-    if (response?.status === 404) return undefined;
-    throw new Error("The server ACH file could not be loaded.");
-  }
-  const browserFile = await annualPreviewStorage<File>(browserKey).catch(() => undefined);
-  if (!browserFile && response && response.status !== 404) throw new Error("The saved file could not be loaded.");
-  return browserFile;
+  if (response?.status === 404) return undefined;
+  throw new Error("The server ACH file could not be loaded.");
 }
 
 export function AnnualSourceUploads({ year, ownerId, account, uploadTarget, paymentTarget, totalsTarget, owners, includeArchived, reviews, onProcess, processing, processed, progress }: {
@@ -61,8 +55,7 @@ export function AnnualSourceUploads({ year, ownerId, account, uploadTarget, paym
   onProcess: () => void; processing: boolean; processed: boolean; progress?: ReactNode;
 }) {
   const [ach, setAch] = useState<LoadedFile>();
-  const [guesty, setGuesty] = useState<LoadedFile>();
-  const [errors, setErrors] = useState({ ach: "", guesty: "" });
+  const [errors, setErrors] = useState({ ach: "" });
   const [restored, setRestored] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [showDone, setShowDone] = useState(false);
@@ -94,7 +87,7 @@ export function AnnualSourceUploads({ year, ownerId, account, uploadTarget, paym
   const ownerList = useRef(owners);
   ownerList.current = owners;
   const ownersReady = owners.length > 0;
-  const ready = Boolean(guesty && owners.length && !errors.ach);
+  const ready = Boolean(owners.length && !errors.ach);
   const showProgress = Boolean(progress && (processing || showDone));
   const reportOwners = owners.filter((owner) => eligibleForAnnual1099(owner.name) && (includeArchived || !owner.archived));
   const missingArchived = reportOwners.some((owner) => owner.archived && !reviews?.[owner._id]);
@@ -122,16 +115,15 @@ export function AnnualSourceUploads({ year, ownerId, account, uploadTarget, paym
     if (!ownersReady) return;
     let active = true;
     async function restore() {
-      await Promise.all((["ach", "guesty"] as const).map(async (kind) => {
-        try {
-          const file = await loadAnnualSourceFile(account, year, kind);
-          if (!file || !active) return;
-          const result = inspectAnnualCsv(await file.text(), kind, year, ownerList.current, new Date(), true);
-          if (active) (kind === "ach" ? setAch : setGuesty)({ name: file.name, result });
-        } catch {
-          if (active) setErrors((old) => ({ ...old, [kind]: "The saved file could not be restored." }));
+      try {
+        const file = await loadAnnualSourceFile(year, "ach");
+        if (file && active) {
+          const result = inspectAnnualCsv(await file.text(), "ach", year, ownerList.current, new Date(), true);
+          if (active) setAch({ name: file.name, result });
         }
-      }));
+      } catch {
+        if (active) setErrors({ ach: "The saved ACH file could not be restored." });
+      }
       if (active) setRestored(true);
     }
     void restore();
@@ -139,7 +131,6 @@ export function AnnualSourceUploads({ year, ownerId, account, uploadTarget, paym
   }, [account, year, ownersReady]);
 
   async function load(kind: Source, file?: File) {
-    const store = kind === "ach" ? setAch : setGuesty;
     setErrors((old) => ({ ...old, [kind]: "" }));
     if (!file) return;
     setUploading(true);
@@ -159,9 +150,8 @@ export function AnnualSourceUploads({ year, ownerId, account, uploadTarget, paym
         body: file
       });
       if (!response.ok) throw new Error("Upload failed");
-      store({ name: file.name, result });
-      if (kind === "guesty") void annualPreviewStorage<File>(JSON.stringify([account, year, kind]), file).catch(() => {});
-      if (kind === "ach" && processed) onProcess();
+      setAch({ name: file.name, result });
+      if (processed) onProcess();
     } catch {
       setErrors((old) => ({ ...old, [kind]: "Upload failed. The previous report source is still selected." }));
     } finally {
@@ -192,13 +182,9 @@ export function AnnualSourceUploads({ year, ownerId, account, uploadTarget, paym
     <h2 id="annual-files-title">Report files</h2>
     {failures > 0 && <p role="alert">{failures} owner statement(s) could not load. Try Generate again.</p>}
     <fieldset className="annual-upload-fields" aria-label="Annual report files" disabled={uploading || processing || !restored}>
+      <p>Reservations come from Guesty and saved statements. Confirmed ACH payments are included automatically.</p>
       <div>
-      <label>Guesty reservation report<input type="file" accept=".csv" onChange={(event) => void load("guesty", event.target.files?.[0])} /></label>
-      {guesty && <small>{guesty.name}</small>}
-      {errors.guesty && <p role="alert">{errors.guesty}</p>}
-      </div>
-      <div>
-      <label>ACH payouts and drafts (optional for recorded payments)<input type="file" accept=".csv" onChange={(event) => void load("ach", event.target.files?.[0])} /></label>
+      <label>Bank ACH CSV (optional)<input type="file" accept=".csv" onChange={(event) => void load("ach", event.target.files?.[0])} /></label>
       {ach && <small>{ach.name}</small>}
       {errors.ach && <p role="alert">{errors.ach}</p>}
       </div>

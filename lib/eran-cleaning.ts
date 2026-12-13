@@ -1,5 +1,6 @@
 import type { OwnerLike } from "@/lib/types";
 
+export const cleaningAccount = "Mid-month cleaning";
 export const eranCleaningStartYear = 2027;
 export type CleaningPaymentSplit = {
   year: number;
@@ -9,6 +10,8 @@ export type CleaningPaymentSplit = {
   monthTotalCents: number;
   firstPaymentCents: number;
   confirmedCents: number | null;
+  processed?: string;
+  confirmedAt?: string;
 };
 
 export function usesEranCleaningSplit(owner: Pick<OwnerLike, "name" | "type">, year: number) {

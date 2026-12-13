@@ -1,3 +1,4 @@
+import { cleaningAccount } from "../eran-cleaning";
 import { forStatement, dateValue, type AnnualAchEntry } from "./annual-source-import";
 
 export type Instruction = {
@@ -33,7 +34,7 @@ export function mergedAch(ownerId: string, bank: AnnualAchEntry[], batches: Batc
       let i = remaining.findIndex(e => match(e) && e.timestamp === timestamp);
       if (i < 0) i = remaining.findIndex(e => match(e) && e.pending && forStatement(e, batch.year, batch.month));
       if (i >= 0) remaining.splice(i, 1);
-      manual.push({ date, timestamp, amount: row.amount, kind: row.kind, pending: false, statementPeriod: batch._id });
+      manual.push({ date, timestamp, amount: row.amount, kind: row.kind, pending: false, statementPeriod: batch._id, cleaningSplit: row.account === cleaningAccount });
     }
   }
   return [...remaining, ...manual];

@@ -24,7 +24,7 @@ it("shows saved statement deductions as negatives and expense credits as positiv
 import { ownerReportReservationQuery, reservationQueryForPeriod } from "@/lib/reporting/reservation-query";
 import { buildOwnerPaymentCheck, dateValue } from "@/lib/reporting/annual-source-import";
 import { ownerAnnualReportHtml, ownerStatementHtml, stripReportEditControls } from "@/lib/reporting/sanitize";
-import { eranCleaningReminderPeriod } from "@/lib/eran-cleaning";
+import { cleaningAccount, eranCleaningReminderPeriod } from "@/lib/eran-cleaning";
 import type { AppSettings, NormalizedReservation, OwnerLike, PropertyLike } from "@/lib/types";
 
 const settings: AppSettings = { guestyCacheTtlMinutes: 30, defaultCleaningCaps: [] };
@@ -404,6 +404,42 @@ it("normalizes an archived statement heading for web and print while keeping its
   assert.ok(html.includes('July Summary'));
   assert.ok(html.includes('Net to owner: $200.00'));
   assert.equal(layoutSavedMonthlyReport(html, "July 2026").replace(/\s+/g, " "), html.replace(/\s+/g, " "));
+});
+
+it("records Eran's mid-month ACH against the same statement and keeps the final draft separate", () => {
+  const owner = { _id: "eran", name: "ERAN MARON", type: "draft" as const, percent: 0, properties: ["NMB - 304B"],
+    cleaningPaymentConfirmations: { "2027-02": { amountCents: 45000, processed: "2027-02-15", confirmedAt: "2027-02-18" } } };
+  const rows = [
+    { ...reservation("NMB - 304B", 1000, "2027-02-10", 0), manualCleaningFare: 500 },
+    { ...reservation("NMB - 304B", 1000, "2027-02-16", 1), manualCleaningFare: 400 }
+  ];
+  const split = { ownerId: "eran", name: owner.name, account: cleaningAccount, kind: "draft" as const,
+    amount: 45000, processed: "2027-02-15", recordedAt: new Date("2027-02-18"), by: "admin" };
+  const batch: Batch = { year: 2027, month: 2, _id: "2027-02", payments: [split] };
+  const statement = buildOwnerReport(owner, rows, [], settings, { reportKey: "statement", year: 2027, month: 2 });
+  assert.equal(statement.cleaningSplit?.processed, "2027-02-15");
+  assert.equal(statement.summary.cleaning, 900);
+  const summary = buildSummaryReport([owner], new Map([["eran", rows]]), new Map(), settings,
+    { reportKey: "summary", summaryView: "ach", year: 2027, month: 2 });
+  const lines = reviewedLines(summary.instructions!, batch.payments, {}, 2027, 2);
+  assert.equal(lines.length, 1);
+  assert.equal(lines[0].status, undefined);
+  assert.equal(lines[0].amount, Math.round(Number(statement.summary.draftDue) * 100));
+  assert.equal(lines[0].kind, "draft");
+  assert.equal(lines[0].amount, 45000);
+  batch.payments.push({ ...split, ...lines[0], processed: "2027-03-05" });
+  const entries = mergedAch("eran", [], [batch]);
+  assert.equal(entries.length, 2);
+  assert.equal(mergedAch("eran", entries.map(e => ({ ...e, statementPeriod: undefined })), [batch]).length, 2);
+  const check = buildOwnerPaymentCheck(2027, {}, entries);
+  assert.equal(check.months[0].net, 0);
+  assert.equal(check.months[1].net, -90000);
+  assert.equal(check.processedNet, -90000);
+  const overview = buildOwnerReport(owner, rows, [], settings, { reportKey: "statement", year: 2027,
+    statementYearOverview: "owner", showAccommodationProgress: true, ownerDetailedStatement: true, lockedMonths: [], annualAchEntries: entries });
+  assert.match(overview.yearToDateHtml || "", /02\/15\/2027<\/td><td>Mid-month cleaning draft/);
+  assert.match(overview.yearToDateHtml || "", /03\/05\/2027<\/td><td>Draft/);
+  assert.match(overview.yearToDateHtml || "", /ACH processed<\/dt><dd>-\$900\.00/);
 });
 
 it("splits Eran's cleaning from January 2027 and reduces the draft only by confirmed payments", () => {

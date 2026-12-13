@@ -1,3 +1,5 @@
+import { cleaningAccount } from "@/lib/eran-cleaning";
+import type { OwnerLike } from "@/lib/types";
 import { connectDb } from "@/lib/db";
 import { nyCalendarToday } from "@/lib/owner-request-dates";
 import { mergedAch, periodKey, reviewedLines, verifiedSelection, type Batch, type Instruction, type Review } from "@/lib/reporting/ach-records";
@@ -40,12 +42,21 @@ export async function loadAnnualAchEntries(year: number, owners: ImportOwner[]):
     .filter(e => !e.statementPeriod || e.statementPeriod.startsWith(year + "-") || new Date(e.timestamp).getFullYear() === year)]));
 }
 
-export async function reviewAch(year: number, month: number, ownerId: string | undefined, owners: ImportOwner[],
+export async function reviewAch(year: number, month: number, ownerId: string | undefined, owners: (ImportOwner & Pick<OwnerLike, "cleaningPaymentConfirmations">)[],
   lines: Instruction[], adminId: string, confirmation?: { processed: string; selected: Instruction[] }): Promise<Review> {
   const collection = await ledger();
   const _id = periodKey(year, month);
   const [batch, bank] = await Promise.all([collection.findOne({ _id }), bankEntries(year, owners)]);
   const recorded = batch?.payments || [];
+  for (const owner of owners) {
+    const split = recorded.find(row => row.ownerId === owner._id && row.account === cleaningAccount);
+    const saved = owner.cleaningPaymentConfirmations?.[_id];
+    if (split?.amount !== (saved?.processed ? saved.amountCents : undefined) || split?.processed !== saved?.processed) {
+      throw Object.assign(new Error("Cleaning confirmation changed. Reload the ACH instructions."), { status: 409 });
+    }
+    if (split) bank[owner._id] = mergedAch(owner._id, bank[owner._id] || [], [{ _id, year, month, payments: [split] }])
+      .filter(entry => !entry.cleaningSplit);
+  }
   const review = { year, month, today: nyCalendarToday(), ownerId, lines: reviewedLines(lines, recorded, bank, year, month) };
   if (!confirmation) return review;
   const { processed, selected } = confirmation;
@@ -59,7 +70,7 @@ export async function reviewAch(year: number, month: number, ownerId: string | u
   try {
     if (!batch) await collection.insertOne({ _id, year, month, payments });
     else {
-      const result = await collection.updateOne({ _id, payments: { $size: recorded.length } }, { $push: { payments: { $each: payments } } });
+      const result = await collection.updateOne({ _id, payments: recorded }, { $push: { payments: { $each: payments } } });
       if (result.modifiedCount !== 1) throw conflict();
     }
   } catch (error) {

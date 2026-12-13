@@ -52,7 +52,7 @@ export type OwnerLike = {
   reportVisibilityConfigured?: boolean;
   grossViewEnabled?: boolean;
   mailingAddress?: string;
-  cleaningPaymentConfirmations?: Record<string, { amountCents: number; confirmedAt: string }>;
+  cleaningPaymentConfirmations?: Record<string, { amountCents: number; confirmedAt: string; processed?: string }>;
   w9LegalName?: string;
   w9BusinessName?: string;
   email?: string;

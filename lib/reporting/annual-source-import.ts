@@ -58,7 +58,7 @@ export type ImportTotals = {
   gross: number; cleaning: number; ownerStay: number; taxes: number;
   commission: number; cardFees: number; payout: number; draft: number; scheduled: number; januaryNet: number; januaryRows: number; rows: number;
 };
-export type AnnualAchEntry = { statementPeriod?: string; date: string; timestamp: number; kind: "payout" | "draft"; amount: number; pending: boolean };
+export type AnnualAchEntry = { cleaningSplit?: boolean; statementPeriod?: string; date: string; timestamp: number; kind: "payout" | "draft"; amount: number; pending: boolean };
 export type AnnualImport = {
   totals: ImportTotals; owners: Record<string, ImportTotals>; issues: string[]; hasSettlementStatus: boolean;
   achEntries: Record<string, AnnualAchEntry[]>;

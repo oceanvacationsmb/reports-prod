@@ -2850,7 +2850,7 @@ export function DashboardApp({ user }: { user: SessionUser }) {
                 <div className="statement-row-status" role="status">{statementRowStatus}</div>
                 {isAdmin && statementActive && !selectionChanged && selectedOwnerId && currentReport.cleaningSplit &&
                   <EranCleaningPaymentControl ownerId={selectedOwnerId} split={currentReport.cleaningSplit}
-                    key={`${selectedOwnerId}:${reportForm.year}:${reportForm.month}`}
+                    key={`${selectedOwnerId}:${reportForm.year}:${reportForm.month}:${currentReport.cleaningSplit.confirmedAt ?? ""}`}
                     locked={!!statementLock?.locked} onSaved={() => runReport({ preservePosition: true })} />}
                 <div className="statement-preview-frame">
                   {adminAnnual && taxIdError && <p role="alert">{taxIdError}</p>}
