@@ -23,7 +23,7 @@ it("shows saved statement deductions as negatives and expense credits as positiv
 });
 import { ownerReportReservationQuery, reservationQueryForPeriod } from "@/lib/reporting/reservation-query";
 import { buildOwnerPaymentCheck, dateValue } from "@/lib/reporting/annual-source-import";
-import { ownerAnnualReportHtml, ownerStatementHtml, stripReportEditControls } from "@/lib/reporting/sanitize";
+import { monthlyOwnerCopy, ownerAnnualReportHtml, ownerStatementHtml, stripReportEditControls } from "@/lib/reporting/sanitize";
 import { cleaningAccount, eranCleaningReminderPeriod } from "@/lib/eran-cleaning";
 import type { AppSettings, NormalizedReservation, OwnerLike, PropertyLike } from "@/lib/types";
 
@@ -765,6 +765,35 @@ it("keeps Eran and GHO gross progress fixed across statement months without chan
     assert.equal(january.summary.netAccommodation, 1000);
     assert.equal(november.summary.netAccommodation, 4000);
   }
+});
+
+it("uses the monthly owner view for fresh, locked and re-opened closeout copies and restricts gross to Eran", () => {
+  const rows = [reservation("Cottage A", 4000, "2026-12-10", 1)];
+  const options = { reportKey: "statement" as const, year: 2026, month: 12, lockedMonths: [],
+    readOnly: true, showAccommodationProgress: true, hideZeroReservations: true };
+  for (const name of ["Sample", "GHO Revocable Trust", "Eran Maron"]) {
+    const eran = name === "Eran Maron";
+    const owner: OwnerLike = { name, type: eran ? "draft" : "payout", percent: 0.1,
+      grossViewEnabled: true, properties: ["Cottage A"], recurringCharges: [{ label: "Pest Control", amount: 45 }] };
+    const admin = buildOwnerReport(owner, rows, [], settings, { ...options, statementYearOverview: "admin" });
+    const portal = buildOwnerReport(owner, rows, [], settings, { ...options, statementYearOverview: "owner", ownerDetailedStatement: eran });
+    const oldBatch = buildOwnerReport(owner, rows, [], settings, options);
+    assert.match(oldBatch.html, /Property Performance/);
+    const copy = monthlyOwnerCopy(admin.html, owner);
+    assert.equal(copy.replace(/\s+/g, " "), monthlyOwnerCopy(portal.html, owner).replace(/\s+/g, " "));
+    for (const html of [copy, monthlyOwnerCopy(oldBatch.html, owner), monthlyOwnerCopy(layoutSavedStatement(oldBatch.html, 12), owner), monthlyOwnerCopy(copy, owner)]) {
+      assert.doesNotMatch(html, /Property Performance|projected gross|gross rental|Booked Nights|Annual Summary|row-actions/i);
+      assert.match(html, /December Summary/);
+      assert.match(html, /Net Accommodation/);
+      assert.match(html, /4,000\.00/);
+      if (eran) assert.match(html, /Gross Payout/i);
+      else {
+        assert.doesNotMatch(html, /gross/i);
+        assert.match(html, /Pest Control/);
+      }
+    }
+  }
+  assert.throws(() => monthlyOwnerCopy("<h3>Projected Gross Revenue</h3>", {}), /unsupported gross/);
 });
 
 it("shows bookings through the selected statement month and keeps the full-year view available", () => {

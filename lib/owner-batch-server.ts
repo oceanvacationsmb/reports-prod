@@ -2,7 +2,8 @@ import { connectDb } from "@/lib/db";
 import { asPlain } from "@/lib/http";
 import { Expense, Owner, Property } from "@/lib/models";
 import { getGuestyReservations } from "@/lib/guesty";
-import { findFinalStatement, listFinalMonths, reportFromFinal } from "@/lib/locked-statement-store";
+import { monthlyOwnerCopy } from "@/lib/reporting/sanitize";
+import { statementAvailability, listFinalMonths, reportFromFinal } from "@/lib/locked-statement-store";
 import { getSettings } from "@/lib/settings";
 import { ownerReportReservationQuery } from "@/lib/reporting/reservation-query";
 import { buildOwnerReport, buildSummaryReport } from "@/lib/reporting/reports";
@@ -52,7 +53,8 @@ export async function buildOwnerBatchPrint(month: number, year: number, closeout
   const sections: Array<{ title: string; html: string }> = [];
   for (const owner of owners) {
     const ownerId = String(owner._id || owner.id || "");
-    const finalStatement = await findFinalStatement(ownerId, year, month);
+    const availability = await statementAvailability(ownerId, year, month);
+    const finalStatement = availability.locked ? availability.statement : undefined;
     if (finalStatement) {
       statementAmounts.set(ownerId, finalStatement.totals.ownerPayout);
       statementSnapshots.set(ownerId, finalStatement.htmlSnapshot);
@@ -62,11 +64,11 @@ export async function buildOwnerBatchPrint(month: number, year: number, closeout
           reservationsByOwner.get(ownerId) || [],
           expensesByOwner.get(ownerId) || [],
           settings,
-          { reportKey: "statement", ownerId, month, year, readOnly: true, hideZeroReservations: true, showAccommodationProgress: true, lockedMonths: await listFinalMonths(ownerId, year) },
+          { reportKey: "statement", ownerId, month, year, calculationSource: "reports", statementYearOverview: "admin", readOnly: true, hideZeroReservations: true, showAccommodationProgress: true, lockedMonths: await listFinalMonths(ownerId, year) },
           properties
         );
     const report = finalStatement ? reportFromFinal(finalStatement, owner.name, presentation) : presentation;
-    sections.push({ title: owner.name, html: report.html });
+    sections.push({ title: owner.name, html: monthlyOwnerCopy(report.html, owner) });
   }
 
   if (includeSummary) {

@@ -1,3 +1,16 @@
+import { ownerReservationGrossVisible } from "../owner-report-visibility";
+
+// One monthly recipient view for the portal, closeout packet, shared links and PDFs.
+export function monthlyOwnerCopy(html: string, owner: { name?: string; type?: string }) {
+  const eran = ownerReservationGrossVisible(owner);
+  const copy = stripReportEditControls(ownerStatementHtml(stripStatementOverview(html), eran, eran, false, eran));
+  // Reject unrecognized legacy layouts instead of delivering an admin copy.
+  if (!eran && /(?:^|>)[\s]*(?:projected gross|gross rental|gross payout|gross revenue|full.year gross|property performance)\b/i.test(copy)) {
+    throw new Error("This statement contains an unsupported gross revenue section. Review the owner copy before delivery.");
+  }
+  return copy;
+}
+
 const exclusions = '<small class="net-accommodation-exclusions" style="font-size:0.78em;color:#596362;font-weight:400;white-space:normal">(Excludes cleaning, taxes, channel fees, processing fees, damage insurance &amp; booking fees)</small>';
 
 export function explainNetAccommodation(html: string) {

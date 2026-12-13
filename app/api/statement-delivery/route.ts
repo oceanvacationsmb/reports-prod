@@ -124,7 +124,7 @@ export async function POST(req: NextRequest) {
       const html = stripReportEditControls(report.html);
       const ownerHtml = await sharedReportHtml(html, "statement", false, body.ownerId);
       if (ownerHtml === null) throw new Error("Could not prepare the owner statement.");
-      const shareUrl = await saveDeliveryLink(body.ownerId, report, html, origin);
+      const shareUrl = await saveDeliveryLink(body.ownerId, report, ownerHtml, origin);
       const shareId = shareUrl.slice(shareUrl.lastIndexOf("/") + 1);
       const pdf = await renderPdf(prepareSharedReportHtml(ownerHtml, shareId), report.title, false, origin);
       await createStatementDraft(statementMime({ ...body.template, message: `${body.template.message}\n\nView statement online: ${shareUrl}`,
@@ -167,7 +167,7 @@ export async function POST(req: NextRequest) {
       const html = stripReportEditControls(report.html);
       const ownerHtml = await sharedReportHtml(html, "statement", false, ownerId);
       if (ownerHtml === null) throw new Error("Could not prepare the owner statement.");
-      const shareUrl = await saveDeliveryLink(ownerId, report, html, origin);
+      const shareUrl = await saveDeliveryLink(ownerId, report, ownerHtml, origin);
       const shareId = shareUrl.slice(shareUrl.lastIndexOf("/") + 1);
       const pdf = await renderPdf(prepareSharedReportHtml(ownerHtml, shareId), report.title, false, origin);
       const draft = fill(body.template, recipient.name, year, month);

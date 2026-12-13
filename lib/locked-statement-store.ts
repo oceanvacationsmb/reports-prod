@@ -263,7 +263,7 @@ export async function reportFromFinalWithProgress(statement: FinalStatement, own
 
 export async function statementForDelivery(ownerId: string, year: number, month: number) {
   const availability = await statementAvailability(ownerId, year, month);
-  if (!availability.locked) return { ...(await computeStatement(ownerId, year, month, undefined, false)).report, shareId: "" };
+  if (!availability.locked) return { ...(await computeStatement(ownerId, year, month)).report, shareId: "" };
   const owner = await Owner.findById(ownerId).select("name").lean() as { name: string } | null;
   return { ...await reportFromFinalWithProgress(availability.statement, owner?.name || "Owner"), shareId: availability.statement.shareId };
 }
