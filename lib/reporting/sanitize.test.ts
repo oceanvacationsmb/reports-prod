@@ -3,6 +3,17 @@ import { describe, it } from "node:test";
 import { styleReportTables, addTableDataLabels, ownerStatementHtml, stripStatementOverview } from "@/lib/reporting/sanitize";
 
 describe("shared statement tables", () => {
+  it("moves the saved explanation inline once and keeps the gross disclosure", () => {
+    const saved = '<dl class="payout-statement-lines payout-monthly-lines"><div><dt>Net Accommodation</dt><dd>$700.00</dd></div></dl>' +
+      '<div class="net-accommodation-note"><strong>Note:</strong> Net Accommodation represents rental revenue after fees.</div>' +
+      '<div class="net-accommodation-note"><strong>Note:</strong> Gross Revenue includes cleaning fees.</div>';
+    const copy = ownerStatementHtml(saved, true);
+    assert.match(copy, /Net Accommodation <small [^>]*>\(Excludes cleaning,[^<]*<\/small><\/dt><dd>\$700\.00/);
+    assert.doesNotMatch(copy, /Net Accommodation represents/);
+    assert.match(copy, /Gross Revenue includes cleaning fees/);
+    assert.equal(ownerStatementHtml(copy, true), copy);
+  });
+
   it("labels every charge row and hides an empty invoice cell", () => {
     const html = `
       <table>

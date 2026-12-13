@@ -1,3 +1,20 @@
+const exclusions = '<small class="net-accommodation-exclusions" style="font-size:0.78em;color:#596362;font-weight:400;white-space:normal">(Excludes cleaning, taxes, channel fees, processing fees, damage insurance &amp; booking fees)</small>';
+
+export function explainNetAccommodation(html: string) {
+  return html.replace(/(<dt>(?:<strong>)?Net Accommodation(?: \(Ocean Vacations\))?(?:<\/strong>)?)<\/dt>/i,
+    (_, label: string) => label + " " + exclusions + "</dt>");
+}
+
+// Adapt older reports on display without rewriting approved snapshots.
+export function inlineSavedNetExplanation(html: string) {
+  const legacy = /<div class="net-accommodation-note"><strong>Note:<\/strong> Net Accommodation represents [^<]*<\/div>/g;
+  if (!legacy.test(html)) return html;
+  const clean = html.replace(legacy, "");
+  return clean.includes("payout-monthly-lines")
+    ? clean.replace(/<dl class="payout-statement-lines payout-monthly-lines"[^>]*>[\s\S]*?<\/dl>/, explainNetAccommodation)
+    : explainNetAccommodation(clean);
+}
+
 export function stripAnnualCreditDetails(html: string) {
   // Preserve the signed credit explaining the difference between earned net and final payout.
   return html.includes("<dt>Prior-period owner credit</dt>")
@@ -29,7 +46,7 @@ export function stripReportEditControls(html: string) {
 }
 
 export function annualReportCalendarPeriod(html: string) {
-  return html.replace(/(<header\b[^>]*\bdata-annual-receipt-in-header\b[^>]*>\s*<h1>[^<]*<\/h1>\s*<p>[^<]*<\/p>\s*<span>)Period: \d{2}\/\d{2}\/(\d{4}) - \d{2}\/\d{2}\/\2(<\/span>)/,
+  return inlineSavedNetExplanation(html).replace(/(<header\b[^>]*\bdata-annual-receipt-in-header\b[^>]*>\s*<h1>[^<]*<\/h1>\s*<p>[^<]*<\/p>\s*<span>)Period: \d{2}\/\d{2}\/(\d{4}) - \d{2}\/\d{2}\/\2(<\/span>)/,
     (_match, start: string, year: string, end: string) => `${start}Period: 01/01/${year} - 12/31/${year}${end}`);
 }
 
@@ -83,7 +100,7 @@ export function stripStatementOverview(html: string) {
 }
 
 export function ownerStatementHtml(html: string, progress: boolean, detailed = false, grossSummary = false, reservationGross = false) {
-  const ownerHtml = stripBookedNights(html);
+  const ownerHtml = stripBookedNights(inlineSavedNetExplanation(html));
   const allowedHtml = grossSummary ? ownerHtml : ownerHtml.replace(/<!-- owner-statement-gross-start -->[\s\S]*?<!-- owner-statement-gross-end -->/g, "");
   const visibleHtml = allowedHtml.replace(/<!-- admin-year-gross-start -->[\s\S]*?<!-- admin-year-gross-end -->/g, "")
     .replace(/<(th|td) data-admin-year-gross>[\s\S]*?<\/\1>/g, "");

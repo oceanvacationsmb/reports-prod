@@ -480,6 +480,8 @@ it("includes Carl's direct Vrbo payment in 2026 property performance without cha
   const overview = { ...request, statementYearOverview: "admin" as const };
   const annualLines = buildOwnerReport(owner, rows, expenses, settings, overview).yearToDateHtml || "";
   assert.match(annualLines, /Vrbo Direct Deposit Paid To Owner<\/dt><dd>\$2,527\.87/);
+  assert.match(annualLines, /Net Accommodation \(Ocean Vacations\) <small class="net-accommodation-exclusions"/);
+  assert.equal(annualLines.match(/net-accommodation-exclusions/g)?.length, 1);
   assert.match(annualLines, /Vrbo Cleaning<\/dt><dd>-\$400\.00[\s\S]*Net Accommodation \(Vrbo\)<\/dt><dd>\$2,127\.87/);
   assert.match(annualLines, /Net Accommodation \(Incl\. Vrbo\)<\/dt><dd>\$82,567\.08/);
   assert.match(annualLines, /Property Management Commission \(PMC\) 12%<\/dt><dd>-\$9,652\.71/);
@@ -539,7 +541,7 @@ it("applies Yen's agreed 2026 terms without changing the December expense", () =
   assert.equal(report.summary.ownerPayout, 15085.19);
   assert.equal(report.summary.statementMonth12, -45);
   assert.match(report.html, /insurance<\/dt><dd>-\$1,549\.58/);
-  assert.match(report.html, /Net accommodation<\/strong><\/dt><dd><strong>\$18,964\.62/);
+  assert.match(report.html, /Net accommodation<\/strong> <small [^>]+>\(Excludes cleaning,[^<]+<\/small><\/dt><dd><strong>\$18,964\.62/);
   assert.match(report.html, /Agreed Payout Adjustment<\/dt><dd>\$45\.30/);
   assert.match(report.html, /Calculated full-year ACH balance<\/dt><dd>\$0\.00/);
   const december = buildOwnerReport(owner, rows, expenses, settings, { reportKey: "statement", year: 2026, month: 12 });
@@ -670,6 +672,8 @@ it("shows bookings through the selected statement month and keeps the full-year 
   const eranSaved = layoutSavedStatement(eranJuly.html, 7);
   const eranTable = eranSaved.match(/<!-- statement-property-breakdown-start -->[^]*?<!-- statement-property-breakdown-end -->/)?.[0] || "";
   assert.match(eranTable, /Cottage A[^]*?\$4,000\.00/);
+  assert.doesNotMatch(eranJuly.html + eranJuly.yearToDateHtml, /net-accommodation-exclusions/);
+  assert.match(january.yearToDateHtml || "", /Net Accommodation <small class="net-accommodation-exclusions"/);
   assert.doesNotMatch(eranTable, /Recurring Charges|Owner-level charges/);
   assert.match(december.html, /December Property Breakdown/);
   const published = buildOwnerReport(owner, rows, [], settings, { reportKey: "1099", current1099: true, year: 2027 });
@@ -678,8 +682,9 @@ it("shows bookings through the selected statement month and keeps the full-year 
   assert.match(saved, /<header[^>]*>[\s\S]*?class="statement-period"[\s\S]*?<\/header>[\s\S]*?January Summary<\/h2>/);
   assert.equal(saved.match(/class="statement-period"/g)?.length, 1);
   for (const html of [january.html, december.html, saved, layoutSavedStatement(december.html, 12)]) {
-    assert.match(html, /payout-monthly-lines"[^>]*>[\s\S]*?<\/dl><div class="net-accommodation-note">/);
-    assert.equal(html.match(/class="net-accommodation-note"/g)?.length, 1);
+    assert.match(html, /payout-monthly-lines"[^>]*>[\s\S]*?<dt>Net Accommodation <small class="net-accommodation-exclusions"/);
+    assert.equal(html.match(/class="net-accommodation-exclusions"/g)?.length, 1);
+    assert.doesNotMatch(html, /Net Accommodation represents/);
   }
   assert.doesNotMatch(january.yearToDateHtml || "", /\$4,000\.00|\$3,000\.00/);
   assert.match(july.yearToDateHtml || "", /Cottage A<\/th>[\s\S]*?\$4,000\.00/);
@@ -706,8 +711,8 @@ it("limits the owner overview to recurring charges and income through the select
   const february = buildOwnerReport(owner, rows, [], settings, { ...request, month: 2, overviewThroughMonth: 2 });
   assert.match(january.yearToDateHtml || "", /Recurring Charges<\/dt><dd>-\$385\.00/);
   assert.match(february.yearToDateHtml || "", /Recurring Charges<\/dt><dd>-\$770\.00/);
-  assert.match(january.yearToDateHtml || "", /Net Accommodation<\/dt><dd>\$700\.00/);
-  assert.match(february.yearToDateHtml || "", /Net Accommodation<\/dt><dd>\$1,900\.00/);
+  assert.match(january.yearToDateHtml || "", /Net Accommodation <small class="net-accommodation-exclusions"[^>]*>[^<]+<\/small><\/dt><dd>\$700\.00/);
+  assert.match(february.yearToDateHtml || "", /Net Accommodation <small class="net-accommodation-exclusions"[^>]*>[^<]+<\/small><\/dt><dd>\$1,900\.00/);
 });
 
 it("builds live net review charges from locked months and current drafts", () => {

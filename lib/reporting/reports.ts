@@ -1,4 +1,4 @@
-import { stripStatementOverview } from "@/lib/reporting/sanitize";
+import { explainNetAccommodation, inlineSavedNetExplanation, stripStatementOverview } from "@/lib/reporting/sanitize";
 import { hasFullYearPropertyProgress, ownerGrossSummaryVisible, ownerReservationGrossVisible } from "@/lib/owner-report-visibility";
 import crypto from "crypto";
 import { ownerSchedule } from "@/lib/reporting/owner-schedule";
@@ -574,12 +574,10 @@ function ownerMailingAddressHtml(owner: Pick<OwnerLike, "mailingAddress">) {
   return address ? `<address class="annual-owner-mailing-address" aria-label="Owner mailing address">${address.split(/\r?\n/).map(escapeHtml).join("<br>")}</address>` : "";
 }
 
-const netAccommodationNote = '<div class="net-accommodation-note"><strong>Note:</strong> Net Accommodation represents rental revenue after the exclusion of cleaning fees, taxes, channel fees, credit card processing fees, damage insurance, and booking fees.</div>';
-
 function positionStatementNetNote(html: string, payout: boolean) {
   const clean = html.replace(/<div class="net-accommodation-note">[\s\S]*?<\/div>/g, "");
   return payout ? clean.replace(/<dl class="payout-statement-lines payout-monthly-lines"[^>]*>[\s\S]*?<\/dl>/,
-    (summary) => summary + netAccommodationNote) : clean;
+    explainNetAccommodation) : clean;
 }
 
 const propertyPerformanceBox = /<!-- owner-statement-gross-start -->[\s\S]*?<!-- owner-statement-gross-end -->/;
@@ -1804,6 +1802,7 @@ function statementPropertyBreakdown(title: string, columns: string[],
 }
 
 export function layoutPublishedAnnualPropertyBreakdown(html: string, locks: FinalMonthInput[] = []) {
+  html = inlineSavedNetExplanation(html);
   const header = html.match(/<header\b[^>]*\bdata-annual-receipt-in-header\b[^>]*>[^]*?<\/header>/)?.[0];
   const legacy = header?.match(statementPropertyAddressList)?.[0];
   if (!header || !legacy) return html;
@@ -1814,7 +1813,7 @@ export function layoutPublishedAnnualPropertyBreakdown(html: string, locks: Fina
     ({ "&amp;": "&", "&lt;": "<", "&gt;": ">", "&quot;": '"' })[entity] || entity).trim();
   const properties = [...legacy.matchAll(/<strong>Property ID:<\/strong> ([^<]+)<\/div>\s*(?:<div><strong>Property Address:<\/strong><br>([^<]+)<\/div>)?/g)]
     .map(([, property, address]) => ({ property: decode(property), address: address ? decode(address) : undefined }));
-  const net = header.match(/<dt>(?:<strong>)?Net accommodation(?:<\/strong>)?<\/dt><dd>(?:<strong>)?(-?\$[\d,]+\.\d{2})/i)?.[1];
+  const net = header.replace(/ <small class="net-accommodation-exclusions"[^>]*>[^<]*<\/small>/g, "").match(/<dt>(?:<strong>)?Net accommodation(?:<\/strong>)?<\/dt><dd>(?:<strong>)?(-?\$[\d,]+\.\d{2})/i)?.[1];
   const total = net ? Math.round(Number(net.replace(/[$,]/g, "")) * 100) : null;
   const assigned = properties.map(({ property }) => property);
   const lockedValues = assigned.map((property) => {
@@ -2332,6 +2331,7 @@ export function buildOwnerReport(
       (entries || []).map((entry) => ({ ...entry, timestamp: dateValue(entry.date) })), recipient,
       owner.type === "payout" && !/^eran maron$/i.test(owner.name.trim()), false, owner.name);
     const receipt = body.replace("<!-- annual-ach-summary -->", paymentReceipt);
+    const displayReceipt = /^eran maron$/i.test(owner.name.trim()) ? receipt : explainNetAccommodation(receipt);
     return {
       title: `${recipient} — Annual Owner Summary`,
       periodLabel: reportPeriod,
@@ -2345,12 +2345,11 @@ export function buildOwnerReport(
               ${statementReservationTable(reservations, owner, true)}</details>` : "";
           }).join("") : ""}
           <dl class="annual-booking-activity"><div><dt>Booked nights</dt><dd>${reportRows.reduce((sum, row) => sum + (row.isOwnerStay ? 0 : row.nights), 0)}</dd></div>
-          <div><dt>Owner stays</dt><dd>${reportRows.filter((row) => row.isOwnerStay).length}</dd></div></dl>
-          ${/^eran maron$/i.test(owner.name.trim()) ? "" : netAccommodationNote}`, {}, headerDetails, "Annual Owner Summary", "", "",
+          <div><dt>Owner stays</dt><dd>${reportRows.filter((row) => row.isOwnerStay).length}</dd></div></dl>`, {}, headerDetails, "Annual Owner Summary", "", "",
         `<div class="annual-header-breakdown">
           <!-- annual-progress-start -->${projectedCards ? `<section class="property-performance annual-performance-summary"><h3>Property Performance</h3>${projectedCards}</section>` : ""}<!-- annual-progress-end -->
           <div class="annual-summary-frame"><h2>${year} Annual Summary</h2>
-            ${request.annualRecipientCopy ? stripAnnualCreditDetails(receipt) : receipt}</div></div>`)
+            ${request.annualRecipientCopy ? stripAnnualCreditDetails(displayReceipt) : displayReceipt}</div></div>`)
         + (entries || request.annualRecipientCopy ? annualAchHistoryHtml(entries, year, annualSummary, recipient) : "")
     };
   }
@@ -2597,10 +2596,12 @@ export function buildOwnerReport(
               } : {})
             }, pmcPercent(owner))
             : `<section class="metric-grid">${reportSummaryMetrics(displaySummary(yearToDate))}</section>`}
-          ${request.statementYearOverview && owner.type === "payout" && !/^eran maron$/i.test(owner.name.trim()) ? netAccommodationNote : ""}
           ${typeof directVrboOwnerNet === "number" ? vrboCleaningPaymentNote : ""}
           ${request.statementYearOverview && ((!fullYearProgress && request.statementYearOverview === "admin") || ownerGrossSummaryVisible(owner))
             ? statementGrossSummaryHtml(year, figures, guests, yearToDate.netAccommodation) : ""}</div>`;
+      }
+      if (request.statementYearOverview && owner.type === "payout" && !/^eran maron$/i.test(owner.name.trim())) {
+        yearToDateHtml = explainNetAccommodation(yearToDateHtml);
       }
       const splits = new Map([...locks].map(([month, lock]) => [month, propertySplitsFromSnapshot(lock.htmlSnapshot || "")]));
       const forMonth = (month: number, property?: string) => {
