@@ -133,7 +133,8 @@ export async function loadOwnerPortal(ownerId: string, year: number, month?: num
   const owner = asPlain(await Owner.findById(ownerId).lean()) as OwnerLike | null;
   if (!owner) throw Object.assign(new Error("Owner not found."), { status: 404 });
 
-  if (overview && ownerReservationGrossVisible(owner)) month = null;
+  // Overview and its PDF always cover the selected year, including older clients sending a month.
+  if (overview) month = null;
   const fullYear = ownerPortalPeriod(year);
   const [settings, properties, expenses, fetchedRows, lockedMonths, annualAch] = await Promise.all([
     getSettings(),

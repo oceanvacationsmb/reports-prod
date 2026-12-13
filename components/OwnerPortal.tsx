@@ -255,10 +255,9 @@ export function OwnerPortal({ user, readOnlyOwnerId }: { user: SessionUser; read
   const [error, setError] = useState("");
   const yearOptions = Array.from({ length: Math.max(2, currentYear - 2026 + 2) }, (_, index) => 2026 + index);
   const selectedMonth = month === "full-year" ? currentMonth : Number(month);
-  const overviewMonth = annualYear === currentYear ? currentMonth : annualYear > currentYear ? 1 : 12;
   const ownerQuery = readOnlyOwnerId ? `&ownerId=${encodeURIComponent(readOnlyOwnerId)}` : "";
   const statementParams = `year=${year}&month=${month}${ownerQuery}`;
-  const overviewParams = `year=${annualYear}&month=${overviewMonth}&overview=1${ownerQuery}`;
+  const overviewParams = `year=${annualYear}&month=full-year&overview=1${ownerQuery}`;
   const overviewPdfUrl = `/api/owner-portal/pdf?${overviewParams}`;
 
   function openInvoice(event: MouseEvent<HTMLElement>) {

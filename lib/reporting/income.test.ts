@@ -698,6 +698,25 @@ it("shows bookings through the selected statement month and keeps the full-year 
   assert.equal(july.summary.netAccommodation, 4000);
 });
 
+it("matches the annual overview to End of Year with later bookings and scheduled expenses", () => {
+  const owner: OwnerLike = { name: "Sample Owner", type: "payout", percent: 0.12, properties: ["Cottage"],
+    recurringCharges: [{ label: "Pest Control", amount: 45 }] };
+  for (const year of [2026, 2027, 2028]) {
+    const rows = [reservation("Cottage", 4000, year + "-03-10", 0), reservation("Cottage", 3000, year + "-12-02", 0)];
+    const expenses = [{ ownerId: "test", property: "Cottage", type: "Repair", amount: 100, year, month: 11 }];
+    const report = buildOwnerReport(owner, rows, expenses, settings, { reportKey: "statement", year,
+      statementYearOverview: "owner", showAccommodationProgress: true, annualAchEntries: [], lockedMonths: [] });
+    const annual = buildOwnerReport(owner, rows, expenses, settings, { reportKey: "1099", year, current1099: true, lockedMonths: [] });
+    assert.equal(report.summary.netAccommodation, 7000);
+    assert.equal(annual.summary.pmc, 840);
+    assert.equal(annual.summary.ownerPayout, 5520);
+    assert.equal(report.summary.ownerPayout, annual.summary.ownerPayout);
+    assert.match(report.yearToDateHtml || "", /Recurring Charges<\/dt><dd>-\$540\.00/);
+    assert.match(report.yearToDateHtml || "", /Net To Owner<\/dt><dd>\$5,520\.00/);
+    assert.match(report.yearToDateHtml || "", /No ACH transactions on file/);
+  }
+});
+
 it("limits the owner overview to recurring charges and income through the selected month", () => {
   const owner: OwnerLike = { name: "Sample Owner", type: "payout", percent: 0.12, properties: ["Cottage"],
     allowStatementGrossSummary: true, recurringCharges: [{ label: "Pest Control", amount: 385 }] };
