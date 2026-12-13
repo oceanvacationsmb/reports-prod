@@ -289,13 +289,26 @@ const statementTotalsSchema = new Schema(
     pmc: { type: Number, default: 0 },
     expenses: { type: Number, default: 0 },
     recurringCharges: { type: Number, default: 0 },
+    grossPayout: Number,
+    cleaning: Number,
+    taxes: Number,
+    websiteVrboFee: Number,
+    ownerStay: Number,
+    bookedNights: Number,
     ownerPayout: { type: Number, default: 0 }
   },
   { _id: false }
 );
 
+const propertyFiguresField = { type: [new Schema({
+  property: String, grossPayout: Number, cleaning: Number, websiteVrboFee: Number,
+  netAccommodation: Number, pmc: Number, expenses: Number, draftDue: Number
+}, { _id: false })], default: undefined };
+
 const lockedStatementSchema = new Schema(
   {
+    reservationLines: { type: [Schema.Types.Mixed], default: undefined },
+    propertyFigures: propertyFiguresField,
     ownerId: { type: Schema.Types.ObjectId, ref: "Owner", required: true, index: true },
     year: { type: Number, required: true },
     month: { type: Number, required: true },
@@ -370,6 +383,8 @@ export const ReservationSeen: any = models.ReservationSeen || mongoose.model("Re
 export const Setting: any = models.Setting || mongoose.model("Setting", settingSchema);
 const statementSnapshotSchema = new Schema(
   {
+    reservationLines: { type: [Schema.Types.Mixed], default: undefined },
+    propertyFigures: propertyFiguresField,
     ownerId: { type: Schema.Types.ObjectId, ref: "Owner", required: true, index: true },
     year: { type: Number, required: true },
     month: { type: Number, required: true },

@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 
 type Template = { subject: string; message: string };
 type Recipient = {
-  ownerId: string; name: string; email: string; version: number; status: string; sentAt?: string; previouslyPrepared: boolean;
+  digest?: string; ownerId: string; name: string; email: string; version: number; status: string; sentAt?: string; previouslyPrepared: boolean;
   attempts: { status: string; at: string; to: string; error?: string }[];
 };
 type Preview = { configured: boolean; live: boolean; template: Template; recipients: Recipient[] };
@@ -53,6 +53,25 @@ export function StatementDelivery({ year, month, ownerId, onClose }: {
   const templateReady = Boolean(template.subject.trim() && template.message.trim());
   const sendingEnabled = templateReady && preview?.configured && preview.live && !busy;
 
+  async function review(batch: Recipient[], resend = false, auditOnly = false) {
+    setBusy(true);
+    const checked: Recipient[] = [];
+    const issues: string[] = [];
+    try {
+      for (const recipient of batch) {
+        setMessage("Checking " + recipient.name + " (" + (checked.length + issues.length + 1) + " of " + batch.length + ")");
+        try {
+          const { digest } = await deliveryRequest<{ digest: string }>(url, { action: "review", ownerId: recipient.ownerId, year, month });
+          checked.push({ ...recipient, digest });
+        } catch (error) {
+          issues.push(recipient.name + " - " + (error as Error).message);
+        }
+      }
+      setMessage(issues.length ? "Delivery on hold. " + issues.join(" | ") : checked.length + " monthly copies checked.");
+      if (!auditOnly && !issues.length) setConfirmation({ recipients: checked, resend });
+    } finally { setBusy(false); }
+  }
+
   async function sendConfirmed() {
     if (!confirmation || !sendingEnabled) return;
     const { recipients: batch, resend } = confirmation;
@@ -66,7 +85,7 @@ export function StatementDelivery({ year, month, ownerId, onClose }: {
         row.ownerId === recipient.ownerId ? { ...row, status: "Sending" } : row) }));
       try {
         const result = await deliveryRequest<{ status: string; error?: string }>(url, {
-          action: "send", ownerId: recipient.ownerId, version: recipient.version, resend, year, month, template
+          action: "send", digest: recipient.digest, ownerId: recipient.ownerId, version: recipient.version, resend, year, month, template
         });
         if (result.status === "Sent") sent += 1;
         else failures.push(`${recipient.name} — ${result.error || result.status}`);
@@ -125,6 +144,8 @@ export function StatementDelivery({ year, month, ownerId, onClose }: {
           <strong>{fill(template.subject)}</strong>
           <p className="statement-delivery-message">{fill(template.message)}</p>
         </div>}
+        {!confirmation && <button type="button" className="secondary-action" disabled={busy || !visible.length}
+          onClick={() => review(visible, false, true)}>Check monthly statements without sending</button>}
         {confirmation ? <section aria-label="Confirm statement emails">
           <h3>{confirmation.resend ? "Confirm resend" : "Confirm statement delivery"} · {period}</h3>
           <p>{confirmation.recipients.length} recipient(s): {confirmation.recipients.map((recipient) => recipient.name).join(", ")}</p>
@@ -136,9 +157,9 @@ export function StatementDelivery({ year, month, ownerId, onClose }: {
           </div>
         </section> : <>
           <div className="inline-actions">
-            <button type="button" className="primary-action" disabled={!sendingEnabled || !eligible.length} onClick={() => setConfirmation({ recipients: eligible, resend: false })}>{ownerId ? "Email Individual Statement" : "Email All Statements"}</button>
-            {!ownerId && <button type="button" className="secondary-action" disabled={!sendingEnabled || !selectedEligible.length} onClick={() => setConfirmation({ recipients: selectedEligible, resend: false })}>Email Selected Statements</button>}
-            <button type="button" className="secondary-action" disabled={!sendingEnabled || !failed.length} onClick={() => setConfirmation({ recipients: failed, resend: false })}>Retry Failed Emails</button>
+            <button type="button" className="primary-action" disabled={!sendingEnabled || !eligible.length} onClick={() => review(eligible)}>{ownerId ? "Email Individual Statement" : "Email All Statements"}</button>
+            {!ownerId && <button type="button" className="secondary-action" disabled={!sendingEnabled || !selectedEligible.length} onClick={() => review(selectedEligible)}>Email Selected Statements</button>}
+            <button type="button" className="secondary-action" disabled={!sendingEnabled || !failed.length} onClick={() => review(failed)}>Retry Failed Emails</button>
           </div>
           <div className="table-wrap"><table>
             <thead><tr>{!ownerId && <th scope="col">Select</th>}<th scope="col">Owner</th><th scope="col">Email</th><th scope="col">Status</th><th scope="col">Actions</th></tr></thead>
@@ -152,7 +173,7 @@ export function StatementDelivery({ year, month, ownerId, onClose }: {
                 </div>)}</td>
               <td>{(eligible.includes(recipient) || (excluded.includes(recipient) && !["Missing Email Address", "Needs verification", "Sending"].includes(recipient.status))) &&
                 <button type="button" className="secondary-action" disabled={!sendingEnabled}
-                  onClick={() => setConfirmation({ recipients: [recipient], resend: !eligible.includes(recipient) })}>
+                  onClick={() => review([recipient], !eligible.includes(recipient))}>
                   {eligible.includes(recipient) ? "Email" : "Resend"}
                 </button>}</td>
             </tr>)}</tbody>

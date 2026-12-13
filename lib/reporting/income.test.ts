@@ -1,6 +1,8 @@
 import { ownerGrossSummaryVisible, ownerReportVisibility } from "@/lib/owner-report-visibility";
 import { annualPaymentReceiptHtml } from "./annual-payment-receipt";
 import assert from "node:assert/strict";
+import { checkStatementCopy } from "./statement-review";
+import { frozenStatementHtml } from "./reports";
 import { describe, it } from "node:test";
 
 function close(actual: unknown, expected: number) {
@@ -482,6 +484,9 @@ it("records Eran's mid-month ACH against the same statement and keeps the final 
   const batch: Batch = { year: 2027, month: 2, _id: "2027-02", payments: [split] };
   const statement = buildOwnerReport(owner, rows, [], settings, { reportKey: "statement", year: 2027, month: 2 });
   assert.equal(statement.cleaningSplit?.processed, "2027-02-15");
+  const payment = { date: "", timestamp: 0, statementPeriod: "2027-02", amount: 45000, kind: "draft" as const, pending: false };
+  assert.equal(checkStatementCopy(monthlyOwnerCopy(statement.html, owner), statement.summary, true,
+    [payment, { ...payment, cleaningSplit: true }], 2027, 2), undefined);
   assert.equal(statement.summary.cleaning, 900);
   const summary = buildSummaryReport([owner], new Map([["eran", rows]]), new Map(), settings,
     { reportKey: "summary", summaryView: "ach", year: 2027, month: 2 });
@@ -813,6 +818,57 @@ it("uses the monthly owner view for fresh, locked and re-opened closeout copies 
     }
   }
   assert.throws(() => monthlyOwnerCopy("<h3>Projected Gross Revenue</h3>", {}), /unsupported gross/);
+});
+
+for (const year of [2026, 2027]) it("freezes master statements independently of ACH in " + year, () => {
+  const owner: OwnerLike = { _id: "case", name: "Example", type: "payout", percent: .12, properties: ["Cottage"],
+    recurringCharges: [{ label: "Pest", amount: 45 }] };
+  const rows = ["03", "12"].map((month, i) => reservation("Cottage", 4000, year + "-" + month + "-10", i));
+  const late = [{ ownerId: "case", property: "Cottage", type: "Repair", amount: 100, year, month: 3 }];
+  const request = { reportKey: "statement" as const, year, readOnly: true, statementYearOverview: "admin" as const, lockedMonths: [] };
+  const original = buildOwnerReport(owner, rows, [], settings, { ...request, month: 3 });
+  const changed = buildOwnerReport(owner, rows, late, settings, { ...request, month: 3 });
+  close(original.summary.ownerPayout, 3475);
+  close(changed.summary.ownerPayout, 3375);
+  const copy = monthlyOwnerCopy(frozenStatementHtml(original.html, 3, changed.html), owner);
+  assert.doesNotMatch(copy, /Repair/);
+  const payment = { date: "", statementPeriod: year + "-03", timestamp: 0, amount: 347500, kind: "payout" as const, pending: false };
+  assert.equal(checkStatementCopy(copy, original.summary, false, [payment], year, 3), undefined);
+  assert.ok(checkStatementCopy(copy, original.summary, false, [{ ...payment, amount: 347499 }], year, 3));
+  assert.ok(checkStatementCopy(copy, changed.summary, false, [], year, 3));
+  for (const mode of ["open", "saved", "placeholder", "confirmed"]) {
+    const lockedMonths = mode === "open" ? [] : [{ year, month: 3, depositRecorded: mode === "confirmed",
+      totals: { pmc: 480, expenses: 0, recurringCharges: 45, netAccommodation: 4000, ownerPayout: mode === "placeholder" ? 0 : 3475 },
+      shareId: "fixture", htmlSnapshot: original.html, expenses: [], recurring: [{ label: "Pest", amount: 45 }] }];
+    const overview = buildOwnerReport(owner, rows, late, settings, { ...request, lockedMonths, statementYearOverview: "owner" });
+    const annual = buildOwnerReport(owner, rows, late, settings, { reportKey: "1099", year, current1099: true, lockedMonths });
+    close(overview.summary.ownerPayout, mode === "open" ? 6400 : 6500);
+    close(annual.summary.ownerPayout, Number(overview.summary.ownerPayout));
+    const ach = buildSummaryReport([owner], new Map([["case", rows]]), new Map([["case", late]]), settings,
+      { reportKey: "summary", summaryView: "ach", month: 3, year, statementAmounts: mode === "open" ? undefined : new Map([["case", 3475]]) });
+    assert.equal(ach.instructions?.[0].amount, mode === "open" ? 337500 : 347500);
+  }
+});
+
+it("keeps approved reservation details and costs when current bookings change", () => {
+  const owner: OwnerLike = { name: "Example", type: "payout", percent: .12, properties: ["Cottage"] };
+  const march = reservation("Cottage", 4000, "2027-03-10", 0);
+  const lock: import("../locked-statements").FinalMonthInput = { year: 2027, month: 3, shareId: "saved", depositRecorded: false,
+    totals: { netAccommodation: 4000, ownerPayout: 3520, recurringCharges: 0, expenses: 0, pmc: 480 } };
+  const master = buildOwnerReport(owner, [march], [], settings, { reportKey: "statement", year: 2027, month: 3,
+    captureMonth(values, figures, _, rows) {
+      Object.assign(lock.totals, values);
+      lock.propertyFigures = figures;
+      lock.reservationLines = rows;
+    } });
+  lock.htmlSnapshot = master.html;
+  const annual = buildOwnerReport(owner, [reservation("Cottage", 8000, "2027-03-10", 0)], [], settings,
+    { reportKey: "1099", current1099: true, year: 2027, lockedMonths: [lock] });
+  close(annual.summary.grossPayout, 4000);
+  close(annual.summary.ownerPayout, 3520);
+  assert.doesNotMatch(annual.html, /\$8,000\.00/);
+  assert.throws(() => buildOwnerReport(owner, [], [], settings, { reportKey: "statement", year: 2027,
+    lockedMonths: [{ ...lock, htmlSnapshot: "", totals: { ...lock.totals, ownerPayout: 0 } }] }), /Cannot verify locked payout/);
 });
 
 it("shows bookings through the selected statement month and keeps the full-year view available", () => {

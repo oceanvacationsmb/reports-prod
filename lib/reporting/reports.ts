@@ -5,7 +5,7 @@ import { ownerSchedule } from "@/lib/reporting/owner-schedule";
 import type { AppSettings, CalculatedReservation, ExpenseLike, NormalizedReservation, OwnerLike, PropertyLike, ReportKey } from "@/lib/types";
 import { calculateReservation, pmcPercent } from "@/lib/reporting/formulas";
 import { griAssignedProperties, ownerPortalProperties, reportPropertyChoices, sameProperty } from "@/lib/reporting/report-options";
-import { type FinalMonthInput } from "@/lib/locked-statements";
+import { type FinalMonthInput, type StatementProperty } from "@/lib/locked-statements";
 import { localityLine, postalAddressFromProperty, singleLineAddress } from "@/lib/reporting/property-address";
 import { buildAnnual1099, buildOwner1099, normalizeBasis, propertySplitsFromSnapshot, renderAnnual1099 } from "@/lib/reporting/ten-ninety-nine";
 import { cleaningPaymentKey, confirmedCleaningPayment, usesEranCleaningSplit, type CleaningPaymentSplit } from "@/lib/eran-cleaning";
@@ -28,6 +28,7 @@ export type ReportRequest = {
   annualAchEntries?: Omit<AnnualAchEntry, "timestamp">[];
   annualAchWaiver?: number;
   annualOwnerTaxId?: { type: "EIN" | "SSN"; value: string } | null;
+  captureMonth?: (values: Record<string, number>, figures: StatementProperty[], expenses: ExpenseLike[], reservations: CalculatedReservation[]) => void;
   statementAmounts?: Map<string, number>;
   statementSnapshots?: Map<string, string>;
   property?: string;
@@ -1498,12 +1499,29 @@ function recordedDirectVrboDeposit(expenses: ExpenseLike[]) {
   return deposits.length === 1 ? deposits[0] : expenses.length ? null : 0;
 }
 
+export function frozenStatementHtml(snapshot: string, month: number, current?: string) {
+  return layoutSavedStatement(current ? restoreStatementInvoiceLinks(snapshot, current) : snapshot, month, "");
+}
+
+export function savedMonthlyAmount(html: string) {
+  const lines = html.match(/<dl class="payout-statement-lines payout-monthly-lines"[^>]*>[\s\S]*?<\/dl>/i)?.[0] ?? html;
+  const amount = lines.match(/<dt>(?:Net To Owner(?: From Ocean Vacations)?|Owner Payout|Draft Due)<\/dt>\s*<dd[^>]*>\s*(-?\$[\d,]+\.\d\d)\s*<\/dd>/i)?.[1];
+  return amount ? Number(amount.replace(/[$,]/g, "")) : undefined;
+}
+
+export function assertSavedAmount(lock: FinalMonthInput) {
+  if (!lock.depositRecorded && lock.totals.ownerPayout === 0 && savedMonthlyAmount(lock.htmlSnapshot || "") === undefined)
+    throw Object.assign(new Error("Cannot verify locked payout for " + lock.year + "-" + lock.month + ". Review the original statement before proceeding."), { status: 409 });
+}
+
 function statementMonthTotals(owner: OwnerLike, monthly: Record<string, number | string>, locked?: FinalMonthInput) {
   if (!locked) return monthly;
   const { ownerPayout, ...costs } = locked.totals;
-  return locked.depositRecorded
-    ? { ...monthly, ...costs, ...(owner.type === "draft" ? { draftDue: ownerPayout } : { ownerPayout }) }
-    : { ...monthly, ...costs };
+  assertSavedAmount(locked);
+  // A bank confirmation is independent of the approved statement amount.
+  const amount = ownerPayout === 0 && !locked.depositRecorded
+    ? savedMonthlyAmount(locked.htmlSnapshot || "") ?? ownerPayout : ownerPayout;
+  return { ...monthly, ...costs, ...(owner.type === "draft" ? { draftDue: amount } : { ownerPayout: amount }) };
 }
 
 function approvedYenAnnualTerms(owner: OwnerLike, year: number, totals: Record<string, number>) {
@@ -1604,7 +1622,8 @@ function current1099Receipt(owner: OwnerLike, rows: CalculatedReservation[], exp
   const ownerStays = rows.filter((row) => row.isOwnerStay).reduce((sum, row) => sum + ownerStayCharge(row), 0);
   const recurring = Array.from({ length: lastMonth - firstMonth + 1 }, (_, i) => firstMonth + i)
     .flatMap(month => recurringForStatementMonth(owner, year, month, locks.find(lock => lock.month === month)));
-  const total = totals(guests, expenses, recurring, ownerStays);
+  const total = { ...totals(guests, expenses, recurring, ownerStays), grossPayout: statementTotals.grossPayout,
+    cleaning: statementTotals.cleaning, taxes: statementTotals.taxes };
   const isDraft = owner.type === "draft";
   const ownerPayout = isDraft ? -statementTotals.draftDue : statementTotals.ownerPayout;
   const { pmc, netAccommodation } = statementTotals;
@@ -1943,6 +1962,8 @@ function eranPropertyBreakdown(month: number, propertyNames: string[], rows: Cal
 
 function lockedPropertyNetCents(lock: FinalMonthInput, assigned: string[], property: string,
   recorded = propertySplitsFromSnapshot(lock.htmlSnapshot || "") ?? []) {
+  if (lock.propertyFigures) return lock.propertyFigures.reduce((sum, item) =>
+    sum + (samePerformanceProperty(item.property, property) ? Math.round(item.netAccommodation * 100) : 0), 0);
   const sum = (items: typeof recorded) => items.reduce((total, split) => total + Math.round(split.netAccommodation * 100), 0);
   const matching = recorded.filter((split) => samePerformanceProperty(split.property, property));
   if (matching.length) return sum(matching);
@@ -2131,11 +2152,13 @@ export function buildOwnerReport(
   function monthlyResult(month: number) {
     const previous = monthlyResults.get(month);
     if (previous) return previous;
+    const details: Record<string, number> = {};
     const monthly = buildOwnerReport(owner, rows, rawExpenses, settings, {
+      captureMonth: values => Object.assign(details, values),
       reportKey: "statement", year: yearKey, month, calculationSource: request.calculationSource,
-      property: request.property, hideZeroReservations: request.hideZeroReservations
+      property: request.property, hideZeroReservations: true
     }, properties).summary;
-    const result = statementMonthTotals(owner, monthly, locksByMonth.get(month));
+    const result = statementMonthTotals(owner, { ...details, ...monthly }, locksByMonth.get(month));
     monthlyResults.set(month, result);
     return result;
   }
@@ -2154,9 +2177,18 @@ export function buildOwnerReport(
   const startDate = managed && managed.startDate > period.startDate ? managed.startDate : period.startDate;
   const endDate = managed && managed.endDate < period.endDate ? managed.endDate : period.endDate;
   const calculatedRows = cleanCanceledRows(calculateRows(filterRows(rows, request, startDate, endDate), owner, settings, request));
-  const reportRows = request.hideZeroReservations
+  let reportRows = request.hideZeroReservations
     ? calculatedRows.filter((row) => row.isOwnerStay || [row.grossPayout, row.netAccommodation, row.ownerPayoutBeforeExpenses, row.cleaning].some((value) => Math.abs(value) >= 0.005))
     : calculatedRows;
+  if ((request.reportKey === "1099" && request.current1099) || wholeStatement) {
+    const frozen = [...locksByMonth.values()].filter(lock => lock.reservationLines && managed &&
+      lock.month >= managed.firstMonth && lock.month <= managed.lastMonth);
+    if (frozen.length) {
+      const months = new Set(frozen.map(lock => lock.month));
+      reportRows = [...reportRows.filter(row => !months.has(Number(row.checkIn.slice(5, 7)))),
+        ...frozen.flatMap(lock => lock.reservationLines ?? [])].sort((a, b) => a.checkIn.localeCompare(b.checkIn));
+    }
+  }
   let filteredExpenses = filterExpenses(rawExpenses, request, startDate, endDate);
   let recurring = wholeStatement || startDate > endDate ? [] : Array.isArray(request.recurringOverride)
     ? overrideRecurring(owner, request, request.recurringOverride)
@@ -2172,6 +2204,18 @@ export function buildOwnerReport(
   const ownerStayRows = reportRows.filter((row) => row.isOwnerStay);
   const ownerStayTotal = ownerStayRows.reduce((sum, row) => sum + ownerStayCharge(row), 0);
   const total = totals(reportRows, filteredExpenses, recurring, ownerStayTotal);
+  if (request.reportKey === "statement" && request.month && request.captureMonth) {
+    const figures = performanceListings(owner, reportRows.map(row => row.property)).map(property => {
+      const group = reportRows.filter(row => samePerformanceProperty(row.property, property));
+      const charges = filteredExpenses.filter(line => samePerformanceProperty(line.property, property));
+      const stays = group.reduce((sum, row) => row.isOwnerStay ? sum + ownerStayCharge(row) : sum, 0);
+      const { grossPayout, cleaning, websiteVrboFee, netAccommodation, pmc, expenses, draftDue } =
+        totals(group.filter(row => !row.isOwnerStay), charges, [], stays);
+      return { property, grossPayout, cleaning, websiteVrboFee, netAccommodation, pmc, expenses, draftDue };
+    });
+    request.captureMonth({ grossPayout: total.grossPayout, cleaning: total.cleaning, taxes: total.taxes,
+      websiteVrboFee: total.websiteVrboFee, ownerStay: ownerStayTotal, bookedNights: total.bookedNights }, figures, filteredExpenses, reportRows);
+  }
   const name = owner.name || "Owner";
   const legalName = owner.w9LegalName?.trim() || owner.w9BusinessName?.trim() || name;
   const addressByProperty = (property: string) => griPropertyAddress(property, properties, reportRows);
@@ -2268,7 +2312,8 @@ export function buildOwnerReport(
     const monthSummaries = Array.from({ length: 12 }, (_, index): Record<string, number | string> =>
       inScope(index + 1) ? monthlyResult(index + 1) : {});
     const payoutKey = owner.type === "draft" ? "draftDue" : "ownerPayout";
-    const statementTotals = rollup(monthSummaries);
+    const statementTotals: Record<string, number> = { ...rollup(monthSummaries),
+      ...sumStatementMonths(monthSummaries, ["grossPayout", "cleaning", "taxes"]) };
     const { body, ledgers, summary, directVrboDeposit, internalPaf } = current1099Receipt(owner, reportRows, inScopeExpenses, year, statementTotals, firstMonth, lastMonth, request.annualRecipientCopy, inScopeLocks);
     const monthlyNet = monthSummaries.map((statement) =>
       (owner.type === "draft" ? -1 : 1) * Math.round(Number(statement[payoutKey] || 0) * 100) / 100);
@@ -2308,8 +2353,13 @@ export function buildOwnerReport(
       }), [statementTotals.netAccommodation]);
     const revenueRows = revenueProperties.map((property) => ({
       property, projected: propertyRevenueTarget(owner, property),
-      gross: reportRows.filter((row) => !row.isOwnerStay && samePerformanceProperty(row.property, property))
-        .reduce((sum, row) => sum + row.grossPayout, 0)
+      gross: monthSummaries.reduce((sum, _, index) => {
+        const frozen = locksByMonth.get(index + 1)?.propertyFigures;
+        const amount = frozen ? frozen.filter(item => samePerformanceProperty(item.property, property)).reduce((n, item) => n + item.grossPayout, 0)
+          : reportRows.filter(row => !row.isOwnerStay && Number(row.checkIn.slice(5, 7)) === index + 1 &&
+            samePerformanceProperty(row.property, property)).reduce((n, row) => n + row.grossPayout, 0);
+        return sum + (inScope(index + 1) ? Math.round(amount * 100) : 0);
+      }, 0) / 100
     }));
     const revenueTotal = propertyPerformanceTotals(revenueRows);
     const signedDifference = (actual: number, projected: number) => {
@@ -2488,7 +2538,12 @@ export function buildOwnerReport(
         bookedNights: total.bookedNights
       };
   if (owner.type === "draft" && cleaningPayment) baseSummary.draftDue = total.draftDue - cleaningPayment;
-  const summary = wholeStatement ? rollup(statementMonths.map(monthlyResult)) : { ...baseSummary, ownerStay: ownerStayTotal };
+  const summary: Record<string, number | string> = wholeStatement ? rollup(statementMonths.map(monthlyResult))
+    : { ...baseSummary, ownerStay: ownerStayTotal };
+  if (request.reportKey === "statement" && request.month && locksByMonth.has(request.month)) {
+    const approved: Record<string, number | string> = statementMonthTotals(owner, summary, locksByMonth.get(request.month));
+    for (const key of Object.keys(summary)) summary[key] = approved[key];
+  }
   function displaySummary(metrics: Record<string, string | number>) {
     if (owner.name.trim().toUpperCase() !== "ERAN MARON" || metrics.recurringCharges !== 0) return metrics;
     const { recurringCharges, ...visibleMetrics } = metrics;
@@ -2528,7 +2583,7 @@ export function buildOwnerReport(
         reportKey: "statement", year, month: Math.min(overviewCutoff, management.lastMonth)
       }).endDate
       : fullYearProgress || request.statementYearOverview ? management.endDate : endDate;
-    const guests = performanceEndDate
+    const guests = wholeStatement ? reportRows.filter(row => !row.isOwnerStay) : performanceEndDate
       ? cleanCanceledRows(calculateRows(filterRows(rows, request, management.startDate, performanceEndDate), owner, settings, request))
         .filter((row) => !row.isOwnerStay)
       : [];
@@ -2541,7 +2596,7 @@ export function buildOwnerReport(
     if (!figures.length) figures.push({ gross: gross(), projected: owner.projectedRevenue || 0 });
     if (year === 2026 && assigned.length <= 1 && (showsAnnualDirectVrbo(owner.name) || showsAnnualDirectVrbo(annualOwnerDisplayName(owner)))) {
       const throughMonth = request.statementYearOverview ? 12 : request.month ?? 12;
-      const directVrbo = rawExpenses.filter((expense) =>
+      const directVrbo = (wholeStatement ? filteredExpenses : rawExpenses).filter((expense) =>
         expense.year === year && expense.month <= throughMonth && Boolean(receiptExpenseCategory(expense)?.startsWith("Direct Vrbo ")));
       const deposit = recordedDirectVrboDeposit(directVrbo);
       if (deposit) {
@@ -2583,7 +2638,7 @@ export function buildOwnerReport(
         const directVrboOwnerNet = figures[0].directVrboNetAfterCleaning ?? figures[0].directVrboDeposit;
         const vrboPmc = directVrboOwnerNet === undefined ? undefined : Math.round(directVrboOwnerNet * pmcPercent(owner) * 100) / 100;
         const ledgerReimbursements = typeof directVrboOwnerNet === "number"
-          ? filterExpenses(rawExpenses, request, management.startDate, management.endDate)
+          ? filterExpenses(wholeStatement ? filteredExpenses : rawExpenses, request, management.startDate, management.endDate)
             .filter((expense) => !receiptExpenseCategory(expense)?.startsWith("Direct Vrbo "))
             .reduce((sum, expense) => sum + Math.round(expense.amount * 100), 0) / 100
           : yearToDate.expenses;
@@ -2637,16 +2692,21 @@ export function buildOwnerReport(
       const properties = figures.filter((figure) => figure.property);
       const propertyFigures = properties.map((figure) => {
         const property = figure.property!;
-        const reservations = guests.filter((row) => samePerformanceProperty(row.property, property));
-        const charges = rawExpenses.filter((expense) => samePerformanceProperty(expense.property, property) &&
-          Boolean(performanceEndDate && expenseInPeriod(expense, management.startDate, performanceEndDate)));
-        const ownerStays = rows.filter((row) => samePerformanceProperty(row.property, property) &&
+        const frozen = months.flatMap(month => locks.get(month)?.propertyFigures ?? [])
+          .filter(item => samePerformanceProperty(item.property, property));
+        const live = (month: number) => !locks.get(month)?.propertyFigures;
+        const reservations = guests.filter(row => live(Number(row.checkIn.slice(5, 7))) && samePerformanceProperty(row.property, property));
+        const charges = months.filter(live).flatMap(month => statementExpenseLedger(year, month,
+          rawExpenses.filter(item => item.year === year && item.month === month), locks.get(month)))
+          .filter(item => samePerformanceProperty(item.property, property));
+        const ownerStays = rows.filter((row) => live(Number(row.checkIn.slice(5, 7))) && samePerformanceProperty(row.property, property) &&
           Boolean(performanceEndDate && inPeriod(row, management.startDate, performanceEndDate)));
         const stayCleaning = calculateRows(ownerStays, owner, settings, request)
           .reduce((sum, row) => row.isOwnerStay ? sum + ownerStayCharge(row) : sum, 0);
         const propertyTotal = totals(reservations, charges, [], stayCleaning);
-        return { property, amounts: [figure.gross, propertyTotal.cleaning, propertyTotal.websiteVrboFee,
-          propertyTotal.netAccommodation, propertyTotal.pmc, propertyTotal.expenses, propertyTotal.draftDue] };
+        const columns = ["grossPayout", "cleaning", "websiteVrboFee", "netAccommodation", "pmc", "expenses", "draftDue"] as const;
+        return { property, amounts: columns.map(key =>
+          frozen.reduce((sum, row) => sum + Math.round(row[key] * 100), Math.round(propertyTotal[key] * 100)) / 100) };
       });
       const moneyCells = (amounts: number[]) => amounts.map((amount) => `<td>${formatMoney(amount)}</td>`).join("");
       const grossTable = propertyFigures.length ? `<div class="table-wrap"><table>
@@ -3041,6 +3101,13 @@ export function buildSummaryReport(
   });
   if (request.summaryView === "ach") {
     const sskReview: string[] = [];
+    const masterAmount = (owner: OwnerLike, id: string) => {
+      const master = buildOwnerReport(owner, reservationsByOwner.get(id) || [], expensesByOwner.get(id) || [], settings, {
+        reportKey: "statement", year: Number(period.startDate.slice(0, 4)), month: request.month,
+        calculationSource: "reports", readOnly: true, hideZeroReservations: true
+      }, properties).summary;
+      return Number(master[owner.type === "draft" ? "draftDue" : "ownerPayout"]);
+    };
     const ownerAccounts = rows.flatMap(({ owner, reportRows, expenses, recurring }) => {
       if (owner.name.trim().toUpperCase() !== "SSK G REALTY LLC") return [];
       const id = String(owner._id || owner.id || "");
@@ -3068,7 +3135,8 @@ export function buildSummaryReport(
         recurring.some((expense) => expense.amount && !propertyCode(expense.property || "") && !propertyCode(expense.type)) ||
         reportRows.some((row) => !propertyCode(row.property))
       );
-      if ((locked !== undefined && (!splits || amounts.reduce((sum, item) => sum + item.amount, 0) !== Math.round(locked * 100))) || hasUnassigned) {
+      const splitMismatch = amounts.reduce((sum, item) => sum + item.amount, 0) !== Math.round((locked ?? masterAmount(owner, id)) * 100);
+      if ((locked !== undefined && !splits) || splitMismatch || hasUnassigned) {
         sskReview.push(locked === undefined
           ? "SSK G REALTY LLC: Assign the remaining charges or activity to 1501, 1704, or 1705 before transferring."
           : `SSK G REALTY LLC: Verify the bank-account split for the locked ${formatMoney(Math.abs(locked))} ${locked < 0 ? "draft" : "payout"} before transferring.`);
@@ -3084,9 +3152,7 @@ export function buildSummaryReport(
       const eran = owner.name.trim().toUpperCase() === "ERAN MARON";
       const payoutOwner = owner.type === "payout";
       const lockedAmount = request.statementAmounts?.get(id);
-      const currentAmount = owner.type === "draft"
-        ? total.draftDue - confirmedCleaningPayment(owner, Number(period.startDate.slice(0, 4)), request.month)
-        : total.ownerPayout;
+      const currentAmount = masterAmount(owner, id);
       const ach = lockedAmount ?? currentAmount;
       const transfer = payoutTransfers(total, reportRows, ach);
       return {

@@ -2,11 +2,12 @@ import { connectDb } from "@/lib/db";
 import { asPlain } from "@/lib/http";
 import { Expense, Owner, Property } from "@/lib/models";
 import { getGuestyReservations } from "@/lib/guesty";
+import { checkStatementCopy } from "@/lib/reporting/statement-review";
 import { monthlyOwnerCopy } from "@/lib/reporting/sanitize";
 import { statementAvailability, listFinalMonths, reportFromFinal } from "@/lib/locked-statement-store";
 import { getSettings } from "@/lib/settings";
 import { ownerReportReservationQuery } from "@/lib/reporting/reservation-query";
-import { buildOwnerReport, buildSummaryReport } from "@/lib/reporting/reports";
+import { assertSavedAmount, buildOwnerReport, buildSummaryReport } from "@/lib/reporting/reports";
 import type { ExpenseLike, NormalizedReservation, OwnerLike, PropertyLike } from "@/lib/types";
 import { batchRecipients, isBatchOwner, ownerBatchPrintDocument } from "@/lib/owner-batch";
 
@@ -56,6 +57,7 @@ export async function buildOwnerBatchPrint(month: number, year: number, closeout
     const availability = await statementAvailability(ownerId, year, month);
     const finalStatement = availability.locked ? availability.statement : undefined;
     if (finalStatement) {
+      assertSavedAmount(finalStatement);
       statementAmounts.set(ownerId, finalStatement.totals.ownerPayout);
       statementSnapshots.set(ownerId, finalStatement.htmlSnapshot);
     }
@@ -68,7 +70,10 @@ export async function buildOwnerBatchPrint(month: number, year: number, closeout
           properties
         );
     const report = finalStatement ? reportFromFinal(finalStatement, owner.name, presentation) : presentation;
-    sections.push({ title: owner.name, html: monthlyOwnerCopy(report.html, owner) });
+    const html = monthlyOwnerCopy(report.html, owner);
+    const issue = checkStatementCopy(html, report.summary, owner.type === "draft", [], year, month);
+    if (issue) throw Object.assign(new Error(owner.name + " - " + issue), { status: 409 });
+    sections.push({ title: owner.name, html });
   }
 
   if (includeSummary) {

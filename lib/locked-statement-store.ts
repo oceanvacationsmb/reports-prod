@@ -4,11 +4,10 @@ import { Expense, LockedStatement, Owner, Property, SavedReport, StatementAudit,
 import { getGuestyReservations } from "@/lib/guesty";
 import { getSettings } from "@/lib/settings";
 import { ownerReportReservationQuery } from "@/lib/reporting/reservation-query";
-import { buildOwnerReport, layoutSavedStatement, makeShareId, recurringExpenses } from "@/lib/reporting/reports";
+import { buildOwnerReport, frozenStatementHtml, savedMonthlyAmount, makeShareId, recurringExpenses } from "@/lib/reporting/reports";
 import {
   cents,
   lockOnEmail,
-  modifyLock,
   relockStatement,
   unlockStatement,
   type FinalMonthInput,
@@ -82,16 +81,16 @@ export function toFinalStatement(doc: Record<string, unknown>): FinalStatement {
     shareId: String(doc.shareId || ""),
     periodLabel: String(doc.periodLabel || ""),
     htmlSnapshot: String(doc.htmlSnapshot || ""),
+    reservationLines: Array.isArray(doc.reservationLines) ? doc.reservationLines : undefined,
+    propertyFigures: Array.isArray(doc.propertyFigures) ? doc.propertyFigures : undefined,
     recurring: linesFromDoc(doc.recurring),
     expenses: expensesFromDoc(doc.expenses),
-    totals: {
-      netAccommodation: numberValue(totals.netAccommodation),
-      pmc: numberValue(totals.pmc),
-      expenses: numberValue(totals.expenses),
-      recurringCharges: numberValue(totals.recurringCharges),
-      ownerPayout: numberValue(totals.ownerPayout)
-    },
-    depositRecorded: doc.depositRecorded !== false,
+    totals: totalsFromUnknown({
+      ...totals,
+      ownerPayout: totals.ownerPayout == null || (doc.depositRecorded === false && Number(totals.ownerPayout) === 0)
+        ? savedMonthlyAmount(String(doc.htmlSnapshot || "")) ?? totals.ownerPayout : totals.ownerPayout
+    }),
+    depositRecorded: doc.depositRecorded !== false && totals.ownerPayout != null,
     locked: true,
     lockedAt: doc.lockedAt ? new Date(String(doc.lockedAt)).toISOString() : new Date().toISOString(),
     lockedBy: String(doc.lockedBy || ""),
@@ -113,7 +112,7 @@ export function reportFromFinal(statement: FinalStatement, ownerName: string, pr
   return {
     title: `${ownerName || "Owner"} Statement`,
     periodLabel: statement.periodLabel,
-    html: layoutSavedStatement(statement.htmlSnapshot, statement.month, presentation?.performanceHtml, presentation?.yearToDateHtml, presentation?.html),
+    html: frozenStatementHtml(statement.htmlSnapshot, statement.month, presentation?.html),
     summary: statement.totals
   };
 }
@@ -163,6 +162,7 @@ async function loadHistory(ownerId: string, year: number, month: number): Promis
 function totalsFromUnknown(value: unknown): StatementTotals {
   const totals = (value || {}) as Record<string, unknown>;
   return {
+    ...Object.fromEntries(["grossPayout","cleaning","taxes","websiteVrboFee","ownerStay","bookedNights"].filter(key => typeof totals[key] === "number").map(key => [key, numberValue(totals[key])])),
     netAccommodation: numberValue(totals.netAccommodation),
     pmc: numberValue(totals.pmc),
     expenses: numberValue(totals.expenses),
@@ -187,6 +187,8 @@ async function keepSnapshot(statement: FinalStatement) {
     depositRecorded: statement.depositRecorded,
     lockedAt: statement.lockedAt ? new Date(statement.lockedAt) : new Date(),
     lockedBy: statement.lockedBy || "",
+    reservationLines: statement.reservationLines,
+    propertyFigures: statement.propertyFigures,
     archivedAt: new Date()
   });
 }
@@ -219,6 +221,10 @@ async function computeStatement(ownerId: string, year: number, month: number, re
     listFinalMonths(ownerId, year)
   ]);
   const expenseList = asPlain(expenses) as ExpenseLike[];
+  const details: Record<string, number> = {};
+  let reservationLines: FinalStatement["reservationLines"];
+  let propertyFigures: FinalStatement["propertyFigures"];
+  let monthExpenses: ExpenseLike[] = [];
   const report = buildOwnerReport(
     owner,
     rows,
@@ -232,6 +238,12 @@ async function computeStatement(ownerId: string, year: number, month: number, re
       calculationSource: "reports",
       readOnly: true,
       hideZeroReservations,
+      captureMonth: (values, figures, lines, reservations) => {
+        reservationLines = reservations.map(row => ({ ...row, raw: {}, invoiceItemsRaw: [], isNew: false }));
+        Object.assign(details, values);
+        propertyFigures = figures;
+        monthExpenses = lines;
+      },
       showAccommodationProgress: true,
       statementYearOverview: "admin",
       lockedMonths,
@@ -250,8 +262,10 @@ async function computeStatement(ownerId: string, year: number, month: number, re
     owner,
     report,
     recurring,
-    expenses: monthExpenseLines(expenseList, year, month),
-    totals: totalsFromSummary(report.summary)
+    expenses: monthExpenseLines(monthExpenses, year, month),
+    propertyFigures,
+    reservationLines,
+    totals: { ...details, ...totalsFromSummary(report.summary) }
   };
 }
 
@@ -270,7 +284,7 @@ export async function statementForDelivery(ownerId: string, year: number, month:
 
 export async function findFinalStatement(ownerId: string, year: number, month: number) {
   await connectDb();
-  const doc = asPlain(await LockedStatement.findOne({ ownerId, year, month, locked: true }).lean()) as Record<string, unknown> | null;
+  const doc = asPlain(await LockedStatement.findOne({ ownerId, year, month, locked: { $ne: false } }).lean()) as Record<string, unknown> | null;
   return doc ? toFinalStatement(doc) : null;
 }
 
@@ -298,7 +312,7 @@ export async function statementAvailability(ownerId: string, year: number, month
 
 export async function listFinalStatementsForYear(year: number) {
   await connectDb();
-  const docs = asPlain(await LockedStatement.find({ year, locked: true }).lean()) as Record<string, unknown>[];
+  const docs = asPlain(await LockedStatement.find({ year, locked: { $ne: false } }).lean()) as Record<string, unknown>[];
   return docs.map((doc) => toFinalStatement(doc));
 }
 
@@ -312,6 +326,7 @@ function preservedFrom(statement: FinalStatement) {
     htmlSnapshot: statement.htmlSnapshot,
     recurring: statement.recurring,
     expenses: statement.expenses,
+    propertyFigures: statement.propertyFigures,
     totals: statement.totals,
     depositRecorded: statement.depositRecorded,
     lockedAt: statement.lockedAt,
@@ -334,6 +349,8 @@ async function relockOpenStatement(openDoc: Record<string, unknown>, owner: Owne
       htmlSnapshot: computed.report.html,
       recurring: computed.recurring,
       expenses: computed.expenses,
+      propertyFigures: computed.propertyFigures,
+      reservationLines: computed.reservationLines,
       totals: computed.totals,
       depositRecorded: true,
       lockedAt: when,
@@ -342,8 +359,8 @@ async function relockOpenStatement(openDoc: Record<string, unknown>, owner: Owne
     who,
     when
   );
-  await LockedStatement.updateOne(
-    { _id: openDoc._id },
+  const updated = await LockedStatement.updateOne(
+    { _id: openDoc._id, locked: false },
     {
       $set: {
         shareId: decision.lock.shareId,
@@ -351,6 +368,8 @@ async function relockOpenStatement(openDoc: Record<string, unknown>, owner: Owne
         htmlSnapshot: decision.lock.htmlSnapshot,
         recurring: decision.lock.recurring,
         expenses: decision.lock.expenses,
+        propertyFigures: decision.lock.propertyFigures,
+        reservationLines: decision.lock.reservationLines,
         totals: decision.lock.totals,
         depositRecorded: true,
         locked: true,
@@ -361,6 +380,7 @@ async function relockOpenStatement(openDoc: Record<string, unknown>, owner: Owne
       }
     }
   );
+  if (!updated.matchedCount) throw httpError("Statement already locked. Refresh and review.", 409);
   await ensureShare(decision.lock, owner.name);
   await keepSnapshot(decision.lock);
   await StatementAudit.create({ ...decision.audit, when: new Date(when) });
@@ -377,7 +397,7 @@ async function relockOpenStatement(openDoc: Record<string, unknown>, owner: Owne
 export async function unlockFinalStatement(input: { ownerId: string; year: number; month: number; who: string }) {
   await connectDb();
   const doc = asPlain(
-    await LockedStatement.findOne({ ownerId: input.ownerId, year: input.year, month: input.month, locked: true }).lean()
+    await LockedStatement.findOne({ ownerId: input.ownerId, year: input.year, month: input.month, locked: { $ne: false } }).lean()
   ) as Record<string, unknown> | null;
   if (!doc) {
     const open = await LockedStatement.findOne({ ownerId: input.ownerId, year: input.year, month: input.month, locked: false }).lean();
@@ -405,7 +425,7 @@ export async function unlockFinalStatement(input: { ownerId: string; year: numbe
 
 export async function listFinalMonths(ownerId: string, year: number): Promise<FinalMonthInput[]> {
   await connectDb();
-  const docs = asPlain(await LockedStatement.find({ ownerId, year, locked: true }).lean()) as Record<string, unknown>[];
+  const docs = asPlain(await LockedStatement.find({ ownerId, year, locked: { $ne: false } }).lean()) as Record<string, unknown>[];
   return docs.map((doc) => {
     const statement = toFinalStatement(doc);
     return {
@@ -413,6 +433,8 @@ export async function listFinalMonths(ownerId: string, year: number): Promise<Fi
       month: statement.month,
       shareId: statement.shareId,
       depositRecorded: statement.depositRecorded,
+      propertyFigures: statement.propertyFigures,
+      reservationLines: statement.reservationLines,
       totals: statement.totals,
       htmlSnapshot: statement.htmlSnapshot,
       recurring: statement.recurring,
@@ -427,7 +449,7 @@ export async function emailFinalStatement(input: { ownerId: string; year: number
   if (!owner) throw httpError("Owner not found.", 404);
 
   const existingDoc = asPlain(
-    await LockedStatement.findOne({ ownerId: input.ownerId, year: input.year, month: input.month, locked: true }).lean()
+    await LockedStatement.findOne({ ownerId: input.ownerId, year: input.year, month: input.month, locked: { $ne: false } }).lean()
   ) as Record<string, unknown> | null;
   if (existingDoc) {
     const existing = toFinalStatement(existingDoc);
@@ -459,6 +481,8 @@ export async function emailFinalStatement(input: { ownerId: string; year: number
     htmlSnapshot: computed.report.html,
     recurring: computed.recurring,
     expenses: computed.expenses,
+    propertyFigures: computed.propertyFigures,
+    reservationLines: computed.reservationLines,
     totals: computed.totals,
     depositRecorded: true,
     lockedAt: new Date().toISOString(),
@@ -497,78 +521,6 @@ export async function emailFinalStatement(input: { ownerId: string; year: number
     shareId: decision.record.shareId,
     recurring: decision.record.recurring,
     history: [],
-    report: computed.report
-  };
-}
-
-export async function modifyFinalStatement(input: {
-  ownerId: string;
-  year: number;
-  month: number;
-  who: string;
-  recurring: StatementLine[];
-}) {
-  await connectDb();
-  const owner = asPlain(await Owner.findById(input.ownerId).lean()) as OwnerLike | null;
-  if (!owner) throw httpError("Owner not found.", 404);
-  const existingDoc = asPlain(
-    await LockedStatement.findOne({ ownerId: input.ownerId, year: input.year, month: input.month, locked: true }).lean()
-  ) as Record<string, unknown> | null;
-  if (!existingDoc) throw httpError("Email the owner before modifying this month.", 404);
-
-  const existing = toFinalStatement(existingDoc);
-  await keepSnapshot(existing);
-  const computed = await computeStatement(input.ownerId, input.year, input.month, input.recurring);
-  const result = modifyLock(
-    existing,
-    {
-      recurring: computed.recurring,
-      expenses: computed.expenses,
-      totals: computed.totals,
-      htmlSnapshot: computed.report.html,
-      depositRecorded: true
-    },
-    input.who,
-    new Date().toISOString()
-  );
-  await LockedStatement.updateOne(
-    { _id: existingDoc._id },
-    {
-      $set: {
-        recurring: result.lock.recurring,
-        expenses: result.lock.expenses,
-        totals: result.lock.totals,
-        htmlSnapshot: result.lock.htmlSnapshot,
-        periodLabel: computed.report.periodLabel,
-        depositRecorded: true,
-        locked: true
-      }
-    }
-  );
-  await SavedReport.updateOne(
-    { shareId: existing.shareId },
-    {
-      $set: {
-        htmlSnapshot: result.lock.htmlSnapshot,
-        periodLabel: computed.report.periodLabel,
-        reportTitle: computed.report.title,
-        updatedAt: new Date()
-      }
-    }
-  );
-  const saved = await SavedReport.findOne({ shareId: existing.shareId }).lean();
-  if (!saved) await ensureShare({ ...result.lock, periodLabel: computed.report.periodLabel }, owner.name);
-  await StatementAudit.create({
-    ...result.audit,
-    when: new Date(result.audit.when)
-  });
-  const history = await loadHistory(input.ownerId, input.year, input.month);
-  return {
-    created: false,
-    lockedAt: result.lock.lockedAt,
-    shareId: result.lock.shareId,
-    recurring: result.lock.recurring,
-    history,
     report: computed.report
   };
 }

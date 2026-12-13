@@ -16,7 +16,7 @@ import { listFinalMonths, reportFromFinalWithProgress, statementAvailability, st
 import { normalizeBasis } from "@/lib/reporting/ten-ninety-nine";
 import { getSettings } from "@/lib/settings";
 import { reservationQueryForPeriod } from "@/lib/reporting/reservation-query";
-import { buildAllOwnersTaxReport, buildOwnerReport, buildSummaryReport, periodFromRequest, recurringExpenses } from "@/lib/reporting/reports";
+import { assertSavedAmount, buildAllOwnersTaxReport, buildOwnerReport, buildSummaryReport, periodFromRequest, recurringExpenses } from "@/lib/reporting/reports";
 import { renderPdf } from "@/lib/reporting/render-pdf";
 import { eligibleForAnnual1099 } from "@/lib/reporting/annual-source-import";
 import { OwnerW9Error, readOwnerTin } from "@/lib/owner-w9";
@@ -241,6 +241,7 @@ export async function POST(req: NextRequest) {
         await Promise.all(ids.map(async (id) => {
           const month = (await listFinalMonths(id, body.year!)).find((entry) => entry.month === body.month);
           if (month?.totals) {
+            assertSavedAmount(month);
             statementAmounts.set(id, month.totals.ownerPayout);
             statementSnapshots.set(id, month.htmlSnapshot || "");
           }
@@ -292,7 +293,7 @@ export async function POST(req: NextRequest) {
         const expenses = asPlain(await Expense.find({ ownerId }).lean()) as ExpenseLike[];
         const properties = asPlain(await Property.find().lean()) as PropertyLike[];
         const lockedMonths = await listFinalMonths(ownerId, body.year);
-        const report = buildOwnerReport(owner, rows, expenses, settings, { ...body, readOnly: false, lockedMonths, showAccommodationProgress: true, statementYearOverview: "admin" }, properties);
+        const report = buildOwnerReport(owner, rows, expenses, settings, { ...body, hideZeroReservations: true, readOnly: false, lockedMonths, showAccommodationProgress: true, statementYearOverview: "admin" }, properties);
         const history = await statementHistory(ownerId, body.year, body.month);
         return ok({
           report,
@@ -316,7 +317,7 @@ export async function POST(req: NextRequest) {
       : undefined;
     const annualAch = current1099 && !staff
       ? (await loadAnnualAchEntries(body.year || new Date().getUTCFullYear(), [{ ...owner, _id: ownerId }]))[ownerId] : undefined;
-    const report = buildOwnerReport(owner, rows, expenses, settings, { ...body, current1099, readOnly: staff, lockedMonths, showAccommodationProgress: body.reportKey === "statement",
+    const report = buildOwnerReport(owner, rows, expenses, settings, { ...body, ...(body.reportKey === "statement" ? { hideZeroReservations: true } : {}), current1099, readOnly: staff, lockedMonths, showAccommodationProgress: body.reportKey === "statement",
       statementYearOverview: body.reportKey === "statement" ? "admin" : undefined,
       annualRecipientCopy: ownerCopy || body.publishAnnual || req.nextUrl.searchParams.get("format") === "pdf",
       annualAchEntries: annualAch,

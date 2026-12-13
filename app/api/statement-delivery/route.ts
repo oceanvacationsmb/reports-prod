@@ -5,7 +5,10 @@ import { assertAdmin } from "@/lib/auth";
 import { connectDb } from "@/lib/db";
 import { fail, ok } from "@/lib/http";
 import { batchRecipientPreview } from "@/lib/owner-batch-server";
-import { LockedStatement, SavedReport } from "@/lib/models";
+import { createHash } from "node:crypto";
+import { loadAnnualAchEntries } from "@/lib/server-annual-ach";
+import { checkStatementCopy } from "@/lib/reporting/statement-review";
+import { LockedStatement, Owner, SavedReport } from "@/lib/models";
 import { statementForDelivery } from "@/lib/locked-statement-store";
 import { nextTransferDate } from "@/lib/owner-batch";
 import { renderPdf } from "@/lib/reporting/render-pdf";
@@ -18,7 +21,8 @@ export const runtime = "nodejs";
 const period = z.object({ year: z.coerce.number().int().min(2000).max(2100), month: z.coerce.number().int().min(1).max(12) });
 const templateSchema = z.object({ subject: z.string().trim().min(1).max(160), message: z.string().trim().min(1).max(5000) });
 const requestSchema = z.discriminatedUnion("action", [
-  period.extend({ action: z.literal("send"), ownerId: z.string().regex(/^[a-f\d]{24}$/i), version: z.number().int().nonnegative(), resend: z.boolean(), template: templateSchema }),
+  period.extend({ action: z.literal("review"), ownerId: z.string().regex(/^[a-f\d]{24}$/i) }),
+  period.extend({ action: z.literal("send"), digest: z.string().length(64), ownerId: z.string().regex(/^[a-f\d]{24}$/i), version: z.number().int().nonnegative(), resend: z.boolean(), template: templateSchema }),
   period.extend({ action: z.literal("draft"), ownerId: z.string().regex(/^[a-f\d]{24}$/i), template: templateSchema }),
   period.extend({ action: z.literal("test"), template: templateSchema }),
   z.object({ action: z.literal("template"), template: templateSchema })
@@ -99,6 +103,20 @@ export async function GET(req: NextRequest) {
   }
 }
 
+async function reviewCopy(ownerId: string, year: number, month: number) {
+  const owner = await Owner.findById(ownerId).select("name type properties w9LegalName w9BusinessName").lean() as
+    { name: string; type: string; properties: string[] } | null;
+  if (!owner) throw new Error("Owner not found.");
+  const report = await statementForDelivery(ownerId, year, month);
+  const ownerHtml = await sharedReportHtml(stripReportEditControls(report.html), "statement", false, ownerId);
+  if (!ownerHtml) throw new Error("Could not prepare the owner statement.");
+  const bank = await loadAnnualAchEntries(year, [{ ...owner, _id: ownerId }]);
+  const issue = checkStatementCopy(ownerHtml, report.summary, owner.type === "draft", bank[ownerId] || [], year, month);
+  if (issue) throw Object.assign(new Error(owner.name + " - " + issue), { status: 409 });
+  const digest = createHash("sha256").update(JSON.stringify([ownerId, year, month, report.shareId, ownerHtml])).digest("hex");
+  return { report, ownerHtml, digest };
+}
+
 export async function POST(req: NextRequest) {
   try {
     const user = assertAdmin(req);
@@ -116,14 +134,15 @@ export async function POST(req: NextRequest) {
       if (result.error) throw new Error(result.error);
       return ok({ sent: true });
     }
+    if (body.action === "review") {
+      const { digest } = await reviewCopy(body.ownerId, body.year, body.month);
+      return ok({ digest });
+    }
     if (body.action === "draft") {
       const recipient = (await batchRecipientPreview()).find((entry) => entry.ownerId === body.ownerId);
       if (!recipient || !validStatementEmail(recipient.email)) throw Object.assign(new Error("Owner email address is missing or invalid."), { status: 400 });
       const origin = deliveryOrigin();
-      const report = await statementForDelivery(body.ownerId, body.year, body.month);
-      const html = stripReportEditControls(report.html);
-      const ownerHtml = await sharedReportHtml(html, "statement", false, body.ownerId);
-      if (ownerHtml === null) throw new Error("Could not prepare the owner statement.");
+      const { report, ownerHtml } = await reviewCopy(body.ownerId, body.year, body.month);
       const shareUrl = await saveDeliveryLink(body.ownerId, report, ownerHtml, origin);
       const shareId = shareUrl.slice(shareUrl.lastIndexOf("/") + 1);
       const pdf = await renderPdf(prepareSharedReportHtml(ownerHtml, shareId), report.title, false, origin);
@@ -146,6 +165,8 @@ export async function POST(req: NextRequest) {
       return fail(Object.assign(new Error("Delivery changed or may already have been sent. Refresh the email history."), { status: 409 }));
     }
 
+    const { report, ownerHtml, digest } = await reviewCopy(ownerId, year, month);
+    if (body.digest !== digest) throw Object.assign(new Error("Statement changed. Review again before sending."), { status: 409 });
     const token = await gmailAccessToken();
     const version = body.version + 1;
     try {
@@ -163,10 +184,6 @@ export async function POST(req: NextRequest) {
     let error: string | undefined;
     let messageId: string | undefined;
     try {
-      const report = await statementForDelivery(ownerId, year, month);
-      const html = stripReportEditControls(report.html);
-      const ownerHtml = await sharedReportHtml(html, "statement", false, ownerId);
-      if (ownerHtml === null) throw new Error("Could not prepare the owner statement.");
       const shareUrl = await saveDeliveryLink(ownerId, report, ownerHtml, origin);
       const shareId = shareUrl.slice(shareUrl.lastIndexOf("/") + 1);
       const pdf = await renderPdf(prepareSharedReportHtml(ownerHtml, shareId), report.title, false, origin);
