@@ -19,13 +19,13 @@ export function hasFullYearPropertyProgress(owner: VisibilityOwner) {
     /^(eran maron|gho revocable trust)$/i.test(name?.trim() || ""));
 }
 
-// An explicit opt-in starts from a clean slate, independent of old global grants.
-export function ownerGrossSummaryVisible(owner: VisibilityOwner) {
-  return !ownerGrossViewLocked(owner) && owner.grossViewEnabled === true;
+// Legacy opt-ins cannot expose gross figures in standard owner reports.
+export function ownerGrossSummaryVisible(_owner: VisibilityOwner) {
+  return false;
 }
 
 export function ownerReportVisibility(owner: VisibilityOwner) {
   const propertyProgress = ownerGrossViewLocked(owner);
   const detailed = propertyProgress || ownerGrossSummaryVisible(owner);
-  return { detailedStatement: detailed, detailedAnnual: detailed, propertyProgress };
+  return { detailedStatement: detailed, detailedAnnual: false, propertyProgress };
 }

@@ -85,5 +85,6 @@ export async function buildOwnerBatchPrint(month: number, year: number, closeout
 
 export async function batchRecipientPreview() {
   const owners = await loadBatchOwners();
-  return batchRecipients(owners);
+  const greetings = new Map(owners.map(owner => [String(owner._id || owner.id), owner.portalGreetingName]));
+  return batchRecipients(owners).map(recipient => ({ ...recipient, greetingName: greetings.get(recipient.ownerId) }));
 }

@@ -1,7 +1,6 @@
 import { readOwnerTin } from "@/lib/owner-w9";
-import { ownerGrossSummaryVisible, ownerReportVisibility } from "@/lib/owner-report-visibility";
 import type { OwnerLike } from "@/lib/types";
-import { annualReportCalendarPeriod, ownerAnnualReportHtml } from "@/lib/reporting/sanitize";
+import { ownerAnnualReportHtml } from "@/lib/reporting/sanitize";
 import { renderPdf } from "@/lib/reporting/render-pdf";
 import { NextRequest } from "next/server";
 import { PDFDocument } from "pdf-lib";
@@ -41,19 +40,16 @@ export async function GET(req: NextRequest) {
     const admin = signedInAdmin && req.nextUrl.searchParams.get("ownerPreview") !== "1";
     await connectDb();
     const owner = asPlain(await Owner.findById(ownerId).lean()) as OwnerLike | null;
-    if (!admin && !owner) throw problem("Owner not found.", 404);
-    const { detailedAnnual: detailed, propertyProgress: progress } = ownerReportVisibility(owner ?? {});
-    const grossOverview = Boolean(owner && ownerGrossSummaryVisible(owner));
+    if (!owner || (kind === "summary" && !eligibleForAnnual1099(owner.name))) throw problem("Owner unavailable.", 404);
     const requestedReview = req.nextUrl.searchParams.get("review");
-    const reviewRestricted = !admin && requestedReview === "gross" &&
-      !(detailed && (progress || grossOverview));
+    const reviewRestricted = !admin && requestedReview === "gross";
     const hide1099 = !admin && Boolean(owner && /^eran maron$/i.test(owner.name.trim()));
     if (hide1099 && kind === "1099") throw problem("Document unavailable.", 404);
     const htmlPreview = req.nextUrl.searchParams.get("format") === "html";
     if (htmlPreview && (admin || kind !== "summary")) throw problem("Document unavailable.", 404);
     if (!kind) {
       const status = await annualDocumentStatus(ownerId, year, admin, admin);
-      if (hide1099) status.official1099 = false;
+      if (hide1099) { status.official1099 = false; status.summary = false; }
       return ok(reviewRestricted ? { ...status, summary: false, reviewRestricted } : status, { headers: privateHeaders });
     }
     if (reviewRestricted) throw problem("The gross annual report is unavailable under your current report settings.", 403);
@@ -75,9 +71,9 @@ export async function GET(req: NextRequest) {
         annualAchEntries: ach[ownerId]
       }, asPlain(properties) as PropertyLike[]).html;
     }
-    if (!admin && kind === "summary") {
+    if (kind === "summary") {
       if (annualHtml) {
-        let html = ownerAnnualReportHtml(annualHtml, detailed && requestedReview !== "net", progress || grossOverview);
+        let html = ownerAnnualReportHtml(annualHtml, false, false);
         if (!html) throw problem("Document unavailable.", 404);
         if (owner && !/^eran maron$/i.test(owner.name.trim()) && !html.includes('class="annual-owner-tax-id"')) {
           const taxRecord = await Owner.findOne({ _id: ownerId, w9TinType: "EIN" }).select("+w9TinType +w9TinEncrypted").lean();
@@ -96,10 +92,6 @@ export async function GET(req: NextRequest) {
       } else {
         throw problem("The annual report needs to be republished.", 404);
       }
-    }
-    if (admin && annualHtml) {
-      const html = annualReportCalendarPeriod(annualHtml);
-      pdf = Buffer.from(await renderPdf(html, `Annual Owner Summary ${year}`, false, req.nextUrl.origin));
     }
     const disposition = req.nextUrl.searchParams.get("inline") === "1" ? "inline" : "attachment";
     return new Response(new Uint8Array(pdf), {

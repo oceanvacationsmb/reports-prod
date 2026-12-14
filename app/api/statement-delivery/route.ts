@@ -1,3 +1,4 @@
+import { greetOwner } from "@/lib/report-email";
 import { deliveryMime, liveDeliveryEnabled } from "@/lib/statement-email";
 import { sharedReportHtml } from "@/lib/shared-report-visibility";
 import { NextRequest } from "next/server";
@@ -30,7 +31,7 @@ const requestSchema = z.discriminatedUnion("action", [
 ]);
 const defaultTemplate = {
   subject: "Your Ocean Vacations Statement is Ready",
-  message: "Hi,\n\nHere is your statement for {period}.\nThe transfer will be processed on {transferDate}.\n\nThank you,\nOcean Vacations."
+  message: "Hi {firstName},\n\nHere is your statement for {period}.\nThe transfer will be processed on {transferDate}.\n\nThank you,\nOcean Vacations."
 };
 type Status = "Sending" | "Sent" | "Failed" | "Needs verification";
 type Attempt = { status: Status; at: Date; by: string; to: string; messageId?: string; error?: string };
@@ -50,10 +51,10 @@ function label(year: number, month: number) {
   return new Intl.DateTimeFormat("en-US", { month: "long", year: "numeric", timeZone: "UTC" }).format(new Date(Date.UTC(year, month - 1, 1)));
 }
 
-function fill(template: Template, owner: string, year: number, month: number) {
+function fill(template: Template, owner: string, year: number, month: number, greetingName?: string) {
   const values: Record<string, string> = { owner, period: label(year, month), transferDate: nextTransferDate(year, month) };
   const replace = (value: string) => value.replace(/\{(owner|period|transferDate)\}/g, (_, key) => values[key]);
-  return { subject: replace(template.subject), message: replace(template.message) };
+  return { subject: replace(template.subject), message: replace(greetOwner(template.message, owner, greetingName)) };
 }
 
 function deliveryOrigin() {
@@ -119,11 +120,11 @@ async function reviewCopy(ownerId: string, year: number, month: number) {
 }
 
 async function composeStatement(body: { template: Template; year: number; month: number },
-  recipient: { name: string; email: string }, copy: { ownerHtml: string; report: { title: string } },
+  recipient: { name: string; email: string; greetingName?: string }, copy: { ownerHtml: string; report: { title: string } },
   shareUrl: string, test: boolean) {
   const shareId = shareUrl.slice(shareUrl.lastIndexOf("/") + 1);
   const pdf = await renderPdf(prepareSharedReportHtml(copy.ownerHtml, shareId), copy.report.title, false, new URL(shareUrl).origin);
-  return deliveryMime(fill(body.template, recipient.name, body.year, body.month), shareUrl, pdf,
+  return deliveryMime(fill(body.template, recipient.name, body.year, body.month, recipient.greetingName), shareUrl, pdf,
     `statement-${body.year}-${body.month}.pdf`, test ? { test: true } : { test: false, email: recipient.email });
 }
 
@@ -170,7 +171,7 @@ export async function POST(req: NextRequest) {
       const shareUrl = await saveDeliveryLink(body.ownerId, report, ownerHtml, origin);
       const shareId = shareUrl.slice(shareUrl.lastIndexOf("/") + 1);
       const pdf = await renderPdf(prepareSharedReportHtml(ownerHtml, shareId), report.title, false, origin);
-      await createStatementDraft(statementMime({ ...body.template, message: `${body.template.message}\n\nView statement online: ${shareUrl}`,
+      await createStatementDraft(statementMime({ ...body.template, message: `${greetOwner(body.template.message, recipient.name, recipient.greetingName)}\n\nView statement online: ${shareUrl}`,
         to: recipient.email, pdf, filename: `statement-${body.year}-${body.month}.pdf` }));
       return ok({ draftCreated: true });
     }

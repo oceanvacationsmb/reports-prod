@@ -1,6 +1,6 @@
 import { loadAnnualAchEntries, reviewAch } from "@/lib/server-annual-ach";
-import { createStatementDraft, statementMime, validStatementEmail } from "@/lib/gmail-statement-delivery";
-import { ownerGrossSummaryVisible, ownerReportVisibility } from "@/lib/owner-report-visibility";
+import { gmailAccessToken, sendStatementMime, statementMime } from "@/lib/gmail-statement-delivery";
+import { annualDestination, testEmail } from "@/lib/report-email";
 import { ownerAnnualReportHtml, stripReportEditControls } from "@/lib/reporting/sanitize";
 import { loadOwnerPortal } from "@/lib/owner-portal";
 import { NextRequest } from "next/server";
@@ -56,8 +56,10 @@ async function annualReviewResponse(req: NextRequest, report: ReturnType<typeof 
 }
 
 const schema = z.object({
-  annualEmailDraft: z.object({
-    accountant: z.literal(true).optional(),
+  annualSend: z.object({
+    accountant: z.literal(true),
+    confirmed: z.literal(true),
+    to: z.string().trim().email(),
     subject: z.string().trim().min(1).max(240),
     message: z.string().trim().min(1).max(10000)
   }).optional(),
@@ -126,7 +128,7 @@ export async function POST(req: NextRequest) {
     const staff = user.role === "staff";
     const staffAccount = staff ? await staffSessionAccount(user) : null;
     if (staff && (!staffAccount || !effectiveStaffReports(staffAccount.username, staffAccount.staffReports).includes(body.reportKey as StaffReport) ||
-        !body.ownerId || body.publishAnnual || body.annualEmailDraft)) {
+        !body.ownerId || body.publishAnnual || body.annualSend)) {
       throw Object.assign(new Error("Staff report access denied."), { status: 403 });
     }
     if (!staff && !isPrimaryAdmin(user)) {
@@ -150,11 +152,13 @@ export async function POST(req: NextRequest) {
       throw Object.assign(new Error("From Date must be on or before To Date."), { status: 400 });
     }
     const settings = await getSettings();
-    if (body.annualEmailDraft && (!body.current1099 || body.reportKey !== "1099" || (body.annualEmailDraft.accountant ? Boolean(body.ownerId) : !body.ownerId) ||
-        !availableAnnualYear(body.year ?? 0) || body.publishAnnual)) {
-      throw Object.assign(new Error("Select one owner and an eligible annual report year."), { status: 400 });
+    const destination = body.annualSend ? annualDestination(body.annualSend.to, process.env.VERCEL_ENV !== "production") : null;
+    if (body.annualSend && (!isPrimaryAdmin(user) || !body.current1099 || body.reportKey !== "1099" || body.ownerId ||
+        !availableAnnualYear(body.year ?? 0) || body.publishAnnual || body.startDate || body.endDate || body.property || body.month ||
+        !req.headers.get("content-type")?.startsWith("application/json") || req.headers.get("sec-fetch-site") === "cross-site" || !destination)) {
+      throw Object.assign(new Error("Choose a valid year and recipient. Preview sends are limited to the company inbox."), { status: 400 });
     }
-    const ownerCopy = Boolean(body.annualEmailDraft) || req.nextUrl.searchParams.get("ownerCopy") === "1";
+    const ownerCopy = Boolean(body.annualSend || body.publishAnnual || staff) || req.nextUrl.searchParams.get("format") === "pdf" || req.nextUrl.searchParams.get("ownerCopy") === "1";
     const includeAnnualEin = !body.publishAnnual && body.reportKey === "1099" && body.current1099 && isPrimaryAdmin(user);
     const includeAnnualSsn = includeAnnualEin && !ownerCopy && req.nextUrl.searchParams.get("format") === "pdf"
       && req.nextUrl.searchParams.get("taxId") === "full";
@@ -164,7 +168,7 @@ export async function POST(req: NextRequest) {
       try {
         return readOwnerTin(owner);
       } catch (error) {
-        if (req.nextUrl.searchParams.get("format") === "pdf" || body.annualEmailDraft) throw error;
+        if (req.nextUrl.searchParams.get("format") === "pdf" || body.annualSend) throw error;
         return null;
       }
     };
@@ -192,22 +196,27 @@ export async function POST(req: NextRequest) {
               annualAchEntries: storedAch[ownerId],
               annualAchWaiver: body.achWaivers?.[ownerId],
               annualOwnerTaxId: annualTaxId(owner) }, properties);
-          const visibility = ownerReportVisibility(owner);
-          const html = body.annualEmailDraft?.accountant ? ownerAnnualReportHtml(report.html, false, false) : ownerCopy ? ownerAnnualReportHtml(report.html, visibility.detailedAnnual, visibility.propertyProgress || ownerGrossSummaryVisible(owner)) : report.html;
+          const html = ownerCopy ? ownerAnnualReportHtml(report.html, false, false) : report.html;
           if (html === null) throw new Error("Could not prepare the owner copy.");
           sections.push(`<section class="view-band">${html}</section>`);
         } catch (error) {
-          if (error instanceof OwnerW9Error || body.annualEmailDraft?.accountant) throw error;
+          if (error instanceof OwnerW9Error || body.annualSend?.accountant) throw error;
           const name = owner.name.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
           sections.push(`<section class="view-band"><h2>${name}</h2><p>Annual data could not be loaded.</p></section>`);
         }
       }
-      if (body.annualEmailDraft?.accountant) {
+      if (body.annualSend?.accountant) {
         if (!sections.length) throw Object.assign(new Error("No eligible annual reports are available."), { status: 404 });
         const pdf = await renderPdf(sections.join(""), `${year} Annual Owner Summaries`, false, req.nextUrl.origin);
-        await createStatementDraft(statementMime({ ...body.annualEmailDraft, to: "ayemialyanava@godboldcpas.com",
-          pdf, filename: `Annual-Owner-Summaries-${year}.pdf` }));
-        return ok({ draftCreated: true }, { headers: { "Cache-Control": "no-store" } });
+        if (!destination) throw new Error("Invalid annual report recipient.");
+        const mime = statementMime({ to: destination, subject: (destination === testEmail ? "[TEST] " : "") + body.annualSend.subject,
+          message: body.annualSend.message, pdf, filename: `Annual-Owner-Summaries-${year}.pdf` });
+        const token = await gmailAccessToken();
+        const sent = await sendStatementMime(token, mime).catch(() => {
+          throw Object.assign(new Error("Delivery uncertain. Check Gmail Sent before retrying."), { status: 502 });
+        });
+        if (!sent.messageId) throw Object.assign(new Error(sent.error), { status: 502 });
+        return ok({ sent: true }, { headers: { "Cache-Control": "no-store" } });
       }
       return await annualReviewResponse(req, { title: `${year} Annual Owner Summaries`, periodLabel: String(year), html: sections.join(""), summary: {} });
     }
@@ -326,24 +335,18 @@ export async function POST(req: NextRequest) {
         ...owner, ...(await Owner.findById(ownerId).select("+w9TinType +w9TinEncrypted").lean())
       }) : null,
       tenNinetyNineBasis: normalizeBasis(settings.tenNinetyNineBasis) }, properties);
-    if (staff) return ok({ report: { ...report, html: stripReportEditControls(report.html) } });
+    if (staff && !current1099) return ok({ report: { ...report, html: stripReportEditControls(report.html) } });
     if (body.publishAnnual) {
-      await saveAnnualDocument(ownerId, body.year!, "summary", await renderPdf(report.html, report.title, false, req.nextUrl.origin), report.html);
+      const html = ownerAnnualReportHtml(report.html, false, false);
+      if (!html) throw new Error("Could not prepare the net annual report.");
+      await saveAnnualDocument(ownerId, body.year!, "summary", await renderPdf(html, report.title, false, req.nextUrl.origin), html);
       return ok({ saved: true }, { headers: { "Cache-Control": "no-store" } });
     }
     if (body.reportKey === "1099" && current1099) {
       if (req.nextUrl.searchParams.get("format") !== "pdf") Object.assign(report.summary, await historicalLandscaping(owner, ownerId, body.year || new Date().getUTCFullYear()));
       if (ownerCopy) {
-        const visibility = ownerReportVisibility(owner);
-        const html = ownerAnnualReportHtml(report.html, visibility.detailedAnnual, visibility.propertyProgress || ownerGrossSummaryVisible(owner));
-        if (html === null) throw new Error("Could not prepare the owner copy.");
-        if (body.annualEmailDraft) {
-          const to = owner.email?.trim() ?? "";
-          if (!validStatementEmail(to)) throw Object.assign(new Error("Save a valid email address in Owner Settings first."), { status: 400 });
-          const pdf = await renderPdf(html, report.title, false, req.nextUrl.origin);
-          await createStatementDraft(statementMime({ ...body.annualEmailDraft, to, pdf, filename: `Annual-Owner-Summary-${body.year}.pdf` }));
-          return ok({ draftCreated: true }, { headers: { "Cache-Control": "no-store" } });
-        }
+        const html = ownerAnnualReportHtml(report.html, false, false);
+        if (!html) throw new Error("Could not prepare the owner copy.");
         return await annualReviewResponse(req, { ...report, html });
       }
       return await annualReviewResponse(req, Object.assign(report, { achLedger: annualAch ?? [] }));

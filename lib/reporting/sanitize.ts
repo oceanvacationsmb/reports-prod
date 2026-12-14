@@ -63,7 +63,7 @@ export function annualReportCalendarPeriod(html: string) {
     (_match, start: string, year: string, end: string) => `${start}Period: 01/01/${year} - 12/31/${year}${end}`);
 }
 
-export function ownerAnnualReportHtml(html: string, detailed: boolean, progress: boolean) {
+export function ownerAnnualReportHtml(html: string, _detailed: boolean, _progress: boolean) {
   const gross = /<!-- annual-gross-start -->[\s\S]*?<!-- annual-gross-end -->/;
   const performance = /<!-- annual-progress-start -->[\s\S]*?<!-- annual-progress-end -->/;
   if (!gross.test(html) || !performance.test(html)) return null;
@@ -78,8 +78,10 @@ export function ownerAnnualReportHtml(html: string, detailed: boolean, progress:
         .replace(/(<tr>\s*<(td|th)>[\s\S]*?<\/\2>\s*)<(?:td|th)>[^<]*<\/(?:td|th)>/gi, "$1");
     });
   const ownerWithoutReservations = ownerWithoutComparisons.replace(/<details class="property-section annual-reservations"(?: open)?>[\s\S]*?<\/details>/gi, "");
-  const result = detailed ? ownerWithoutReservations : ownerWithoutReservations.replace(gross, "");
-  return detailed && progress ? result : result.replace(performance, "");
+  // Annual copies are always net-only, including previously published templates.
+  const result = ownerWithoutReservations.replace(gross, "").replace(performance, "");
+  if (/(?:^|>)\s*(?:(?:total|actual|projected) )?gross (?:rentals?|payout|revenue)\b/i.test(result)) return null;
+  return result;
 }
 
 export function removeOwnerPropertyProgress(html: string) {

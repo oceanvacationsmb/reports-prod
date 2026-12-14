@@ -1,3 +1,4 @@
+import { accountantEmail, annualDestination, greetOwner, testEmail } from "./report-email";
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { ownerRequestMime, statementSender } from "@/lib/gmail-statement-delivery";
@@ -112,4 +113,21 @@ it("sends the same statement attachment and link exclusively to the company in t
     assert.ok(mime.includes(pdf.toString("base64")));
     assert.ok(mime.replaceAll("\r\n", "").includes(Buffer.from(template.message + "\n\nView statement online: " + url).toString("base64")));
   }
+});
+
+it("personalizes standard and saved monthly greetings without duplicating them", () => {
+  for (const [name, first] of [["113-13 - CARL", "Carl"], ["ERAN MARON", "Eran"], ["1463 - NICOLE", "Nicole"]]) {
+    for (const message of ["Hi,\nStatement", "Hi {firstName},\nStatement", "Hi {owner},\nStatement"]) {
+      assert.equal(greetOwner(message, name), "Hi " + first + ",\nStatement");
+    }
+  }
+  assert.equal(greetOwner("Statement", "Trust", "Carl"), "Hi Carl,\n\nStatement");
+});
+
+it("restricts annual send to the accountant in production or a one-time company test", () => {
+  assert.equal(annualDestination(accountantEmail, true), null);
+  assert.equal(annualDestination(testEmail, true), testEmail);
+  assert.equal(annualDestination(accountantEmail, false), accountantEmail);
+  assert.equal(annualDestination("owner@example.com", false), null);
+  assert.equal(annualDestination(testEmail + ", owner@example.com", false), null);
 });

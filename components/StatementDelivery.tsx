@@ -1,10 +1,11 @@
 "use client";
 
+import { greetOwner } from "@/lib/report-email";
 import { useEffect, useState } from "react";
 
 type Template = { subject: string; message: string };
 type Recipient = {
-  digest?: string; ownerId: string; name: string; email: string; version: number; status: string; sentAt?: string; previouslyPrepared: boolean;
+  greetingName?: string; digest?: string; ownerId: string; name: string; email: string; version: number; status: string; sentAt?: string; previouslyPrepared: boolean;
   attempts: { status: string; at: string; to: string; error?: string }[];
 };
 type Preview = { testInbox: string; configured: boolean; live: boolean; template: Template; recipients: Recipient[] };
@@ -151,7 +152,7 @@ export function StatementDelivery({ year, month, ownerId, onClose }: {
           <legend>Email template</legend>
           <label>Subject<input value={template.subject} maxLength={160} onChange={(event) => setTemplate({ ...template, subject: event.target.value })} /></label>
           <label>Message<textarea value={template.message} maxLength={5000} rows={6} onChange={(event) => setTemplate({ ...template, message: event.target.value })} /></label>
-          <p>Fields: {"{owner}"}, {"{period}"}, {"{transferDate}"}</p>
+          <p>Fields: {"{firstName}"}, {"{owner}"}, {"{period}"}, {"{transferDate}"}</p>
           <div className="inline-actions">
             <button type="button" className="secondary-action" disabled={!templateReady} onClick={() => void saveTemplate()}>Save template</button>
             <button type="button" className="secondary-action" onClick={() => setHistory(!history)}>Email History</button>
@@ -159,7 +160,7 @@ export function StatementDelivery({ year, month, ownerId, onClose }: {
         </fieldset>
         {confirmation && <div>
           <strong>{fill(template.subject)}</strong>
-          <p className="statement-delivery-message">{fill(template.message)}</p>
+          <p className="statement-delivery-message">{fill(greetOwner(template.message, sample?.name || "Sample Owner", sample?.greetingName))}</p>
         </div>}
         {!confirmation && <div className="inline-actions">
           <button type="button" className="secondary-action" disabled={busy || !testOwner || !preview.configured || !templateReady}
