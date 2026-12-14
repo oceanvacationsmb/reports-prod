@@ -1,6 +1,6 @@
 import { managedForAccountantYear } from "./owner-schedule";
 import { accountantIdLine, accountantPdf, accountantRows, type AccountantPage } from "./accountant-pdf";
-import { PDFDocument as AccountantDocument } from "pdf-lib";
+import { PDFArray, PDFRawStream, decodePDFRawStream, PDFDocument as AccountantDocument } from "pdf-lib";
 import { ownerGrossSummaryVisible, ownerReportVisibility } from "@/lib/owner-report-visibility";
 import { annualPaymentReceiptHtml } from "./annual-payment-receipt";
 import assert from "node:assert/strict";
@@ -1390,9 +1390,15 @@ it("creates one accountant page per owner and keeps the regular annual report un
     ["Processed ACH minus Statement Net", 4501], ["Processed ACH Total", 5178419]]);
   const matched = { ...example, processedCents: 5173918 };
   assert.equal(accountantRows(matched).length, 6);
-  const pdf = await AccountantDocument.load(await accountantPdf([example, matched,
+  const pdf = await AccountantDocument.load(await accountantPdf([{ ...example, ssn: "000-00-0000" }, matched,
     { ...example, processedCents: null, address: "First\nSecond\nThird\nFourth\nFifth", dba: "Example", ein: "00-0000000" }]));
   assert.equal(pdf.getPageCount(), 3);
+  const contents = pdf.getPage(0).node.Contents();
+  assert.ok(contents instanceof PDFArray);
+  const stream = pdf.context.lookup(contents.get(0));
+  assert.ok(stream instanceof PDFRawStream);
+  const decoded = decodePDFRawStream(stream).decode();
+  assert.ok(Buffer.from(decoded).toString("latin1").includes(Buffer.from("SSN 000-00-0000").toString("hex").toUpperCase()));
   for (const page of pdf.getPages()) assert.deepEqual(page.getSize(), { width: 612, height: 792 });
 });
 
@@ -1407,12 +1413,12 @@ it("includes managed owners and keeps 120-14 out of the 2026 accountant packet o
   assert.equal(managedForAccountantYear({ name: "Other", managementStartMonth: "2027-01" }, 2026), false);
 });
 
-it("prints EINs with their leading zeros and distinguishes masked SSNs from missing IDs", () => {
+it("prints complete W-9 IDs with leading zeros and rejects masked SSNs", () => {
   assert.equal(accountantIdLine({ ein: "000000000" }), "EIN 00-0000000");
   assert.equal(accountantIdLine({ ein: "00-0000000" }), "EIN 00-0000000");
   assert.equal(accountantIdLine({ ssn: "000-00-0000" }), "SSN 000-00-0000");
   assert.equal(accountantIdLine({ ssn: "0000" }), "Tax ID unavailable");
-  assert.equal(accountantIdLine({ ssnLast4: "0000" }), "SSN ***-**-0000");
+  assert.equal(accountantIdLine({ ssn: "***-**-0000" }), "Tax ID unavailable");
   assert.equal(accountantIdLine({}), "Tax ID unavailable");
 });
 

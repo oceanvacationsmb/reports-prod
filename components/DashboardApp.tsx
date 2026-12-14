@@ -1479,7 +1479,7 @@ export function DashboardApp({ user }: { user: SessionUser }) {
     }
   }
 
-  async function export1099Review(ownerId: string, print = false, includeTaxId = true, publish = false, ownerCopy = true, annualSend?: { ownerIds: string[]; subject: string; message: string; accountant: true; confirmed: true; fullIdsConfirmed: boolean; to: string }) {
+  async function export1099Review(ownerId: string, print = false, includeTaxId = true, publish = false, ownerCopy = true, annualSend?: { ownerIds: string[]; subject: string; message: string; accountant: true; confirmed: true; fullIdsConfirmed: true; to: string }) {
     const viewer = print ? window.open("about:blank", "_blank") : null;
     if (print && !viewer) {
       setError("Allow pop-ups to open the annual report for printing.");
@@ -1644,9 +1644,9 @@ export function DashboardApp({ user }: { user: SessionUser }) {
     if (emailDraft.accountant) {
       const to = emailDraft.to.trim().toLowerCase();
       if (to !== accountantEmail && to !== testEmail) return setError("Use the saved accountant address or " + testEmail + " for a test.");
-      if (!window.confirm(`Send the combined ${reportForm.year} net annual PDF for ${accountantOwners.length} owners including ${accountantOwners.filter(o => o.archived).length} inactive to ${to} now? ${to === accountantEmail ? "The attachment contains full SSNs and EINs." : "Test copies mask SSNs."}`)) return;
+      if (!window.confirm(`Send the combined ${reportForm.year} net annual PDF for ${accountantOwners.length} owners including ${accountantOwners.filter(o => o.archived).length} inactive to ${to} now? The attachment contains full SSNs and EINs, including in test emails.`)) return;
       if (await export1099Review("", false, false, false, true,
-        { accountant: true, confirmed: true, fullIdsConfirmed: to === accountantEmail, ownerIds: accountantOwnerIds, to, subject: emailDraft.subject, message: emailDraft.message })) {
+        { accountant: true, confirmed: true, fullIdsConfirmed: true, ownerIds: accountantOwnerIds, to, subject: emailDraft.subject, message: emailDraft.message })) {
         setEmailDraft(null);
         flash("Annual summaries sent to " + to);
       }
@@ -3551,7 +3551,7 @@ export function DashboardApp({ user }: { user: SessionUser }) {
               <span>{emailDraft.accountant ? "Accountant" : "Email owner"}</span>
               <h2>{emailDraft.reportLink ? "Send statement" : "Send annual summaries"}</h2>
             </div>
-            {emailDraft.accountant && <p>One PDF includes all eligible owners' net summaries for {reportForm.year}. The accountant receives full W-9 IDs. Tests mask SSNs. For a test, enter {testEmail}. Changes apply to this email only. Preview sends go only to the company inbox.</p>}
+            {emailDraft.accountant && <p>One PDF includes all eligible owners' net summaries for {reportForm.year}. Both accountant and company test copies contain full SSNs and EINs. For a test, enter {testEmail}. Changes apply to this email only. Preview sends go only to the company inbox.</p>}
             {emailDraft.accountant && <details open>
               <summary>{accountantOwners.length} owners including {accountantOwners.filter(owner => owner.archived).length} inactive</summary>
               <ul style={{ maxHeight: "12rem", overflowY: "auto" }}>{accountantOwners.map(owner => <li key={owner._id}>{owner.archived && <strong>Inactive - </strong>}{owner.name} ({annualOwnerDisplayName(owner)}) - {owner.w9TinType && owner.w9TinLast4
