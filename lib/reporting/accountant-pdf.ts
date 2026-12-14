@@ -1,7 +1,7 @@
 import { PDFDocument, StandardFonts, rgb } from "pdf-lib";
 
 export type AccountantPage = {
-  year: number; recipient: string; dba?: string; address?: string; ein?: string; ssnLast4?: string;
+  year: number; recipient: string; dba?: string; address?: string; ein?: string; ssnLast4?: string; ssn?: string;
   net: number; pmc: number; recurring: number; expenses: number; cleaning: number;
   adjustment: number; processedCents: number | null;
 };
@@ -32,9 +32,10 @@ export function accountantRows(p: AccountantPage) {
   return rows;
 }
 
-export function accountantIdLine(p: Pick<AccountantPage, "ein" | "ssnLast4">) {
+export function accountantIdLine(p: Pick<AccountantPage, "ein" | "ssnLast4" | "ssn">) {
   const ein = p.ein?.trim().match(/^(\d{2})-?(\d{7})$/);
   if (ein) return "EIN " + ein[1] + "-" + ein[2];
+  if (p.ssn && /^\d{3}-\d{2}-\d{4}$/.test(p.ssn)) return "SSN " + p.ssn;
   if (p.ssnLast4 && /^\d{4}$/.test(p.ssnLast4)) return "SSN ***-**-" + p.ssnLast4;
   return "Tax ID unavailable";
 }

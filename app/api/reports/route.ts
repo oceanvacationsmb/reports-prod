@@ -1,7 +1,7 @@
 import { accountantPdf, type AccountantPage } from "@/lib/reporting/accountant-pdf";
 import { loadAnnualAchEntries, reviewAch } from "@/lib/server-annual-ach";
 import { gmailAccessToken, sendStatementMime, statementMime } from "@/lib/gmail-statement-delivery";
-import { annualDestination, testEmail } from "@/lib/report-email";
+import { accountantEmail, annualDestination, testEmail } from "@/lib/report-email";
 import { ownerAnnualReportHtml, stripReportEditControls } from "@/lib/reporting/sanitize";
 import { loadOwnerPortal } from "@/lib/owner-portal";
 import { NextRequest } from "next/server";
@@ -61,6 +61,7 @@ const schema = z.object({
   annualSend: z.object({
     ownerIds: z.array(z.string()).min(1),
     accountant: z.literal(true),
+    fullIdsConfirmed: z.boolean().optional(),
     confirmed: z.literal(true),
     to: z.string().trim().email(),
     subject: z.string().trim().min(1).max(240),
@@ -206,22 +207,29 @@ export async function POST(req: NextRequest) {
         throw Object.assign(new Error("Owner list changed. Reopen Send to accountant to review it."), { status: 409 });
       }
       // Read W-9s separately from the report inputs. Only decrypt company EINs.
-      const taxIds = new Map<string, Pick<AccountantPage, "ein" | "ssnLast4">>();
+      const taxIds = new Map<string, Pick<AccountantPage, "ein" | "ssnLast4" | "ssn">>();
       if (body.annualSend) {
+        const full = destination === accountantEmail;
+        if (full && !body.annualSend.fullIdsConfirmed) throw new OwnerW9Error("Reopen the accountant dialog to confirm full tax IDs.");
         const records = await Owner.find({ _id: { $in: owners.map(owner => owner._id || owner.id) } })
           .select("_id w9TinType w9TinLast4 w9TinEncrypted").lean();
         for (const record of records) {
           const id = String(record._id);
-          if (record.w9TinType === "EIN") {
-            const tax = readOwnerTin(record);
-            if (!tax || tax.type !== "EIN") throw new OwnerW9Error("A saved EIN is incomplete. Check Owner Settings.");
-            taxIds.set(id, { ein: tax.value });
-          } else if (record.w9TinType === "SSN") {
+          if (!full && record.w9TinType === "SSN") {
             taxIds.set(id, { ssnLast4: record.w9TinLast4 });
-          } else if (record.w9TinEncrypted || record.w9TinLast4) {
-            throw new OwnerW9Error("Check the saved W-9 type in Owner Settings.");
+            continue;
           }
+          const tax = readOwnerTin(record);
+          if (!tax || (record.w9TinLast4 && !tax.value.endsWith(record.w9TinLast4))) {
+            if (full || record.w9TinType || record.w9TinEncrypted || record.w9TinLast4) {
+              const name = owners.find(o => String(o._id || o.id) === id)?.name;
+              throw new OwnerW9Error("Check the saved W-9 in Owner Settings for " + (name || "this owner") + ".");
+            }
+            continue;
+          }
+          taxIds.set(id, tax.type === "EIN" ? { ein: tax.value } : { ssn: tax.value });
         }
+        if (full && ownerIds.some(id => !taxIds.has(id))) throw new OwnerW9Error("Owner records changed. Recheck the W-9 list.");
       }
       const expenses = asPlain(await Expense.find({ year, ownerId: { $in: owners.map((owner) => String(owner._id || owner.id)) } }).lean()) as ExpenseLike[];
       const properties = asPlain(await Property.find().lean()) as PropertyLike[];

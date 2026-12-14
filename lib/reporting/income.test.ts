@@ -1410,6 +1410,8 @@ it("includes managed owners and keeps 120-14 out of the 2026 accountant packet o
 it("prints EINs with their leading zeros and distinguishes masked SSNs from missing IDs", () => {
   assert.equal(accountantIdLine({ ein: "000000000" }), "EIN 00-0000000");
   assert.equal(accountantIdLine({ ein: "00-0000000" }), "EIN 00-0000000");
+  assert.equal(accountantIdLine({ ssn: "000-00-0000" }), "SSN 000-00-0000");
+  assert.equal(accountantIdLine({ ssn: "0000" }), "Tax ID unavailable");
   assert.equal(accountantIdLine({ ssnLast4: "0000" }), "SSN ***-**-0000");
   assert.equal(accountantIdLine({}), "Tax ID unavailable");
 });
