@@ -14,7 +14,7 @@ describe("shared statement tables", () => {
     assert.equal(ownerStatementHtml(copy, true), copy);
   });
 
-  it("labels every charge row and hides an empty invoice cell", () => {
+  it("labels every charge row and marks empty invoice cells for mobile cards", () => {
     const html = `
       <table>
         <thead><tr><th>Property</th><th>Type</th><th>Note</th><th>Vendor</th><th>Amount</th><th>Invoice</th></tr></thead>
@@ -29,7 +29,7 @@ describe("shared statement tables", () => {
     assert.equal(labeled.match(/data-label="Amount"/g)?.length, 3);
     assert.equal(labeled.match(/data-label="Type"/g)?.length, 3);
     assert.equal(labeled.match(/data-label="Invoice"/g)?.length, 3);
-    assert.equal(labeled.match(/<td hidden data-label="Invoice">/g)?.length, 3);
+    assert.equal(labeled.match(/<td data-empty data-label="Invoice">/g)?.length, 3);
     assert.match(labeled, /data-label="Amount">\$45\.00/);
     assert.match(labeled, /data-label="Vendor">Recurring<\/td><td data-label="Amount">\$90\.00/);
   });
@@ -78,4 +78,12 @@ it("marks report deductions and totals while preserving the displayed amounts", 
   assert.match(styled, /<td data-report-deduction>\$12\.00<\/td><td data-report-deduction>\$45\.00<\/td><td>\$57\.00/);
   assert.match(styled, /<tfoot><tr data-report-total>/);
   assert.equal(styleReportTables(styled), styled);
+});
+
+it("keeps amount and invoice in columns four and five when note and vendor are blank", () => {
+  const html = '<table><thead><tr><th>Type</th><th>Note</th><th>Vendor</th><th>Amount</th><th>Invoice</th></tr></thead>' +
+    '<tbody><tr><td>Service</td><td></td><td></td><td>$70.00</td><td><a href="https://example.com">Invoice</a></td></tr></tbody></table>';
+  const copy = addTableDataLabels(html);
+  assert.doesNotMatch(copy, / hidden/);
+  assert.match(copy, /data-label="Note"><\/td><td data-empty data-label="Vendor"><\/td><td data-label="Amount">\$70.00<\/td><td data-label="Invoice"><a href="https:\/\/example.com">Invoice/);
 });

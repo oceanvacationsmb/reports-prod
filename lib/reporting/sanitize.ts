@@ -177,8 +177,8 @@ export function addTableDataLabels(html: string) {
           ? `<td${attrs}>`
           : `<td${attrs} data-label="${escapeAttr(label)}">`;
         if (!empty) return `${labeled.slice(0, -1)}>${inner}</td>`;
-        const withHidden = /\shidden(?:=|\s|>)/i.test(` ${attrs}`) ? labeled : labeled.replace("<td", "<td hidden");
-        return `${withHidden.slice(0, -1)}>${inner}</td>`;
+        // Only collapse blank fields in mobile cards. Desktop and PDF rows need every column.
+        return labeled.replace("<td", "<td data-empty") + inner + "</td>";
       });
     });
   });

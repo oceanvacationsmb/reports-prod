@@ -4333,6 +4333,7 @@ tr:last-child td {
     padding: 4px 0;
   }
 
+  .shared-report-screen td[data-empty],
   .shared-report-screen td[hidden] {
     display: none !important;
   }

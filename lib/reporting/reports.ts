@@ -2466,16 +2466,13 @@ export function buildOwnerReport(
     Math.round(total.pmc * 100) === Math.round(lock.totals.pmc * 100));
   const gross = ownerReservationGrossVisible(owner);
   const rate = new Intl.NumberFormat("en-US", { style: "percent", maximumFractionDigits: 4 }).format(pmcPercent(owner));
-  const categories = ["Net Acc.", `PMC (${rate})`, "Expenses", "Recurring Charges", "Owner Payout", "Expected By"];
+  const categories = ["Net Acc.", `PMC (${rate})`, "Management Reimbursements", "Recurring Monthly Charges", "Owner Payout", "Expected By"];
   const expenseLines = lock ? lock.expenses : filteredExpenses;
   const recurringLines = lock ? lock.recurring : recurring;
   const dateList = (dates: string[]) => [...new Set(dates.filter(Boolean))].sort().join(", ") || null;
-  const chargeRow = (line: { property?: string; amount: number; type?: string; label?: string; notes?: string }, recurring: boolean, ownerLevel = false) => ({
-    property: [line.property && !/^(owner|recurring)$/i.test(line.property) ? line.property : "Owner-level",
-      line.type || line.label || (recurring ? "Recurring charge" : "Expense"), line.notes].filter(Boolean).join(" · "),
-    values: [null, null, recurring ? null : -line.amount, recurring ? -line.amount : null, ownerLevel ? -line.amount : null, null]
-  });
-  const propertyRows = propertyNames.flatMap((property) => {
+  const chargeTotal = (lines: readonly { property?: string; amount: number }[] | undefined, matches: (listing?: string) => boolean) =>
+    (lines ?? []).reduce((sum, line) => matches(line.property) ? sum + Math.round(line.amount * 100) : sum, 0) / 100;
+  const propertyRows = propertyNames.map((property) => {
     const matches = (listing?: string) => samePerformanceProperty(property, listing || "");
     const reservations = reportRows.filter((row) => !row.isOwnerStay && matches(row.property));
     const live = totals(reservations, []);
@@ -2491,33 +2488,36 @@ export function buildOwnerReport(
     const payout = (historicalReservations ? sumSavedReservationColumn(historicalReservations, "Owner Payout") : null) ??
       (matchingLive ? live.ownerPayout : null);
     const dateColumn = historicalReservations?.headings.findIndex((label) => label === "expected payout" || label === "expected by") ?? -1;
-    const propertyCharges = [...(expenseLines || []), ...(recurringLines || [])]
-      .filter((line) => matches(line.property)).reduce((sum, line) => sum + line.amount, 0);
+    const reimbursements = chargeTotal(expenseLines, matches);
+    const monthlyCharges = chargeTotal(recurringLines, matches);
+    const propertyCharges = reimbursements + monthlyCharges;
     const stayCharges = lock ? 0 : reportRows.filter((row) => row.isOwnerStay && matches(row.property))
       .reduce((sum, row) => sum + ownerStayCharge(row), 0);
     const expectedBy = dateList(historicalReservations?.rows.map((row) => row[dateColumn])
       .filter((date) => /^\d{1,4}[-/]\d{1,2}[-/]\d{2,4}$/.test(date || "")) || []);
     const liveDates = dateList(reservations.map((row) => row.expectedPayoutDate).filter(Boolean).sort().map(formatShortDate));
-    return [{ property, values: [
+    const commission = lock ? pmc ?? (matchingLive ? live.pmc : null) : live.pmc;
+    return { property, values: [
       lock ? lockedNet === null ? null : Number(lockedNet) / 100 : live.netAccommodation,
-      lock ? pmc ?? (matchingLive ? live.pmc : null) : live.pmc,
-      null, null,
+      commission === null ? null : -commission,
+      reimbursements ? -reimbursements : null, monthlyCharges ? -monthlyCharges : null,
       lock && payout === null ? null : (lock ? payout ?? 0 : live.ownerPayout) - propertyCharges - stayCharges,
       lock ? expectedBy ?? (matchingLive ? liveDates : null) : liveDates
-    ] },
-    ...(expenseLines || []).filter((line) => matches(line.property) && line.amount !== 0).map((line) => chargeRow(line, false)),
-    ...(recurringLines || []).filter((line) => matches(line.property) && line.amount !== 0).map((line) => chargeRow(line, true))];
+    ] };
   });
   const unassigned = (listing?: string) => !propertyNames.some((property) => samePerformanceProperty(property, listing || ""));
-  propertyRows.push(...(expenseLines || []).filter((line) => unassigned(line.property) && line.amount !== 0).map((line) => chargeRow(line, false, true)),
-    ...(recurringLines || []).filter((line) => unassigned(line.property) && line.amount !== 0).map((line) => chargeRow(line, true, true)));
+  const ownerExpenses = chargeTotal(expenseLines, unassigned);
+  const ownerRecurring = chargeTotal(recurringLines, unassigned);
+  if (ownerExpenses || ownerRecurring) propertyRows.push({ property: "Owner-level",
+    values: [null, null, ownerExpenses ? -ownerExpenses : null, ownerRecurring ? -ownerRecurring : null,
+      -(ownerExpenses + ownerRecurring), null] });
   const figures = lock?.totals ?? total;
   const statementYear = Number(period.startDate.slice(0, 4));
   const cleaningPayment = request.reportKey === "statement" ? confirmedCleaningPayment(owner, statementYear, request.month) : 0;
   const monthlyBreakdown = !statementMonth || propertyNames.length < 2 ? "" : gross
     ? eranPropertyBreakdown(statementMonth, propertyNames, reportRows, expenseLines, lock ? lock.htmlSnapshot || "" : undefined, lock?.totals, lock ? undefined : total.draftDue - cleaningPayment, cleaningPayment)
     : owner.type === "payout" ? statementPropertyBreakdown(`${monthLabels[statementMonth - 1]} Property Breakdown`, categories, propertyRows,
-      [figures.netAccommodation, figures.pmc, -figures.expenses, -figures.recurringCharges, figures.ownerPayout,
+      [figures.netAccommodation, -figures.pmc, -figures.expenses, -figures.recurringCharges, figures.ownerPayout,
         null]) : "";
   const body = `${recoveredReservations ? "<!-- reconciled-saved-reservations -->" : ""}${byProperty(reportRows, owner, filteredExpenses, properties, Boolean(request.readOnly), statementProperties, request.statementYearOverview === "admin" || request.ownerDetailedStatement)}${ownerLevelExpenses.length ? statementDetails("Owner Expenses", expensesTable(ownerLevelExpenses, "Owner Expenses", { readOnly: request.readOnly, hideHeading: true })) : ""}${recurring.length ? statementDetails("Recurring Charges", expensesTable(recurring, "Recurring Charges", { readOnly: request.readOnly, hideHeading: true, hideInvoice: true })) : ""}`;
   const baseSummary: Record<string, string | number> = owner.type === "draft"
