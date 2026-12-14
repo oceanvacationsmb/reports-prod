@@ -184,7 +184,7 @@ export function addTableDataLabels(html: string) {
   });
 }
 
-const deductionLabel = /^(?:pmc(?:\s|$)|property management commission|expenses?\b|property expenses\b|management reimbursements?\b|recurring charges?\b|owner[- ]stays?\b|(?:guest )?cleaning fees?\b|vrbo(?:\s*\/\s*(?:website|homeaway))? (?:fees?|commission|cleaning)\b|website fees?\b|booking fees\b)/i;
+const deductionLabel = /^(?:pmc(?:\s|$)|property management commission|expenses?\b|property expenses\b|management reimbursements?\b|recurring (?:monthly )?charges?\b|owner[- ]stays?\b|(?:guest )?cleaning fees?\b|vrbo(?:\s*\/\s*(?:website|homeaway))? (?:fees?|commission|cleaning)\b|website fees?\b|booking fees\b)/i;
 
 export function styleReportTables(html: string) {
   return html.replace(/<table\b([^>]*)>([\s\S]*?)<\/table>/gi, (table, attrs: string, content: string) => {

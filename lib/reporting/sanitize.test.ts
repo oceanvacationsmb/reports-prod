@@ -87,3 +87,12 @@ it("keeps amount and invoice in columns four and five when note and vendor are b
   assert.doesNotMatch(copy, / hidden/);
   assert.match(copy, /data-label="Note"><\/td><td data-empty data-label="Vendor"><\/td><td data-label="Amount">\$70.00<\/td><td data-label="Invoice"><a href="https:\/\/example.com">Invoice/);
 });
+
+it("styles recurring monthly charges as deductions in the breakdown header, rows and total", () => {
+  const html = styleReportTables('<table><thead><tr><th>Property</th><th>Recurring Monthly Charges</th><th>Owner Payout</th></tr></thead>' +
+    '<tbody><tr><th>Owner-level</th><td>-$410.00</td><td>-$471.50</td></tr></tbody>' +
+    '<tfoot><tr><th>Total</th><td>-$410.00</td><td>$13,736.87</td></tr></tfoot></table>');
+  assert.ok(html.includes("<th data-report-deduction>Recurring Monthly Charges</th>"));
+  assert.equal(html.split("<td data-report-deduction>-$410.00</td>").length - 1, 2);
+  assert.ok(html.includes("<td>$13,736.87</td>"));
+});
