@@ -12,14 +12,6 @@ export async function GET(req: NextRequest) {
   try {
     assertAdmin(req);
     await connectDb();
-    const expenseTypeCount = await ExpenseType.countDocuments();
-    if (expenseTypeCount === 0) {
-      await ExpenseType.bulkWrite(
-        defaults.map((name) => ({
-          updateOne: { filter: { name }, update: { $setOnInsert: { name } }, upsert: true }
-        }))
-      );
-    }
     const expenseTypes = await ExpenseType.find().sort({ name: 1 }).lean();
     return ok({ expenseTypes: asPlain(expenseTypes) });
   } catch (error) {

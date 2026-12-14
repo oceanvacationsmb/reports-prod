@@ -14,17 +14,6 @@ export async function GET(req: NextRequest) {
   try {
     assertAdmin(req);
     await connectDb();
-    const vendorCount = await Vendor.countDocuments();
-    if (vendorCount === 0) {
-      const existingNames = (await Expense.distinct("vendor")).map((name: unknown) => String(name || "").trim()).filter(Boolean);
-      if (existingNames.length) {
-        await Vendor.bulkWrite(
-          existingNames.map((name: string) => ({
-            updateOne: { filter: { name }, update: { $setOnInsert: { name, phone: "" } }, upsert: true }
-          }))
-        );
-      }
-    }
     const vendors = await Vendor.find().sort({ name: 1 }).lean();
     return ok({ vendors: asPlain(vendors) });
   } catch (error) {

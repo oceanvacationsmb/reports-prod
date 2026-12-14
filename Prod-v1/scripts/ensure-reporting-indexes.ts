@@ -1,3 +1,4 @@
+throw new Error("V1 archive is read-only. Maintenance scripts are disabled.");
 import { connectDb } from "@/lib/db";
 import { StatementSnapshot, TaxJurisdiction } from "@/lib/models";
 

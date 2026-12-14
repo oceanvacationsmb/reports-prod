@@ -144,26 +144,6 @@ export async function getGuestyReservations(owner: OwnerLike, query: GuestyQuery
 
   const payload = await response.json();
   const normalized = normalizeGuestyPayload(payload);
-  // An empty snapshot must not stick for the normal TTL. A new owner's report can be
-  // empty for a few minutes and then receive the first stays; income and statements
-  // share this cache and would otherwise keep disagreeing.
-  const ttlMinutes = normalized.length ? Math.max(1, settings.guestyCacheTtlMinutes || 30) : 1;
-  const expiresAt = new Date(Date.now() + ttlMinutes * 60_000);
-
-  await GuestyCache.updateOne(
-    { ownerId: id, cacheKey: key },
-    {
-      $set: {
-        ownerId: id,
-        cacheKey: key,
-        payload: normalized,
-        createdAt: now,
-        expiresAt
-      }
-    },
-    { upsert: true }
-  );
-
   const rows = await applyReservationOverrides(id, normalized);
   return filterProperty(rows, query.property);
 }

@@ -39,37 +39,6 @@ async function addFirstSeenStatus(ownerId: string, year: number, rows: Normalize
   const reservationIds = [...new Set(rows.map((row) => row.id).filter(Boolean))];
   if (!reservationIds.length) return rows;
 
-  const existingForYear = await ReservationSeen.find({ ownerId, year }).lean() as Array<{
-    reservationId: string;
-    firstSeenAt: Date;
-    baseline?: boolean;
-  }>;
-  const baselineYear = existingForYear.length === 0;
-  const existingIds = new Set(existingForYear.map((entry) => entry.reservationId));
-  const missing = rows.filter((row) => !existingIds.has(row.id));
-
-  if (missing.length) {
-    const now = new Date();
-    await ReservationSeen.bulkWrite(
-      missing.map((row) => ({
-        updateOne: {
-          filter: { ownerId, reservationId: row.id },
-          update: {
-            $setOnInsert: {
-              ownerId,
-              reservationId: row.id,
-              year: reservationYear(row, year),
-              firstSeenAt: now,
-              baseline: baselineYear
-            }
-          },
-          upsert: true
-        }
-      })),
-      { ordered: false }
-    );
-  }
-
   const seenRows = await ReservationSeen.find({ ownerId, reservationId: { $in: reservationIds } }).lean() as Array<{
     reservationId: string;
     firstSeenAt: Date;

@@ -1,5 +1,17 @@
 import mongoose, { Schema, models } from "mongoose";
 
+// This archived application may only read its original records.
+mongoose.plugin((schema: Schema) => {
+  const deny = () => { throw Object.assign(new Error("V1 is read-only."), { status: 403 }); };
+  schema.pre("bulkWrite", deny);
+  schema.pre("insertMany", deny);
+  schema.pre("save", deny);
+  schema.pre(/^(replaceOne|updateOne|updateMany|deleteOne|deleteMany|findOneAndReplace|findOneAndUpdate|findOneAndDelete)$/, deny);
+  schema.pre("aggregate", function () {
+    if (this.pipeline().some(stage => "$out" in stage || "$merge" in stage)) deny();
+  });
+});
+
 const chargeSchema = new Schema(
   {
     label: { type: String, required: true },

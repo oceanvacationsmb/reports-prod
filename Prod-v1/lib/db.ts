@@ -1,6 +1,6 @@
 import mongoose from "mongoose";
 
-const uri = process.env.MONGODB_URI;
+const uri = process.env.V1_MONGODB_URI;
 
 type MongooseCache = {
   conn: typeof mongoose | null;
@@ -21,12 +21,12 @@ if (!global.mongooseCache) {
 export async function connectDb() {
   if (cache.conn) return cache.conn;
 
-  if (!uri) {
-    throw new Error("MONGODB_URI is required.");
+  if (!uri || new URL(uri).pathname === "/ocean-vacations-v2") {
+    throw new Error("V1_MONGODB_URI is required.");
   }
 
   cache.promise ??= mongoose.connect(uri, {
-    bufferCommands: false,
+    autoCreate: false, autoIndex: false, bufferCommands: false,
     maxPoolSize: 5
   });
 

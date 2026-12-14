@@ -1,3 +1,4 @@
+throw new Error("V1 archive is read-only. Maintenance scripts are disabled.");
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { planBackfill, type BackfillInput, type StatementExpenseLine, type StatementLine } from "@/lib/locked-statements";

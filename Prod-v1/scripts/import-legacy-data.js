@@ -1,3 +1,4 @@
+throw new Error("V1 archive is read-only. Maintenance scripts are disabled.");
 const fs = require("fs");
 const path = require("path");
 const crypto = require("crypto");
