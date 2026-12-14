@@ -1,3 +1,4 @@
+import { managedForAccountantYear } from "./owner-schedule";
 function readCsv(text: string): string[][] {
   const input = text.replace(/^\uFEFF/, "").replace(/\r\n?/g, "\n");
   const delimiter = input.split("\n", 1)[0].includes("\t") ? "\t" : ",";
@@ -341,4 +342,13 @@ export function buildOwnerPaymentCheck(year: number, summary: Record<string, num
     (approval.processedNet === undefined || approval.processedNet === processedNet) ? approval.difference : 0;
   const reconciled = (ownerCredit > 0 && difference === 0) || approvedDifference !== 0;
   return { annual, december, decemberPending, difference, firstMonth, lastMonth, months, processedNet, reconciled, ownerCredit, approvedDifference };
+}
+
+export function accountantOwnerIncluded(owner: ImportOwner & { managementStartMonth?: string }, year: number,
+  statements: ReadonlySet<string>, entries: AnnualAchEntry[]) {
+  if (!eligibleForAnnual1099(owner.name) || !managedForAccountantYear(owner, year)) return false;
+  if (!owner.archived || statements.has(owner._id)) return true;
+  return entries.some(entry => !entry.pending && !entry.returned && entry.amount > 0 &&
+    (entry.statementPeriod ? entry.statementPeriod.startsWith(year + "-")
+      : Array.from({ length: 12 }, (_, index) => index + 1).some(month => forStatement(entry, year, month))));
 }

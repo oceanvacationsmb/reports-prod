@@ -27,7 +27,7 @@ it("shows saved statement deductions as negatives and expense credits as positiv
   assert.match(html, /Net To Owner<\/dt><dd>\$829\.80/);
 });
 import { ownerReportReservationQuery, reservationQueryForPeriod } from "@/lib/reporting/reservation-query";
-import { buildOwnerPaymentCheck, dateValue } from "@/lib/reporting/annual-source-import";
+import { accountantOwnerIncluded, buildOwnerPaymentCheck, dateValue } from "@/lib/reporting/annual-source-import";
 import { monthlyOwnerCopy, ownerAnnualReportHtml, ownerStatementHtml, stripReportEditControls } from "@/lib/reporting/sanitize";
 import { cleaningAccount, eranCleaningReminderPeriod } from "@/lib/eran-cleaning";
 import type { AppSettings, NormalizedReservation, OwnerLike, PropertyLike } from "@/lib/types";
@@ -1412,4 +1412,22 @@ it("prints EINs with their leading zeros and distinguishes masked SSNs from miss
   assert.equal(accountantIdLine({ ein: "00-0000000" }), "EIN 00-0000000");
   assert.equal(accountantIdLine({ ssnLast4: "0000" }), "SSN ***-**-0000");
   assert.equal(accountantIdLine({}), "Tax ID unavailable");
+});
+
+it("includes inactive owners by owner ID and statement year even when the active roster hides them", () => {
+  const former = { _id: "jesse", name: "113-15 - JESSE", archived: true };
+  const other = { ...former, _id: "matthew", name: "113-15 - MATTHEW" };
+  const statements = new Set(["jesse"]);
+  const payment = { date: "01/05/2027", timestamp: dateValue("01/05/2027"), amount: 4500,
+    statementPeriod: "2026-12", pending: false, kind: "payout" as const };
+  assert.ok(accountantOwnerIncluded(former, 2026, statements, []));
+  assert.ok(!accountantOwnerIncluded(other, 2026, statements, []));
+  assert.ok(accountantOwnerIncluded(other, 2026, statements, [payment]));
+  assert.ok(accountantOwnerIncluded(other, 2026, statements, [{ ...payment, kind: "draft", statementPeriod: undefined }]));
+  assert.ok(!accountantOwnerIncluded(other, 2027, statements, [payment]));
+  assert.ok(!accountantOwnerIncluded(other, 2026, statements, [{ ...payment, pending: true }, { ...payment, returned: "NSF" }]));
+  assert.ok(accountantOwnerIncluded({ ...other, archived: false }, 2026, statements, []));
+  for (const name of ["Eran Maron", "120-14 - Lora Sullins", "All Properties"]) {
+    assert.ok(!accountantOwnerIncluded({ ...former, name }, 2026, statements, [payment]));
+  }
 });

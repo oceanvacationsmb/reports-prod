@@ -44,7 +44,7 @@ import { Closeouts } from "@/components/Closeouts";
 import { LegacyReportArchive } from "@/components/LegacyReportArchive";
 import { AnnualDocuments } from "@/components/AnnualDocuments";
 import { EranCleaningPaymentControl } from "@/components/EranCleaningPayment";
-import { managedForAccountantYear, ownerSchedule } from "@/lib/reporting/owner-schedule";
+import { ownerSchedule } from "@/lib/reporting/owner-schedule";
 import type { CleaningPaymentSplit } from "@/lib/eran-cleaning";
 import { OwnerPasswordCopy } from "@/components/OwnerPasswordCopy";
 import { OwnerMessenger } from "@/components/OwnerMessenger";
@@ -492,7 +492,8 @@ export function DashboardApp({ user }: { user: SessionUser }) {
   const annualRecipients = useMemo(() => showArchivedAnnual
     ? [...activeAnnualOwners, ...archivedAnnualOwners]
     : activeAnnualOwners, [activeAnnualOwners, archivedAnnualOwners, showArchivedAnnual]);
-  const accountantOwners = annualRecipients.filter(owner => managedForAccountantYear(owner, Number(reportForm.year)));
+  const [accountantOwnerIds, setAccountantOwnerIds] = useState<string[]>([]);
+  const accountantOwners = annualOwners.filter(owner => accountantOwnerIds.includes(owner._id));
   const annualAchOwners = useMemo(() => annualOwners.map((owner) => ({
     ...owner, properties: ownerPortalProperties(owner)
   })), [annualOwners]);
@@ -1478,7 +1479,7 @@ export function DashboardApp({ user }: { user: SessionUser }) {
     }
   }
 
-  async function export1099Review(ownerId: string, print = false, includeTaxId = true, publish = false, ownerCopy = true, annualSend?: { subject: string; message: string; accountant: true; confirmed: true; to: string }) {
+  async function export1099Review(ownerId: string, print = false, includeTaxId = true, publish = false, ownerCopy = true, annualSend?: { ownerIds: string[]; subject: string; message: string; accountant: true; confirmed: true; to: string }) {
     const viewer = print ? window.open("about:blank", "_blank") : null;
     if (print && !viewer) {
       setError("Allow pop-ups to open the annual report for printing.");
@@ -1525,8 +1526,21 @@ export function DashboardApp({ user }: { user: SessionUser }) {
     }
   }
 
-  function openAccountantEmail() {
+  async function openAccountantEmail() {
     setError("");
+    setBusy("accountant-list");
+    try {
+      const { ownerIds } = await api<{ ownerIds: string[] }>("/api/reports", { method: "POST",
+        body: JSON.stringify({ reportKey: "1099", current1099: true, accountantList: true, year: Number(reportForm.year) }) });
+      if (!ownerIds.length) throw new Error("No eligible annual summaries for this year.");
+      if (ownerIds.some(id => !annualOwners.some(owner => owner._id === id))) throw new Error("Refresh the owner list before sending.");
+      setAccountantOwnerIds(ownerIds);
+    } catch (error) {
+      setError(error instanceof Error ? error.message : "Could not load accountant owner list.");
+      return;
+    } finally {
+      setBusy("");
+    }
     setEmailDraft({
       accountant: true,
       to: accountantEmail,
@@ -1630,9 +1644,9 @@ export function DashboardApp({ user }: { user: SessionUser }) {
     if (emailDraft.accountant) {
       const to = emailDraft.to.trim().toLowerCase();
       if (to !== accountantEmail && to !== testEmail) return setError("Use the saved accountant address or " + testEmail + " for a test.");
-      if (!window.confirm(`Send the combined ${reportForm.year} net annual PDF for all eligible owners to ${to} now?`)) return;
+      if (!window.confirm(`Send the combined ${reportForm.year} net annual PDF for ${accountantOwners.length} owners including ${accountantOwners.filter(o => o.archived).length} inactive to ${to} now?`)) return;
       if (await export1099Review("", false, false, false, true,
-        { accountant: true, confirmed: true, to, subject: emailDraft.subject, message: emailDraft.message })) {
+        { accountant: true, confirmed: true, ownerIds: accountantOwnerIds, to, subject: emailDraft.subject, message: emailDraft.message })) {
         setEmailDraft(null);
         flash("Annual summaries sent to " + to);
       }
@@ -3538,9 +3552,9 @@ export function DashboardApp({ user }: { user: SessionUser }) {
               <h2>{emailDraft.reportLink ? "Send statement" : "Send annual summaries"}</h2>
             </div>
             {emailDraft.accountant && <p>One PDF includes all eligible owners' net summaries for {reportForm.year}. For a test, enter {testEmail}. Changes apply to this email only. Preview sends go only to the company inbox.</p>}
-            {emailDraft.accountant && <details>
-              <summary>Check {accountantOwners.length} owners and tax ID types</summary>
-              <ul>{accountantOwners.map(owner => <li key={owner._id}>{owner.name} ({annualOwnerDisplayName(owner)}) - {owner.w9TinType && owner.w9TinLast4
+            {emailDraft.accountant && <details open>
+              <summary>{accountantOwners.length} owners including {accountantOwners.filter(owner => owner.archived).length} inactive</summary>
+              <ul style={{ maxHeight: "12rem", overflowY: "auto" }}>{accountantOwners.map(owner => <li key={owner._id}>{owner.archived && <strong>Inactive - </strong>}{owner.name} ({annualOwnerDisplayName(owner)}) - {owner.w9TinType && owner.w9TinLast4
                 ? owner.w9TinType === "EIN" ? "EIN" : "SSN (masked)" : "Check W-9 in Owner Settings"}</li>)}</ul>
             </details>}
             {emailDraft.monthlyStatement && <p>The statement PDF will be attached.</p>}

@@ -1,4 +1,3 @@
-import { managedForAccountantYear } from "@/lib/reporting/owner-schedule";
 import { accountantPdf, type AccountantPage } from "@/lib/reporting/accountant-pdf";
 import { loadAnnualAchEntries, reviewAch } from "@/lib/server-annual-ach";
 import { gmailAccessToken, sendStatementMime, statementMime } from "@/lib/gmail-statement-delivery";
@@ -11,7 +10,7 @@ import { z } from "zod";
 import { assertOwnerAccess, assertUser, isPrimaryAdmin, staffSessionAccount } from "@/lib/auth";
 import { availableAnnualYear, saveAnnualDocument } from "@/lib/annual-documents";
 import { connectDb } from "@/lib/db";
-import { Expense, Owner, Property, SavedReport } from "@/lib/models";
+import { Expense, Owner, Property, SavedReport, LockedStatement, StatementSnapshot } from "@/lib/models";
 import { getGuestyReservations } from "@/lib/guesty";
 import { asPlain, fail, ok } from "@/lib/http";
 import { listFinalMonths, reportFromFinalWithProgress, statementAvailability, statementHistory } from "@/lib/locked-statement-store";
@@ -20,7 +19,7 @@ import { getSettings } from "@/lib/settings";
 import { reservationQueryForPeriod } from "@/lib/reporting/reservation-query";
 import { assertSavedAmount, buildAllOwnersTaxReport, buildOwnerReport, buildSummaryReport, periodFromRequest, recurringExpenses } from "@/lib/reporting/reports";
 import { renderPdf } from "@/lib/reporting/render-pdf";
-import { eligibleForAnnual1099 } from "@/lib/reporting/annual-source-import";
+import { accountantOwnerIncluded, eligibleForAnnual1099 } from "@/lib/reporting/annual-source-import";
 import { OwnerW9Error, readOwnerTin } from "@/lib/owner-w9";
 import type { ExpenseLike, NormalizedReservation, OwnerLike, PropertyLike } from "@/lib/types";
 
@@ -58,7 +57,9 @@ async function annualReviewResponse(req: NextRequest, report: ReturnType<typeof 
 }
 
 const schema = z.object({
+  accountantList: z.literal(true).optional(),
   annualSend: z.object({
+    ownerIds: z.array(z.string()).min(1),
     accountant: z.literal(true),
     confirmed: z.literal(true),
     to: z.string().trim().email(),
@@ -119,6 +120,10 @@ export async function POST(req: NextRequest) {
   try {
     const user = assertUser(req);
     const body = schema.parse(await req.json());
+    if (body.accountantList && (!isPrimaryAdmin(user) || body.annualSend || body.publishAnnual || body.ownerId ||
+        body.reportKey !== "1099" || !body.current1099 || !availableAnnualYear(body.year ?? 0))) {
+      throw Object.assign(new Error("Select an annual reporting year as admin."), { status: 403 });
+    }
     const achMonth = body.reportKey === "summary" && body.summaryView === "ach" &&
       Number.isInteger(body.year) && body.year! >= 2026 && Number.isInteger(body.month) &&
       !body.startDate && !body.endDate && !body.property && body.calculationSource === "reports";
@@ -177,10 +182,29 @@ export async function POST(req: NextRequest) {
 
     if (body.reportKey === "1099" && body.current1099 && !body.ownerId && isPrimaryAdmin(user)) {
       const year = body.year || new Date().getUTCFullYear();
-      const ownersQuery = Owner.find(body.includeArchived ? {} : { archived: { $ne: true } }).sort({ name: 1 });
-      if (includeAnnualEin && !body.annualSend) ownersQuery.select("+w9TinType +w9TinEncrypted");
-      const owners = (asPlain(await ownersQuery.lean()) as (OwnerLike & Parameters<typeof readOwnerTin>[0] & object)[])
-        .filter((owner) => eligibleForAnnual1099(owner.name) && (!body.annualSend || managedForAccountantYear(owner, year)));
+      const accountant = Boolean(body.accountantList || body.annualSend);
+      const ownersQuery = Owner.find(accountant || body.includeArchived ? {} : { archived: { $ne: true } }).sort({ name: 1 });
+      if (includeAnnualEin && !accountant) ownersQuery.select("+w9TinType +w9TinEncrypted");
+      const candidates = (asPlain(await ownersQuery.lean()) as (OwnerLike & Parameters<typeof readOwnerTin>[0] & object)[])
+        .filter(owner => eligibleForAnnual1099(owner.name))
+        .map(owner => ({ ...owner, _id: String(owner._id || owner.id) }));
+      const storedAch = await loadAnnualAchEntries(year, candidates);
+      const statementOwners = new Set<string>();
+      if (accountant) {
+        const recorded = await Promise.all([
+          LockedStatement.distinct("ownerId", { year, $or: [{ locked: { $ne: false } }, { depositRecorded: true }] }),
+          StatementSnapshot.distinct("ownerId", { year }),
+          SavedReport.distinct("ownerId", { reportKey: "statement", periodLabel: new RegExp("\\b" + year + "\\b") })
+        ]);
+        for (const list of recorded) for (const id of list) statementOwners.add(String(id));
+      }
+      const owners = accountant ? candidates.filter(owner =>
+        accountantOwnerIncluded(owner, year, statementOwners, storedAch[owner._id] || [])) : candidates;
+      const ownerIds = owners.map(owner => owner._id);
+      if (body.accountantList) return ok({ ownerIds }, { headers: { "Cache-Control": "no-store" } });
+      if (body.annualSend && JSON.stringify([...body.annualSend.ownerIds].sort()) !== JSON.stringify([...ownerIds].sort())) {
+        throw Object.assign(new Error("Owner list changed. Reopen Send to accountant to review it."), { status: 409 });
+      }
       // Read W-9s separately from the report inputs. Only decrypt company EINs.
       const taxIds = new Map<string, Pick<AccountantPage, "ein" | "ssnLast4">>();
       if (body.annualSend) {
@@ -203,7 +227,6 @@ export async function POST(req: NextRequest) {
       const properties = asPlain(await Property.find().lean()) as PropertyLike[];
       const sections: string[] = [];
       const accountantPages: AccountantPage[] = [];
-      const storedAch = await loadAnnualAchEntries(year, owners.map((owner) => ({ ...owner, _id: String(owner._id || owner.id) })));
       for (const owner of owners) {
         const ownerId = String(owner._id || owner.id);
         try {
