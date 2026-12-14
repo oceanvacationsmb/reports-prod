@@ -207,13 +207,17 @@ export async function POST(req: NextRequest) {
         throw Object.assign(new Error("Owner list changed. Reopen Send to accountant to review it."), { status: 409 });
       }
       // Read W-9s separately from the report inputs. Keep full IDs confined to confirmed accountant and company test attachments.
-      const taxIds = new Map<string, Pick<AccountantPage, "ein" | "ssn">>();
+      const taxIds = new Map<string, Pick<AccountantPage, "ein" | "ssn" | "taxIdPending">>();
       if (body.annualSend) {
         if (!body.annualSend.fullIdsConfirmed) throw new OwnerW9Error("Reopen the accountant dialog to confirm full tax IDs.");
         const records = await Owner.find({ _id: { $in: owners.map(owner => owner._id || owner.id) } })
           .select("_id w9TinType w9TinLast4 w9TinEncrypted").lean();
         for (const record of records) {
           const id = String(record._id);
+          if (!record.w9TinEncrypted) {
+            taxIds.set(id, { taxIdPending: true });
+            continue;
+          }
           const tax = readOwnerTin(record);
           if (!tax || (record.w9TinLast4 && !tax.value.endsWith(record.w9TinLast4))) {
             const name = owners.find(o => String(o._id || o.id) === id)?.name;

@@ -1,7 +1,7 @@
 import { PDFDocument, StandardFonts, rgb } from "pdf-lib";
 
 export type AccountantPage = {
-  year: number; recipient: string; dba?: string; address?: string; ein?: string; ssn?: string;
+  year: number; recipient: string; dba?: string; address?: string; ein?: string; ssn?: string; taxIdPending?: boolean;
   net: number; pmc: number; recurring: number; expenses: number; cleaning: number;
   adjustment: number; processedCents: number | null;
 };
@@ -32,7 +32,8 @@ export function accountantRows(p: AccountantPage) {
   return rows;
 }
 
-export function accountantIdLine(p: Pick<AccountantPage, "ein" | "ssn">) {
+export function accountantIdLine(p: Pick<AccountantPage, "ein" | "ssn" | "taxIdPending">) {
+  if (p.taxIdPending) return "Tax ID pending";
   const ein = p.ein?.trim().match(/^(\d{2})-?(\d{7})$/);
   if (ein) return "EIN " + ein[1] + "-" + ein[2];
   if (p.ssn && /^\d{3}-\d{2}-\d{4}$/.test(p.ssn)) return "SSN " + p.ssn;

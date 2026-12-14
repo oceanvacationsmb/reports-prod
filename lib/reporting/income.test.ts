@@ -1390,15 +1390,17 @@ it("creates one accountant page per owner and keeps the regular annual report un
     ["Processed ACH minus Statement Net", 4501], ["Processed ACH Total", 5178419]]);
   const matched = { ...example, processedCents: 5173918 };
   assert.equal(accountantRows(matched).length, 6);
-  const pdf = await AccountantDocument.load(await accountantPdf([{ ...example, ssn: "000-00-0000" }, matched,
+  const pdf = await AccountantDocument.load(await accountantPdf([{ ...example, ssn: "000-00-0000" }, { ...matched, taxIdPending: true },
     { ...example, processedCents: null, address: "First\nSecond\nThird\nFourth\nFifth", dba: "Example", ein: "00-0000000" }]));
   assert.equal(pdf.getPageCount(), 3);
-  const contents = pdf.getPage(0).node.Contents();
-  assert.ok(contents instanceof PDFArray);
-  const stream = pdf.context.lookup(contents.get(0));
-  assert.ok(stream instanceof PDFRawStream);
-  const decoded = decodePDFRawStream(stream).decode();
-  assert.ok(Buffer.from(decoded).toString("latin1").includes(Buffer.from("SSN 000-00-0000").toString("hex").toUpperCase()));
+  for (const [index, label] of ["SSN 000-00-0000", "Tax ID pending", "EIN 00-0000000"].entries()) {
+    const contents = pdf.getPage(index).node.Contents();
+    assert.ok(contents instanceof PDFArray);
+    const stream = pdf.context.lookup(contents.get(0));
+    assert.ok(stream instanceof PDFRawStream);
+    const decoded = decodePDFRawStream(stream).decode();
+    assert.ok(Buffer.from(decoded).toString("latin1").includes(Buffer.from(label).toString("hex").toUpperCase()));
+  }
   for (const page of pdf.getPages()) assert.deepEqual(page.getSize(), { width: 612, height: 792 });
 });
 

@@ -1644,7 +1644,8 @@ export function DashboardApp({ user }: { user: SessionUser }) {
     if (emailDraft.accountant) {
       const to = emailDraft.to.trim().toLowerCase();
       if (to !== accountantEmail && to !== testEmail) return setError("Use the saved accountant address or " + testEmail + " for a test.");
-      if (!window.confirm(`Send the combined ${reportForm.year} net annual PDF for ${accountantOwners.length} owners including ${accountantOwners.filter(o => o.archived).length} inactive to ${to} now? The attachment contains full SSNs and EINs, including in test emails.`)) return;
+      const pending = accountantOwners.filter(o => !o.w9TinType || !o.w9TinLast4).map(o => o.name);
+      if (!window.confirm(`Send the combined ${reportForm.year} net annual PDF for ${accountantOwners.length} owners including ${accountantOwners.filter(o => o.archived).length} inactive to ${to} now? The attachment contains full SSNs and EINs, including in test emails.${pending.length ? "\nIncluded pending W-9 review: " + pending.join(", ") : ""}`)) return;
       if (await export1099Review("", false, false, false, true,
         { accountant: true, confirmed: true, fullIdsConfirmed: true, ownerIds: accountantOwnerIds, to, subject: emailDraft.subject, message: emailDraft.message })) {
         setEmailDraft(null);
@@ -3555,7 +3556,7 @@ export function DashboardApp({ user }: { user: SessionUser }) {
             {emailDraft.accountant && <details open>
               <summary>{accountantOwners.length} owners including {accountantOwners.filter(owner => owner.archived).length} inactive</summary>
               <ul style={{ maxHeight: "12rem", overflowY: "auto" }}>{accountantOwners.map(owner => <li key={owner._id}>{owner.archived && <strong>Inactive - </strong>}{owner.name} ({annualOwnerDisplayName(owner)}) - {owner.w9TinType && owner.w9TinLast4
-                ? owner.w9TinType + " on file" : "Check W-9 in Owner Settings"}</li>)}</ul>
+                ? owner.w9TinType + " on file" : "Included · Tax ID pending review"}</li>)}</ul>
             </details>}
             {emailDraft.monthlyStatement && <p>The statement PDF will be attached.</p>}
             {(!emailDraft.reportLink || emailDraft.monthlyStatement) && error && <p role="alert">{error}</p>}
