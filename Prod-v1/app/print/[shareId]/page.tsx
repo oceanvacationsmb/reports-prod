@@ -1,0 +1,43 @@
+import { notFound } from "next/navigation";
+import { asPlain } from "@/lib/http";
+import { connectDb } from "@/lib/db";
+import { SavedReport } from "@/lib/models";
+import { prepareSharedReportHtml } from "@/lib/reporting/sanitize";
+
+export default async function PrintReportPage({
+  params,
+  searchParams
+}: {
+  params: Promise<{ shareId: string }>;
+  searchParams: Promise<{ print?: string }>;
+}) {
+  const { shareId } = await params;
+  const { print } = await searchParams;
+  await connectDb();
+  const savedReport = asPlain(await SavedReport.findOne({ shareId }).lean());
+  if (!savedReport) notFound();
+
+  return (
+    <main className="print-report-screen">
+      <div className="print-toolbar">
+        <button type="button" id="print-report-button" className="primary-action">
+          Download PDF
+        </button>
+      </div>
+      <section
+        className="print-report-document"
+        dangerouslySetInnerHTML={{ __html: prepareSharedReportHtml(savedReport.htmlSnapshot, shareId) }}
+      />
+      <script
+        dangerouslySetInnerHTML={{
+          __html: `
+            document.getElementById('print-report-button')?.addEventListener('click', () => {
+              window.location.href = '/api/reports/pdf/${shareId}';
+            });
+            ${print === "1" ? "window.addEventListener('load', () => setTimeout(() => window.print(), 250));" : ""}
+          `
+        }}
+      />
+    </main>
+  );
+}

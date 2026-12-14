@@ -1,0 +1,365 @@
+import mongoose, { Schema, models } from "mongoose";
+
+const chargeSchema = new Schema(
+  {
+    label: { type: String, required: true },
+    amount: { type: Number, required: true, default: 0 }
+  },
+  { _id: false }
+);
+
+const monthlyChargeSchema = new Schema(
+  {
+    month: { type: Number, required: true, min: 1, max: 12 },
+    label: { type: String, required: true },
+    amount: { type: Number, required: true, default: 0 }
+  },
+  { _id: false }
+);
+
+const specificDateChargeSchema = new Schema(
+  {
+    month: { type: Number, required: true, min: 1, max: 12 },
+    day: { type: Number, required: true, min: 1, max: 31 },
+    label: { type: String, required: true },
+    amount: { type: Number, required: true, default: 0 }
+  },
+  { _id: false }
+);
+
+const dateRangeChargeSchema = new Schema(
+  {
+    startDate: { type: String, required: true },
+    endDate: { type: String, required: true },
+    schedule: { type: String, enum: ["monthly", "annual"] },
+    label: { type: String, required: true },
+    amount: { type: Number, required: true, default: 0 }
+  },
+  { _id: false }
+);
+
+const cleaningCapSchema = new Schema(
+  {
+    property: { type: String, default: "" },
+    maxAmount: { type: Number, required: true, default: 0 }
+  },
+  { _id: false }
+);
+
+const taxFlagsSchema = new Schema(
+  {
+    SC: { type: Boolean, default: false },
+    MB: { type: Boolean, default: false },
+    NMB: { type: Boolean, default: false },
+    SSB: { type: Boolean, default: false },
+    HC: { type: Boolean, default: false },
+    GTC: { type: Boolean, default: false }
+  },
+  { _id: false }
+);
+
+const userSchema = new Schema(
+  {
+    email: { type: String, required: true, unique: true, lowercase: true, trim: true },
+    username: { type: String, unique: true, sparse: true, lowercase: true, trim: true },
+    passwordHash: { type: String, required: true },
+    role: { type: String, enum: ["admin", "owner"], required: true },
+    ownerId: { type: Schema.Types.ObjectId, ref: "Owner", default: null },
+    displayName: { type: String, default: "" },
+    resetPasswordTokenHash: { type: String, default: "" },
+    resetPasswordExpiresAt: { type: Date, default: null },
+    createdAt: { type: Date, default: Date.now }
+  },
+  { versionKey: false }
+);
+
+const ownerSchema = new Schema(
+  {
+    name: { type: String, required: true, trim: true },
+    archived: { type: Boolean, default: false },
+    email: { type: String, default: "", trim: true },
+    type: { type: String, enum: ["draft", "payout", "split"], required: true, default: "draft" },
+    percent: { type: Number, default: 0 },
+    salesFeePercent: { type: Number, default: 0 },
+    splitOwnerPercent: { type: Number, default: 0 },
+    cleaningFee: { type: Number, default: 0 },
+    cleaningCaps: { type: [cleaningCapSchema], default: [] },
+    taxFlags: { type: taxFlagsSchema, default: () => ({}) },
+    guestyReportUrl: { type: String, default: "" },
+    guestyAllPropertiesUrl: { type: String, default: "" },
+    properties: { type: [String], default: [] },
+    legacyImport: {
+      source: { type: String, default: "" },
+      reservationCount: { type: Number, default: 0 },
+      warning: { type: String, default: "" },
+      importedAt: { type: Date, default: null }
+    },
+    recurringCharges: { type: [chargeSchema], default: [] },
+    monthlyRecurringCharges: { type: [monthlyChargeSchema], default: [] },
+    specificDateRecurringCharges: { type: [specificDateChargeSchema], default: [] },
+    dateRangeRecurringCharges: { type: [dateRangeChargeSchema], default: [] },
+    recurringStatementOverrides: { type: Schema.Types.Mixed }
+  },
+  { timestamps: true, versionKey: false }
+);
+
+const vendorSchema = new Schema(
+  {
+    name: { type: String, required: true, unique: true, trim: true },
+    phone: { type: String, default: "" }
+  },
+  { timestamps: true, versionKey: false }
+);
+
+const expenseTypeSchema = new Schema(
+  {
+    name: { type: String, required: true, unique: true, trim: true }
+  },
+  { timestamps: true, versionKey: false }
+);
+
+const expenseSchema = new Schema(
+  {
+    ownerId: { type: Schema.Types.ObjectId, ref: "Owner", required: true, index: true },
+    property: { type: String, required: true, trim: true },
+    type: { type: String, required: true, trim: true },
+    vendor: { type: String, default: "", trim: true },
+    amount: { type: Number, required: true, default: 0 },
+    notes: { type: String, default: "" },
+    invoiceUrl: { type: String, default: "" },
+    month: { type: Number, required: true, min: 1, max: 12 },
+    year: { type: Number, required: true },
+    createdAt: { type: Date, default: Date.now }
+  },
+  { versionKey: false }
+);
+
+expenseSchema.index({ ownerId: 1, year: 1, month: 1, property: 1 });
+
+const invoiceFileSchema = new Schema(
+  {
+    ownerId: { type: Schema.Types.ObjectId, ref: "Owner", required: true, index: true },
+    filename: { type: String, required: true },
+    contentType: { type: String, required: true },
+    data: { type: Buffer, required: true },
+    createdAt: { type: Date, default: Date.now }
+  },
+  { versionKey: false }
+);
+
+const propertySchema = new Schema(
+  {
+    excludeFromTaxReport: { type: Boolean, default: false },
+    name: { type: String, required: true, unique: true, trim: true },
+    reportAddress: { type: String, default: "", trim: true },
+    street: { type: String, default: "", trim: true },
+    city: { type: String, default: "", trim: true },
+    state: { type: String, default: "", trim: true },
+    postalCode: { type: String, default: "", trim: true },
+    managedFrom: { type: String, default: "", trim: true },
+    managedTo: { type: String, default: "", trim: true },
+    jurisdictionId: { type: String, default: "", trim: true },
+    municipality: { type: String, default: "", trim: true },
+    taxFlags: { type: taxFlagsSchema, default: () => ({}) }
+  },
+  { timestamps: true, versionKey: false }
+);
+
+const savedReportSchema = new Schema(
+  {
+    ownerId: { type: Schema.Types.ObjectId, ref: "Owner", default: null, index: true },
+    reportKey: { type: String, required: true },
+    reportTitle: { type: String, required: true },
+    periodLabel: { type: String, default: "" },
+    htmlSnapshot: { type: String, required: true },
+    createdAt: { type: Date, default: Date.now },
+    updatedAt: { type: Date, default: Date.now },
+    shareId: { type: String, required: true, unique: true, index: true }
+  },
+  { versionKey: false }
+);
+
+const guestyCacheSchema = new Schema(
+  {
+    ownerId: { type: Schema.Types.ObjectId, ref: "Owner", required: true, index: true },
+    cacheKey: { type: String, required: true },
+    payload: { type: Schema.Types.Mixed, required: true },
+    createdAt: { type: Date, default: Date.now },
+    expiresAt: { type: Date, required: true }
+  },
+  { versionKey: false }
+);
+
+guestyCacheSchema.index({ ownerId: 1, cacheKey: 1 }, { unique: true });
+guestyCacheSchema.index({ expiresAt: 1 }, { expireAfterSeconds: 0 });
+
+const reservationOverrideSchema = new Schema(
+  {
+    ownerId: { type: Schema.Types.ObjectId, ref: "Owner", required: true, index: true },
+    reservationId: { type: String, required: true },
+    values: { type: Schema.Types.Mixed, default: {} },
+    manual: { type: Boolean, default: false },
+    deleted: { type: Boolean, default: false }
+  },
+  { timestamps: true, versionKey: false }
+);
+
+reservationOverrideSchema.index({ ownerId: 1, reservationId: 1 }, { unique: true });
+
+const reservationSeenSchema = new Schema(
+  {
+    ownerId: { type: Schema.Types.ObjectId, ref: "Owner", required: true, index: true },
+    reservationId: { type: String, required: true },
+    year: { type: Number, required: true, index: true },
+    firstSeenAt: { type: Date, required: true, default: Date.now },
+    baseline: { type: Boolean, default: false }
+  },
+  { versionKey: false }
+);
+
+reservationSeenSchema.index({ ownerId: 1, reservationId: 1 }, { unique: true });
+
+const settingSchema = new Schema(
+  {
+    key: { type: String, required: true, unique: true },
+    value: { type: Schema.Types.Mixed, required: true }
+  },
+  { timestamps: true, versionKey: false }
+);
+
+const statementLineSchema = new Schema(
+  {
+    label: { type: String, required: true },
+    amount: { type: Number, required: true },
+    property: { type: String, default: "" }
+  },
+  { _id: false }
+);
+
+const statementExpenseLineSchema = new Schema(
+  {
+    property: { type: String, default: "" },
+    type: { type: String, default: "" },
+    amount: { type: Number, required: true },
+    notes: { type: String, default: "" },
+    vendor: { type: String, default: "" }
+  },
+  { _id: false }
+);
+
+const statementTotalsSchema = new Schema(
+  {
+    netAccommodation: { type: Number, default: 0 },
+    pmc: { type: Number, default: 0 },
+    expenses: { type: Number, default: 0 },
+    recurringCharges: { type: Number, default: 0 },
+    ownerPayout: { type: Number, default: 0 }
+  },
+  { _id: false }
+);
+
+const lockedStatementSchema = new Schema(
+  {
+    ownerId: { type: Schema.Types.ObjectId, ref: "Owner", required: true, index: true },
+    year: { type: Number, required: true },
+    month: { type: Number, required: true },
+    shareId: { type: String, required: true, unique: true },
+    periodLabel: { type: String, default: "" },
+    htmlSnapshot: { type: String, required: true },
+    recurring: { type: [statementLineSchema], default: [] },
+    expenses: { type: [statementExpenseLineSchema], default: [] },
+    totals: { type: statementTotalsSchema, required: true },
+    depositRecorded: { type: Boolean, default: true },
+    locked: { type: Boolean, default: true },
+    lockedAt: { type: Date, default: Date.now },
+    lockedBy: { type: String, default: "" },
+    backfilled: { type: Boolean, default: false },
+    sourceKind: { type: String, default: "" },
+    sourceRef: { type: String, default: "" },
+    unlockedAt: { type: Date, default: null },
+    unlockedBy: { type: String, default: "" }
+  },
+  { versionKey: false }
+);
+
+lockedStatementSchema.index({ ownerId: 1, year: 1, month: 1 }, { unique: true });
+
+const statementAuditSchema = new Schema(
+  {
+    ownerId: { type: Schema.Types.ObjectId, ref: "Owner", required: true, index: true },
+    year: { type: Number, required: true },
+    month: { type: Number, required: true },
+    shareId: { type: String, required: true },
+    action: { type: String, required: true },
+    who: { type: String, required: true },
+    when: { type: Date, required: true },
+    before: { type: Schema.Types.Mixed, required: true },
+    after: { type: Schema.Types.Mixed, required: true }
+  },
+  { versionKey: false }
+);
+
+export const User: any = models.User || mongoose.model("User", userSchema);
+export const Owner: any = models.Owner || mongoose.model("Owner", ownerSchema);
+export const Vendor: any = models.Vendor || mongoose.model("Vendor", vendorSchema);
+export const ExpenseType: any = models.ExpenseType || mongoose.model("ExpenseType", expenseTypeSchema);
+export const Expense: any = models.Expense || mongoose.model("Expense", expenseSchema);
+export const InvoiceFile: any = models.InvoiceFile || mongoose.model("InvoiceFile", invoiceFileSchema);
+export const Property: any = models.Property || mongoose.model("Property", propertySchema);
+export const SavedReport: any = models.SavedReport || mongoose.model("SavedReport", savedReportSchema);
+export const GuestyCache: any = models.GuestyCache || mongoose.model("GuestyCache", guestyCacheSchema);
+export const ReservationOverride: any = models.ReservationOverride || mongoose.model("ReservationOverride", reservationOverrideSchema);
+export const ReservationSeen: any = models.ReservationSeen || mongoose.model("ReservationSeen", reservationSeenSchema);
+export const Setting: any = models.Setting || mongoose.model("Setting", settingSchema);
+const statementSnapshotSchema = new Schema(
+  {
+    ownerId: { type: Schema.Types.ObjectId, ref: "Owner", required: true, index: true },
+    year: { type: Number, required: true },
+    month: { type: Number, required: true },
+    shareId: { type: String, required: true, unique: true },
+    periodLabel: { type: String, default: "" },
+    htmlSnapshot: { type: String, required: true },
+    recurring: { type: [statementLineSchema], default: [] },
+    expenses: { type: [statementExpenseLineSchema], default: [] },
+    totals: { type: statementTotalsSchema, required: true },
+    depositRecorded: { type: Boolean, default: true },
+    lockedAt: { type: Date, default: Date.now },
+    lockedBy: { type: String, default: "" },
+    archivedAt: { type: Date, default: Date.now }
+  },
+  { versionKey: false }
+);
+
+statementSnapshotSchema.index({ ownerId: 1, year: 1, month: 1 });
+
+const taxJurisdictionSchema = new Schema(
+  {
+    name: { type: String, required: true, trim: true },
+    slug: { type: String, required: true, unique: true, trim: true },
+    formKind: { type: String, enum: ["georgetown", "surfside"], required: true },
+    accountNumber: { type: String, default: "" },
+    federalId: { type: String, default: "" },
+    businessName: { type: String, default: "" },
+    ownerName: { type: String, default: "" },
+    street: { type: String, default: "" },
+    city: { type: String, default: "" },
+    state: { type: String, default: "" },
+    postalCode: { type: String, default: "" },
+    email: { type: String, default: "" },
+    accommodationRate: { type: Number, default: 0 },
+    hospitalityRate: { type: Number, default: 0 },
+    discountRate: { type: Number, default: 0 },
+    penaltyRatePerMonth: { type: Number, default: 0.05 },
+    signatureName: { type: String, default: "" },
+    position: { type: String, default: "" },
+    phone: { type: String, default: "" },
+    template: { type: Buffer, default: null },
+    templateFilename: { type: String, default: "" }
+  },
+  { timestamps: true, versionKey: false }
+);
+
+export const LockedStatement: any = models.LockedStatement || mongoose.model("LockedStatement", lockedStatementSchema);
+export const StatementAudit: any = models.StatementAudit || mongoose.model("StatementAudit", statementAuditSchema);
+export const StatementSnapshot: any = models.StatementSnapshot || mongoose.model("StatementSnapshot", statementSnapshotSchema);
+export const TaxJurisdiction: any = models.TaxJurisdiction || mongoose.model("TaxJurisdiction", taxJurisdictionSchema);

@@ -10,6 +10,7 @@ export type StatementExpenseLine = {
   amount: number;
   notes?: string;
   vendor?: string;
+  invoiceUrl?: string;
 };
 
 export type StatementTotals = {
@@ -18,11 +19,24 @@ export type StatementTotals = {
   expenses: number;
   recurringCharges: number;
   ownerPayout: number;
+  grossPayout?: number;
+  cleaning?: number;
+  taxes?: number;
+  websiteVrboFee?: number;
+  ownerStay?: number;
+  bookedNights?: number;
 };
 
 export type StatementSourceKind = "saved-report" | "uploaded-pdf" | "fixture";
 
+export type StatementProperty = {
+  property: string; grossPayout: number; cleaning: number; websiteVrboFee: number;
+  netAccommodation: number; pmc: number; expenses: number; draftDue: number;
+};
+
 export type FinalStatement = {
+  reservationLines?: import("./types").CalculatedReservation[];
+  propertyFigures?: StatementProperty[];
   ownerId: string;
   year: number;
   month: number;
@@ -66,12 +80,16 @@ export type StatementAuditRecord = {
 };
 
 export type FinalMonthInput = {
+  reservationLines?: import("./types").CalculatedReservation[];
+  propertyFigures?: StatementProperty[];
   year: number;
   month: number;
   shareId: string;
   depositRecorded: boolean;
   totals: StatementTotals;
   htmlSnapshot?: string;
+  recurring?: StatementLine[];
+  expenses?: StatementExpenseLine[];
 };
 
 export type Final1099Row = {
@@ -120,7 +138,8 @@ function copyExpense(line: StatementExpenseLine): StatementExpenseLine {
     type: line.type || "",
     amount: cents(line.amount),
     notes: line.notes || "",
-    vendor: line.vendor || ""
+    vendor: line.vendor || "",
+    ...(line.invoiceUrl ? { invoiceUrl: line.invoiceUrl } : {})
   };
 }
 
@@ -528,7 +547,7 @@ export function totalsFromStatementText(text: string): { totals: StatementTotals
 }
 
 function sameTotals(left: StatementTotals, right: StatementTotals) {
-  return (Object.keys(left) as Array<keyof StatementTotals>).every((key) => Math.abs(left[key] - right[key]) < 0.001);
+  return (Object.keys(left) as Array<keyof StatementTotals>).every((key) => Math.abs(Number(left[key]) - Number(right[key])) < 0.001);
 }
 
 function lockFromSnapshot(

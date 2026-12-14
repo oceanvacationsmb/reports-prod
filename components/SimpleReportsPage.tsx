@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Download, Printer } from "lucide-react";
 import { griAssignedProperties, reportPropertyChoices, reportYearChoices, sameProperty } from "@/lib/reporting/report-options";
 import { ownerReportReservationQuery } from "@/lib/reporting/reservation-query";
@@ -49,7 +49,7 @@ export function SimpleReportsPage({ owners, onEditOwner }: { owners: OwnerChoice
     }
     return names;
   }, [owner, discoveredProperties]);
-  const property = properties.length === 1 ? properties[0] : selectedProperty;
+  const property = properties.includes(selectedProperty) ? selectedProperty : properties[0] || "";
 
   useEffect(() => {
     if (!ownerId || griAssignedProperties(owner).some((name) => name.trim())) return;
@@ -68,6 +68,7 @@ export function SimpleReportsPage({ owners, onEditOwner }: { owners: OwnerChoice
 
   function chooseOwner(nextOwnerId: string) {
     setOwnerId(nextOwnerId);
+    setBusy("");
     setDiscoveredProperties([]);
     setLookupBusy(!griAssignedProperties(owners.find((item) => item._id === nextOwnerId)).some((name) => name.trim()) && Boolean(nextOwnerId));
     setProperty("");
@@ -75,31 +76,26 @@ export function SimpleReportsPage({ owners, onEditOwner }: { owners: OwnerChoice
     setError("");
   }
 
-  async function generate(event: FormEvent) {
-    event.preventDefault();
+  useEffect(() => {
     if (!ownerId || !property) return;
+    const controller = new AbortController();
     setBusy("report");
     setError("");
     setReport(null);
-    try {
-      const data = await api<{ report: { title: string; periodLabel: string; html: string } }>("/api/reports", {
-        method: "POST",
-        body: JSON.stringify({
-          reportKey,
-          ownerId,
-          property,
-          year: Number(year),
-          calculationSource: "reports"
-        })
-      });
-      if (!data.report?.html) throw new Error("The report came back empty.");
-      setReport({ ...data.report, ownerId });
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Unable to generate the report.");
-    } finally {
-      setBusy("");
-    }
-  }
+    void api<{ report: Omit<GeneratedReport, "ownerId"> }>("/api/reports", {
+      method: "POST",
+      signal: controller.signal,
+      body: JSON.stringify({ reportKey, ownerId, property, year: Number(year), calculationSource: "reports" })
+    }).then(({ report }) => {
+      if (!report?.html) throw new Error("The report came back empty.");
+      if (!controller.signal.aborted) setReport({ ...report, ownerId });
+    }).catch((err: unknown) => {
+      if (!controller.signal.aborted) setError(err instanceof Error ? err.message : "Unable to generate the report.");
+    }).finally(() => {
+      if (!controller.signal.aborted) setBusy("");
+    });
+    return () => controller.abort();
+  }, [ownerId, property, year]);
 
   async function download() {
     if (!report) return;
@@ -129,11 +125,10 @@ export function SimpleReportsPage({ owners, onEditOwner }: { owners: OwnerChoice
     }
   }
 
-  const generateDisabled = busy === "report" || !ownerId || !property;
 
   return (
     <section className="view-band">
-      <form className="control-grid screen-controls simple-report-form" onSubmit={generate}>
+      <div className="control-grid screen-controls simple-report-form">
         <label>
           Owner
           <select value={ownerId} onChange={(event) => chooseOwner(event.target.value)}>
@@ -185,9 +180,6 @@ export function SimpleReportsPage({ owners, onEditOwner }: { owners: OwnerChoice
           </select>
         </label>
         <div className="simple-report-generate">
-          <button className="primary-action" disabled={generateDisabled}>
-            {busy === "report" ? "Generating..." : "Generate"}
-          </button>
           {busy === "report" && (
             <span className="field-hint" role="status">
               Generating the report...
@@ -199,7 +191,7 @@ export function SimpleReportsPage({ owners, onEditOwner }: { owners: OwnerChoice
             </span>
           )}
         </div>
-      </form>
+      </div>
 
       {report && (
         <div className="report-toolbar screen-controls">

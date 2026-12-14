@@ -1,21 +1,30 @@
+import { isPrimaryAdmin, userFromCookies } from "@/lib/auth";
+import { sharedReportHtml } from "@/lib/shared-report-visibility";
 import { notFound } from "next/navigation";
 import { asPlain } from "@/lib/http";
 import { connectDb } from "@/lib/db";
 import { SavedReport } from "@/lib/models";
-import { prepareSharedReportHtml } from "@/lib/reporting/sanitize";
+import { layoutSavedMonthlyReport } from "@/lib/reporting/reports";
+import { prepareSharedReportHtml, stripStatementOverview } from "@/lib/reporting/sanitize";
 
 export default async function PrintReportPage({
   params,
   searchParams
 }: {
   params: Promise<{ shareId: string }>;
-  searchParams: Promise<{ print?: string }>;
+  searchParams: Promise<{ print?: string; ownerCopy?: string }>;
 }) {
   const { shareId } = await params;
-  const { print } = await searchParams;
+  const { print, ownerCopy } = await searchParams;
   await connectDb();
   const savedReport = asPlain(await SavedReport.findOne({ shareId }).lean());
   if (!savedReport) notFound();
+  const source = savedReport.reportKey === "statement"
+    ? layoutSavedMonthlyReport(savedReport.htmlSnapshot, savedReport.periodLabel) : savedReport.htmlSnapshot;
+
+  const user = await userFromCookies();
+  const html = await sharedReportHtml(source, savedReport.reportKey, Boolean(ownerCopy !== "1" && user && isPrimaryAdmin(user)), savedReport.ownerId ? String(savedReport.ownerId) : undefined);
+  if (html === null) notFound();
 
   return (
     <main className="print-report-screen">
@@ -26,13 +35,13 @@ export default async function PrintReportPage({
       </div>
       <section
         className="print-report-document"
-        dangerouslySetInnerHTML={{ __html: prepareSharedReportHtml(savedReport.htmlSnapshot, shareId) }}
+        dangerouslySetInnerHTML={{ __html: prepareSharedReportHtml(savedReport.reportKey === "statement" ? stripStatementOverview(html) : html, shareId) }}
       />
       <script
         dangerouslySetInnerHTML={{
           __html: `
             document.getElementById('print-report-button')?.addEventListener('click', () => {
-              window.location.href = '/api/reports/pdf/${shareId}';
+              window.location.href = '/api/reports/pdf/${shareId}${ownerCopy === "1" ? "?ownerCopy=1" : ""}';
             });
             ${print === "1" ? "window.addEventListener('load', () => setTimeout(() => window.print(), 250));" : ""}
           `

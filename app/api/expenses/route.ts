@@ -1,6 +1,7 @@
 import { NextRequest } from "next/server";
 import { z } from "zod";
 import { assertAdmin, assertOwnerAccess, assertUser } from "@/lib/auth";
+import { assertEditableExpenseMonth } from "@/lib/locked-statement-store";
 import { connectDb } from "@/lib/db";
 import { Expense, Owner } from "@/lib/models";
 import { asPlain, fail, ok } from "@/lib/http";
@@ -52,6 +53,7 @@ export async function POST(req: NextRequest) {
     await connectDb();
     const body = schema.parse(await req.json());
     await assertPropertyBelongsToOwner(body.ownerId, body.property);
+    await assertEditableExpenseMonth(body.ownerId, body.year, body.month);
     const expense = await Expense.create(body);
     return ok({ expense: asPlain(expense) }, { status: 201 });
   } catch (error) {

@@ -5,7 +5,7 @@ import nextTs from "eslint-config-next/typescript";
 export default defineConfig([
   ...nextVitals,
   ...nextTs,
-  globalIgnores([".next/**", "out/**", "build/**", "next-env.d.ts"]),
+  globalIgnores(["Prod-v1/**", ".next/**", "out/**", "build/**", "next-env.d.ts"]),
   {
     rules: {
       // These already fail across the existing app. Next 16 removed `next lint`,

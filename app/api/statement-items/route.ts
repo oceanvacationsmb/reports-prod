@@ -4,7 +4,7 @@ import { assertAdmin } from "@/lib/auth";
 import { connectDb } from "@/lib/db";
 import { Expense, GuestyCache, Owner, ReservationOverride } from "@/lib/models";
 import { fail, ok } from "@/lib/http";
-import { findFinalStatement } from "@/lib/locked-statement-store";
+import { assertEditableExpenseMonth, findFinalStatement } from "@/lib/locked-statement-store";
 import { recurringExpenses } from "@/lib/reporting/reports";
 import type { OwnerLike } from "@/lib/types";
 
@@ -139,7 +139,14 @@ export async function PATCH(req: NextRequest) {
         delete updates.period;
       }
       if (updates.amount !== undefined) updates.amount = numberValue(updates.amount);
-      await Expense.findOneAndUpdate({ _id: body.id, ownerId: body.ownerId }, { $set: updates });
+      const query = { _id: body.id, ownerId: body.ownerId };
+      const existing = await Expense.findOne(query).select("year month").lean();
+      if (!existing) throw Object.assign(new Error("Expense not found."), { status: 404 });
+      await assertEditableExpenseMonth(body.ownerId, existing.year, existing.month);
+      const year = Number(updates.year ?? existing.year);
+      const month = Number(updates.month ?? existing.month);
+      if (year !== existing.year || month !== existing.month) await assertEditableExpenseMonth(body.ownerId, year, month);
+      await Expense.findOneAndUpdate(query, { $set: updates });
     }
     if (body.kind === "recurring") await updateRecurring(body.ownerId, body.id, body.values);
 
@@ -180,7 +187,12 @@ export async function DELETE(req: NextRequest) {
       }
       await ReservationOverride.deleteOne({ ownerId: body.ownerId, reservationId: body.id });
     }
-    if (body.kind === "expense") await Expense.deleteOne({ _id: body.id, ownerId: body.ownerId });
+    if (body.kind === "expense") {
+      const query = { _id: body.id, ownerId: body.ownerId };
+      const existing = await Expense.findOne(query).select("year month").lean();
+      if (existing) await assertEditableExpenseMonth(body.ownerId, existing.year, existing.month);
+      await Expense.deleteOne(query);
+    }
     if (body.kind === "recurring") await updateRecurring(body.ownerId, body.id);
 
     return ok({ ok: true });

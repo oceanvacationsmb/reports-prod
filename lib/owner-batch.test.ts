@@ -1,5 +1,9 @@
+import { accountantEmail, annualDestination, greetOwner, testEmail } from "./report-email";
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
+import { ownerRequestMime, statementSender } from "@/lib/gmail-statement-delivery";
+import { overlapsStay, validStayDate } from "@/lib/owner-request-dates";
+import { ownerPortalProperties } from "@/lib/reporting/report-options";
 import {
   batchConfirmCopy,
   batchRecipients,
@@ -8,6 +12,30 @@ import {
   ownerBatchPrintDocument,
   statementEmailDraft
 } from "@/lib/owner-batch";
+
+describe("owner portal requests", () => {
+  it("blocks reserved nights and allows checkout on the next booking's check-in date", () => {
+    const booked = [{ checkIn: "2026-12-29", checkOut: "2027-01-03" }];
+    assert.equal(overlapsStay({ checkIn: "2026-12-27", checkOut: "2026-12-29" }, booked), false);
+    assert.equal(overlapsStay({ checkIn: "2026-12-27", checkOut: "2026-12-30" }, booked), true);
+    assert.equal(overlapsStay({ checkIn: "2027-01-03", checkOut: "2027-01-04" }, booked), false);
+    assert.equal(validStayDate("2026-02-29"), false);
+  });
+
+  it("offers only assigned listings and preserves SSK's named units", () => {
+    assert.deepEqual(ownerPortalProperties({ name: "Example", properties: ["GC - 1463"] }), ["GC - 1463"]);
+    assert.deepEqual(ownerPortalProperties({ name: "SSK G REALTY LLC" }), ["NMB - 1501", "NMB - 1704", "NMB - 1705"]);
+  });
+
+  it("uses the company inbox and keeps message text out of the mail headers", () => {
+    const mime = ownerRequestMime({ subject: "Owner Stay Request from Example\nBcc: unsafe@example.com",
+      message: "Test booking dates", replyTo: "owner@example.com" });
+    const [headers, body] = mime.split("\r\n\r\n");
+    assert.deepEqual(headers.split("\r\n").filter((line) => /^(to|cc|bcc):/i.test(line)), [`To: ${statementSender}`]);
+    assert.match(headers, /Reply-To: owner@example\.com/);
+    assert.equal(Buffer.from(body, "base64").toString(), "Test booking dates");
+  });
+});
 
 describe("owner batch", () => {
   const owners = [
@@ -60,4 +88,46 @@ describe("owner batch", () => {
     assert.equal(batchResultTitle("October", 1, 1), "1 October statement locked");
     assert.equal(batchResultTitle("October", 3, 0), "October is locked");
   });
+});
+
+import { deliveryMime, liveDeliveryEnabled } from "./statement-email";
+
+it("keeps live statement sends disabled on Vercel preview", () => {
+  assert.equal(liveDeliveryEnabled("live", "preview"), false);
+  assert.equal(liveDeliveryEnabled("test", "production"), false);
+  assert.equal(liveDeliveryEnabled("live", "production"), true);
+});
+
+it("sends the same statement attachment and link exclusively to the company in test mode", () => {
+  const url = "https://example.com/share/test-example";
+  const pdf = Buffer.from("%PDF-1.7 statement fixture");
+  const template = { subject: "Statement", message: "December" };
+  const owner = "owner@example.com";
+  const test = deliveryMime(template, url, pdf, "statement-2026-12.pdf", { test: true });
+  const live = deliveryMime(template, url, pdf, "statement-2026-12.pdf", { test: false, email: owner });
+  assert.deepEqual(test.split("\r\n").filter(s => /^(To|Cc|Bcc):/i.test(s)), ["To: " + statementSender]);
+  assert.ok(!test.includes(owner));
+  assert.ok(live.includes("To: " + owner));
+  for (const mime of [test, live]) {
+    assert.ok(mime.includes('filename="statement-2026-12.pdf"'));
+    assert.ok(mime.includes(pdf.toString("base64")));
+    assert.ok(mime.replaceAll("\r\n", "").includes(Buffer.from(template.message + "\n\nView statement online: " + url).toString("base64")));
+  }
+});
+
+it("personalizes standard and saved monthly greetings without duplicating them", () => {
+  for (const [name, first] of [["113-13 - CARL", "Carl"], ["ERAN MARON", "Eran"], ["1463 - NICOLE", "Nicole"]]) {
+    for (const message of ["Hi,\nStatement", "Hi {firstName},\nStatement", "Hi {owner},\nStatement"]) {
+      assert.equal(greetOwner(message, name), "Hi " + first + ",\nStatement");
+    }
+  }
+  assert.equal(greetOwner("Statement", "Trust", "Carl"), "Hi Carl,\n\nStatement");
+});
+
+it("restricts annual send to the accountant in production or a one-time company test", () => {
+  assert.equal(annualDestination(accountantEmail, true), null);
+  assert.equal(annualDestination(testEmail, true), testEmail);
+  assert.equal(annualDestination(accountantEmail, false), accountantEmail);
+  assert.equal(annualDestination("owner@example.com", false), null);
+  assert.equal(annualDestination(testEmail + ", owner@example.com", false), null);
 });

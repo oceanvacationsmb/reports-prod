@@ -100,6 +100,7 @@ export type Annual1099Owner = {
   propertyReports: Property1099[];
   finalCount: number;
   annualTotal: number;
+  statementPayout: number | null;
   missingMonths: string[];
 };
 
@@ -189,6 +190,7 @@ export function buildOwner1099(input: {
     propertyReports,
     finalCount: included.length,
     annualTotal: cents(included.reduce((sum, row) => sum + (row.reportingAmount || 0), 0)),
+    statementPayout: byMonth.size ? cents([...byMonth.values()].reduce((sum, row) => sum + row.totals.ownerPayout, 0)) : null,
     missingMonths: months.filter((row) => row.status === "missing").map((row) => row.label)
   };
 }
@@ -343,7 +345,11 @@ export function renderAnnual1099(report: Annual1099Report) {
     .join("");
   const grand =
     report.owners.length > 1
-      ? `<section class="ten-ninety-nine-total"><p>All owners, ${escapeHtml(report.basisLabel)}</p><p>${escapeHtml(money(report.annualTotal))} from ${report.finalCount} final month${report.finalCount === 1 ? "" : "s"}.</p></section>`
+      ? `<section class="ten-ninety-nine-total"><p>All owners, ${escapeHtml(report.basisLabel)}</p><p>${escapeHtml(money(report.annualTotal))} from ${report.finalCount} final month${report.finalCount === 1 ? "" : "s"}.</p></section>
+        <div class="table-wrap"><table>
+          <thead><tr><th>Owner</th><th>1099 amount</th><th>Locked statement payout / draft</th></tr></thead>
+          <tbody>${report.owners.map((owner) => `<tr><td>${escapeHtml(owner.ownerName)}</td><td>${owner.finalCount ? money(owner.annualTotal) : "—"}</td><td>${owner.statementPayout == null ? "—" : money(owner.statementPayout)}</td></tr>`).join("")}</tbody>
+        </table></div>`
       : "";
   return `
     <p class="ten-ninety-nine-note">1099 amount: ${escapeHtml(report.basisLabel)}. Change this in Settings.</p>

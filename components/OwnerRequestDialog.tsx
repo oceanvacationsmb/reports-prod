@@ -1,0 +1,163 @@
+"use client";
+
+import { useEffect, useState, type FormEvent } from "react";
+import { CalendarDays, ChevronLeft, ChevronRight } from "lucide-react";
+import { calendarCells, nyCalendarToday, overlapsStay, type StayDates } from "@/lib/owner-request-dates";
+
+type Props = {
+  properties: { name: string; address: string; cleaningFee?: number }[];
+  cleaningFee: number;
+  kind: "general" | "stay";
+};
+
+async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
+  const response = await fetch(url, init);
+  const result = await response.json();
+  if (!response.ok) throw new Error(result.error || "The request could not be completed.");
+  return result;
+}
+
+const money = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" });
+const dayLabel = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" });
+const monthLabel = new Intl.DateTimeFormat("en-US", { month: "long", year: "numeric", timeZone: "UTC" });
+const shortDate = (value: string) => dayLabel.format(new Date(`${value}T00:00:00Z`));
+const weekdays = ["Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"];
+
+export function OwnerRequestDialog({ properties, cleaningFee, kind }: Props) {
+  const [requestId] = useState(() => crypto.randomUUID());
+  const today = nyCalendarToday();
+  const currentMonth = today.slice(0, 7);
+  const [message, setMessage] = useState("");
+  const [property, setProperty] = useState(properties[0]?.name ?? "");
+  const [dates, setDates] = useState<StayDates>({ checkIn: "", checkOut: "" });
+  const [agreed, setAgreed] = useState(false);
+  const [calendarOpen, setCalendarOpen] = useState(false);
+  const [month, setMonth] = useState(currentMonth);
+  const [years, setYears] = useState<Record<number, StayDates[]>>({});
+  const [availabilityError, setAvailabilityError] = useState("");
+  const [submitError, setSubmitError] = useState("");
+  const [sending, setSending] = useState(false);
+  const [sent, setSent] = useState(false);
+  const quotedFee = properties.find((item) => item.name === property)?.cleaningFee ?? cleaningFee;
+  const [yearNumber, monthNumber] = month.split("-").map(Number);
+  const blocked = years[yearNumber];
+
+  useEffect(() => {
+    if (!calendarOpen || !property || blocked) return;
+    let active = true;
+    setAvailabilityError("");
+    const query = new URLSearchParams({ year: String(yearNumber), property });
+    void requestJson<{ blocked: StayDates[] }>(`/api/owner-portal/requests?${query}`).then((result) => {
+      if (active) setYears((previous) => ({ ...previous, [yearNumber]: result.blocked }));
+    }).catch((error: Error) => {
+      if (active) setAvailabilityError(error.message);
+    });
+    return () => { active = false; };
+  }, [calendarOpen, property, yearNumber, blocked]);
+
+  function shiftMonth(offset: number) {
+    setMonth(new Date(Date.UTC(yearNumber, monthNumber - 1 + offset, 1)).toISOString().slice(0, 7));
+  }
+
+  function selectable(date: string) {
+    if (!blocked || date < today) return false;
+    if (dates.checkIn && !dates.checkOut) {
+      if (date <= dates.checkIn) return false;
+      return !overlapsStay({ checkIn: dates.checkIn, checkOut: date }, Object.values(years).flat());
+    }
+    return !blocked.some((stay) => stay.checkIn <= date && stay.checkOut > date);
+  }
+
+  function pick(date: string) {
+    setAgreed(false);
+    if (dates.checkIn && !dates.checkOut) {
+      setDates({ ...dates, checkOut: date });
+      setCalendarOpen(false);
+    } else {
+      setDates({ checkIn: date, checkOut: "" });
+    }
+  }
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (sending) return;
+    setSending(true);
+    setSubmitError("");
+    try {
+      const details = kind === "general" ? { message } : {
+        property, ...dates, agreed, cleaningFeeCents: Math.round(quotedFee * 100)
+      };
+      await requestJson("/api/owner-portal/requests", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ kind, id: requestId, ...details })
+      });
+      setSent(true);
+    } catch (error) {
+      setSubmitError(error instanceof Error ? error.message : "The request could not be sent.");
+    } finally {
+      setSending(false);
+    }
+  }
+
+  return (
+      <form className="editor-panel owner-portal-form" onSubmit={submit}>
+        <h2>{kind === "stay" ? "Request A Stay" : "Contact Us"}</h2>
+        {sent ? <p role="status">Thank You ! Message Sent!</p> : <>
+          {kind === "general" ? <label>
+            Message
+            <textarea rows={5} maxLength={4000} required value={message} onChange={(event) => setMessage(event.target.value)} />
+          </label> : <>
+            {properties.length > 1 && <label>
+              Property
+              <select value={property} onChange={(event) => {
+                setProperty(event.target.value);
+                setYears({});
+                setDates({ checkIn: "", checkOut: "" });
+                setAgreed(false);
+              }}>
+                {properties.map(({ name }) => <option key={name} value={name}>{name}</option>)}
+              </select>
+            </label>}
+            <button type="button" className="secondary-action" aria-expanded={calendarOpen} onClick={() => {
+              if (!calendarOpen && dates.checkOut) {
+                setDates({ checkIn: "", checkOut: "" });
+                setAgreed(false);
+              }
+              setCalendarOpen(!calendarOpen);
+            }}><CalendarDays size={16} /> {dates.checkIn && dates.checkOut
+              ? `${shortDate(dates.checkIn)} – ${shortDate(dates.checkOut)}` : "Choose check-in and checkout"}</button>
+            {calendarOpen && <div className="owner-request-picker">
+              <p role="status">{dates.checkIn ? `Check-in ${shortDate(dates.checkIn)}. Choose checkout.` : "Choose check-in."}</p>
+              {dates.checkIn && <button type="button" className="text-action" onClick={() => {
+                setDates({ checkIn: "", checkOut: "" });
+                setAgreed(false);
+              }}>Clear dates</button>}
+              <div className="owner-request-month">
+                <button type="button" className="icon-button" aria-label="Previous month" disabled={month <= currentMonth} onClick={() => shiftMonth(-1)}><ChevronLeft size={18} /></button>
+                <strong>{monthLabel.format(new Date(Date.UTC(yearNumber, monthNumber - 1, 1)))}</strong>
+                <button type="button" className="icon-button" aria-label="Next month" onClick={() => shiftMonth(1)}><ChevronRight size={18} /></button>
+              </div>
+              {availabilityError ? <p role="alert">{availabilityError}</p> : !blocked && <p role="status">Checking availability…</p>}
+              <div className="owner-request-days">
+                {weekdays.map((day) => <span key={day}>{day}</span>)}
+                {calendarCells(yearNumber, monthNumber).map(({ day, date }, index) => date
+                  ? <button key={date} type="button" aria-label={shortDate(date)} aria-pressed={date === dates.checkIn}
+                    disabled={!selectable(date)} onClick={() => pick(date)}>{day}</button> : <span key={index} />)}
+              </div>
+            </div>}
+            <label className="owner-request-agreement">
+              <input type="checkbox" checked={agreed} required onChange={(event) => setAgreed(event.target.checked)} />
+              I agree to the {money.format(quotedFee)} cleaning fee if my stay is approved.
+            </label>
+          </>}
+          {submitError && <p role="alert" className="message error">{submitError}</p>}
+        </>}
+        <div className="owner-request-actions">
+          {!sent && <button type="submit" className="primary-action"
+            disabled={sending || (kind === "general" ? !message.trim() : !property || !dates.checkOut || !agreed)}>
+            {sending ? "Sending…" : "Send request"}
+          </button>}
+        </div>
+      </form>
+  );
+}

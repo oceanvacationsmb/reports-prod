@@ -1,12 +1,17 @@
+import { ownerGrossSummaryVisible, ownerReportVisibility, ownerReservationGrossVisible } from "@/lib/owner-report-visibility";
+import { monthlyOwnerCopy, ownerStatementHtml } from "@/lib/reporting/sanitize";
 import { connectDb } from "@/lib/db";
 import { getGuestyReservations } from "@/lib/guesty";
 import { reservationQueryForPeriod } from "@/lib/reporting/reservation-query";
 import { asPlain } from "@/lib/http";
 import { Expense, Owner, Property, ReservationSeen } from "@/lib/models";
-import { findFinalStatement } from "@/lib/locked-statement-store";
-import { calculateReservation } from "@/lib/reporting/formulas";
-import { buildOwnerReport } from "@/lib/reporting/reports";
+import { findFinalStatement, listFinalMonths } from "@/lib/locked-statement-store";
+import { calculateReservation, ownerStayCleaningFee } from "@/lib/reporting/formulas";
+import { creditedCopy } from "./reporting/approved-closeouts";
+import { buildOwnerReport, frozenStatementHtml, samePerformanceProperty } from "@/lib/reporting/reports";
+import { ownerPortalProperties } from "@/lib/reporting/report-options";
 import { getSettings } from "@/lib/settings";
+import { loadAnnualAchEntries } from "@/lib/server-annual-ach";
 import type { CalculatedReservation, ExpenseLike, NormalizedReservation, OwnerLike, PropertyLike } from "@/lib/types";
 
 const NEW_RESERVATION_DAYS = 14;
@@ -123,24 +128,33 @@ export type OwnerCalendarRow = {
   isNew: boolean;
 };
 
-export async function loadOwnerPortal(ownerId: string, year: number, month?: number | null) {
+
+export async function loadOwnerPortal(ownerId: string, year: number, month?: number | null, overview = false) {
   await connectDb();
   const owner = asPlain(await Owner.findById(ownerId).lean()) as OwnerLike | null;
   if (!owner) throw Object.assign(new Error("Owner not found."), { status: 404 });
 
+  // Overview and its PDF always cover the selected year, including older clients sending a month.
+  if (overview) month = null;
   const fullYear = ownerPortalPeriod(year);
-  const [settings, properties, expenses, fetchedRows] = await Promise.all([
+  const [settings, properties, expenses, fetchedRows, lockedMonths, annualAch] = await Promise.all([
     getSettings(),
-    Property.find().lean(),
+    Property.find().select("-cleaningCost").lean(),
     Expense.find({ ownerId }).lean(),
     owner.guestyReportUrl || owner.guestyAllPropertiesUrl
       ? getGuestyReservations(owner, reservationQueryForPeriod(fullYear.startDate, fullYear.endDate))
-      : []
+      : [],
+    listFinalMonths(ownerId, year),
+    overview || (!month && year === 2026 && owner.type === "payout") ? loadAnnualAchEntries(year, [{ ...owner, _id: ownerId }]) : undefined
   ]);
 
   const propertyList = asPlain(properties) as PropertyLike[];
-  const expenseList = asPlain(expenses) as ExpenseLike[];
-  const rows = await addFirstSeenStatus(ownerId, year, fetchedRows);
+  const assigned = ownerPortalProperties(owner);
+  const assignedName = (property: string) => assigned.find((name) => samePerformanceProperty(name, property));
+  const expenseList = (asPlain(expenses) as ExpenseLike[]).filter((expense) =>
+    /^(?:owner|recurring)?$/i.test(expense.property?.trim() || "") || Boolean(assignedName(expense.property)));
+  const rows = await addFirstSeenStatus(ownerId, year, fetchedRows.filter((row) => Boolean(assignedName(row.property))));
+  const visibility = ownerReportVisibility(owner);
   const report = buildOwnerReport(
     owner,
     rows,
@@ -152,7 +166,12 @@ export async function loadOwnerPortal(ownerId: string, year: number, month?: num
       month: month || undefined,
       calculationSource: "reports",
       readOnly: true,
-      hideZeroReservations: true
+      hideZeroReservations: true,
+      showAccommodationProgress: true,
+      statementYearOverview: "owner",
+      annualAchEntries: annualAch ? annualAch[ownerId] ?? [] : undefined,
+      ownerDetailedStatement: visibility.detailedStatement,
+      lockedMonths
     },
     propertyList
   );
@@ -160,10 +179,19 @@ export async function loadOwnerPortal(ownerId: string, year: number, month?: num
   if (month) {
     const finalStatement = await findFinalStatement(ownerId, year, month);
     if (finalStatement?.htmlSnapshot) {
-      report.html = finalStatement.htmlSnapshot;
+      report.html = creditedCopy(owner.name, finalStatement, frozenStatementHtml(finalStatement.htmlSnapshot, month, report.html));
       if (finalStatement.periodLabel) report.periodLabel = finalStatement.periodLabel;
     }
   }
+
+  const reservationGross = ownerReservationGrossVisible(owner);
+  const overviewHtml = ownerStatementHtml(report.yearToDateHtml || "", visibility.propertyProgress,
+    visibility.detailedStatement, ownerGrossSummaryVisible(owner), reservationGross);
+  report.html = monthlyOwnerCopy(report.html, owner);
+  delete report.performanceHtml;
+  delete report.yearToDateHtml;
+  delete report.summary.bookedNights;
+  if (!reservationGross) delete report.summary.grossPayout;
 
   const calendarRows = rows
     .map((row) => calculateReservation(row, owner, settings, { calculationSource: "reports" }))
@@ -171,7 +199,7 @@ export async function loadOwnerPortal(ownerId: string, year: number, month?: num
     .sort((a, b) => a.checkIn.localeCompare(b.checkIn) || a.id.localeCompare(b.id))
     .map<OwnerCalendarRow>((row) => ({
       id: row.id,
-      property: row.property || "Unassigned",
+      property: assignedName(row.property) || row.property,
       propertyAddress: propertyAddress(row.property || "Unassigned", propertyList),
       guestName: row.guestName,
       checkIn: row.checkIn,
@@ -181,20 +209,19 @@ export async function loadOwnerPortal(ownerId: string, year: number, month?: num
       isNew: Boolean(row.isNew)
     }));
 
-  const calendarProperties = [...new Set([
-    ...(owner.properties || []).filter(Boolean),
-    ...calendarRows.map((row) => row.property)
-  ])]
-    .sort((a, b) => a.localeCompare(b))
-    .map((name) => ({ name, address: propertyAddress(name, propertyList) }));
+  const calendarProperties = assigned
+    .map((name) => ({ name, address: propertyAddress(name, propertyList), cleaningFee: ownerStayCleaningFee(owner, name) }));
 
   return {
     owner: {
       id: String(owner._id || owner.id || ""),
       name: owner.name,
-      email: owner.email || ""
+      hide1099: /^eran maron$/i.test(owner.name.trim()),
+      greetingName: owner.portalGreetingName?.trim() || "",
+      email: owner.email || "",
+      cleaningFee: Math.max(0, Number(owner.cleaningFee) || 0)
     },
-    report,
+    report: { ...report, overviewHtml },
     calendarRows,
     calendarProperties
   };

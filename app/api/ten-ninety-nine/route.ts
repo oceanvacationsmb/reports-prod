@@ -68,7 +68,7 @@ export async function GET(req: NextRequest) {
       return new Response(Buffer.from(pdf), {
         headers: {
           "Content-Type": "application/pdf",
-          "Content-Disposition": `attachment; filename="1099-${query.year}.pdf"`
+          "Content-Disposition": `${req.nextUrl.searchParams.get("inline") === "1" ? "inline" : "attachment"}; filename="1099-${query.year}.pdf"`
         }
       });
     }

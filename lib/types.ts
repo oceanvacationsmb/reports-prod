@@ -1,4 +1,4 @@
-export type Role = "admin" | "owner";
+export type Role = "admin" | "owner" | "staff";
 export type OwnerType = "draft" | "payout" | "split";
 export type ReportKey = "statement" | "splitCleaning" | "income" | "gri" | "1099" | "summary" | "allOwnersTax";
 
@@ -8,6 +8,8 @@ export type SessionUser = {
   role: Role;
   ownerId?: string | null;
   displayName?: string;
+  staffSessionVersion?: number;
+  managedAdmin?: boolean;
 };
 
 export type MoneyCharge = {
@@ -36,15 +38,30 @@ export type CleaningCap = {
 };
 
 export type OwnerLike = {
+  archived?: boolean;
+  managementStartMonth?: string;
+  projectedRevenue?: number;
+  propertyRevenueProjections?: { property: string; amount: number }[];
   _id?: string;
   id?: string;
   name: string;
+  portalGreetingName?: string;
+  allowDetailedStatement?: boolean;
+  allowDetailedAnnualStatement?: boolean;
+  allowStatementGrossSummary?: boolean;
+  reportVisibilityConfigured?: boolean;
+  grossViewEnabled?: boolean;
+  mailingAddress?: string;
+  cleaningPaymentConfirmations?: Record<string, { amountCents: number; confirmedAt: string; processed?: string }>;
+  w9LegalName?: string;
+  w9BusinessName?: string;
   email?: string;
   type: OwnerType;
   percent?: number;
   salesFeePercent?: number;
   splitOwnerPercent?: number;
   cleaningFee?: number;
+  propertyOwnerStayCleaningFees?: { property: string; amount: number }[];
   cleaningCaps?: CleaningCap[];
   taxFlags?: Record<string, boolean>;
   guestyReportUrl?: string;
@@ -72,6 +89,7 @@ export type ExpenseLike = {
 };
 
 export type PropertyLike = {
+  cleaningCost?: number;
   excludeFromTaxReport?: boolean;
   _id?: string;
   id?: string;
@@ -149,6 +167,7 @@ export type CalculatedReservation = NormalizedReservation & {
 export type TenNinetyNineBasis = "grossRents" | "ownerPayout";
 
 export type AppSettings = {
+  allowGrossView?: boolean;
   guestyCacheTtlMinutes: number;
   defaultCleaningCaps: CleaningCap[];
   tenNinetyNineBasis?: TenNinetyNineBasis;

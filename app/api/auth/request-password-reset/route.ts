@@ -50,6 +50,7 @@ export async function POST(req: NextRequest) {
     const body = schema.parse(await req.json());
     const identifier = body.identifier.toLowerCase().trim();
     const user = await User.findOne({
+      role: { $ne: "staff" },
       $or: [{ email: identifier }, { username: identifier }]
     });
 

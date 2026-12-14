@@ -4,6 +4,8 @@ import { getGuestyReservations } from "@/lib/guesty";
 import { asPlain } from "@/lib/http";
 import { Owner, Property, Setting } from "@/lib/models";
 import { ownerPortalPeriod } from "@/lib/owner-portal";
+import { ownerPortalProperties } from "@/lib/reporting/report-options";
+import { samePerformanceProperty } from "@/lib/reporting/reports";
 import { reservationQueryForPeriod } from "@/lib/reporting/reservation-query";
 import type { NormalizedReservation, OwnerLike } from "@/lib/types";
 
@@ -14,6 +16,7 @@ type GuestyToken = {
 };
 
 type GuestyCalendarCache = {
+  includesMinimumNights?: boolean;
   rates: GuestyCalendarRate[];
   fetchedAt: string;
   freshUntil: string;
@@ -42,8 +45,9 @@ type GuestyListingCache = {
 
 export type GuestyCalendarRate = {
   date: string;
-  rate: number;
+  rate: number | null;
   currency: string;
+  minNights?: number;
 };
 
 let pendingToken: Promise<GuestyToken> | null = null;
@@ -303,9 +307,12 @@ async function fetchCalendarRates(listingId: string, year: number, month: number
     const allotment = typeof day.allotment === "number" ? day.allotment : null;
     const available = allotment === null ? text(day.status).toLowerCase() === "available" : allotment > 0;
     const date = text(day.date).slice(0, 10);
-    const rate = typeof day.price === "number" ? day.price : Number(day.price);
-    if (!available || !date || !Number.isFinite(rate)) return [];
-    return [{ date, rate, currency: text(day.currency) || "USD" }];
+    const rate = typeof day.price === "number" ? day.price : Number.parseFloat(text(day.price));
+    const nightlyRate = available && Number.isFinite(rate) ? rate : null;
+    const minNights = Number(day.minNights);
+    const minimum = Number.isSafeInteger(minNights) && minNights > 0 ? minNights : undefined;
+    if (!date || (nightlyRate === null && minimum === undefined)) return [];
+    return [{ date, rate: nightlyRate, currency: text(day.currency) || "USD", minNights: minimum }];
   });
 
   return rates;
@@ -472,7 +479,7 @@ async function waitForCalendarRefresh(key: string, fallback: GuestyCalendarCache
   for (let attempt = 0; attempt < 8; attempt += 1) {
     await sleep(250);
     const cache = await readCalendarCache(key);
-    if (cache && dateValue(cache.freshUntil) > Date.now()) return calendarResult(cache, false);
+    if (cache?.includesMinimumNights && dateValue(cache.freshUntil) > Date.now()) return calendarResult(cache, false);
   }
   return { rates: [] as GuestyCalendarRate[], cached: false, stale: false, throttled: false };
 }
@@ -481,7 +488,7 @@ async function cachedCalendarRates(listingId: string, year: number, month: numbe
   const clientId = text(process.env.GUESTY_CLIENT_ID);
   const key = calendarSettingsKey(listingId, year, month);
   const cached = await readCalendarCache(key);
-  if (cached && dateValue(cached.freshUntil) > Date.now()) return calendarResult(cached, false);
+  if (cached?.includesMinimumNights && dateValue(cached.freshUntil) > Date.now()) return calendarResult(cached, false);
 
   if (await pricingCooldownActive(clientId)) {
     if (cached && dateValue(cached.staleUntil) > Date.now()) return calendarResult(cached, true, true);
@@ -498,11 +505,12 @@ async function cachedCalendarRates(listingId: string, year: number, month: numbe
 
     try {
       const refreshed = await readCalendarCache(key);
-      if (refreshed && dateValue(refreshed.freshUntil) > Date.now()) return calendarResult(refreshed, false);
+      if (refreshed?.includesMinimumNights && dateValue(refreshed.freshUntil) > Date.now()) return calendarResult(refreshed, false);
 
       const rates = await fetchCalendarRates(listingId, year, month);
       const fetchedAt = new Date();
       const value: GuestyCalendarCache = {
+        includesMinimumNights: true,
         rates,
         fetchedAt: fetchedAt.toISOString(),
         freshUntil: new Date(fetchedAt.getTime() + cacheMinutes() * 60_000).toISOString(),
@@ -535,14 +543,16 @@ export async function loadOwnerCalendarRates(ownerId: string, property: string, 
   await connectDb();
   const owner = asPlain(await Owner.findById(ownerId).lean()) as OwnerLike | null;
   if (!owner) throw Object.assign(new Error("Owner not found."), { status: 404 });
+  if (!ownerPortalProperties(owner).some((listing) => samePerformanceProperty(listing, property))) {
+    throw Object.assign(new Error("This property is unavailable for your account."), { status: 404 });
+  }
 
   const fullYear = ownerPortalPeriod(year);
   const rows = owner.guestyReportUrl || owner.guestyAllPropertiesUrl
     ? await getGuestyReservations(owner, reservationQueryForPeriod(fullYear.startDate, fullYear.endDate))
     : [];
-  const normalizedProperty = property.trim().toLowerCase();
   let listingId = rows
-    .filter((row) => row.property.trim().toLowerCase() === normalizedProperty)
+    .filter((row) => samePerformanceProperty(row.property, property))
     .map(listingIdFromReservation)
     .find(Boolean) || "";
 
@@ -561,6 +571,15 @@ export async function loadOwnerCalendarRates(ownerId: string, property: string, 
     };
   }
 
+  if (!clientId || !clientSecret) {
+    const saved = await readCalendarCache(calendarSettingsKey(listingId, year, month));
+    const usable = saved && dateValue(saved.staleUntil) > Date.now();
+    return {
+      configured: false,
+      connected: Boolean(usable),
+      ...(usable ? calendarResult(saved, dateValue(saved.freshUntil) <= Date.now()) : { rates: [] })
+    };
+  }
   const calendar = await cachedCalendarRates(listingId, year, month);
   return {
     configured: true,
