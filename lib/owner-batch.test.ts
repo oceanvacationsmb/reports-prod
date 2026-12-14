@@ -88,3 +88,28 @@ describe("owner batch", () => {
     assert.equal(batchResultTitle("October", 3, 0), "October is locked");
   });
 });
+
+import { deliveryMime, liveDeliveryEnabled } from "./statement-email";
+
+it("keeps live statement sends disabled on Vercel preview", () => {
+  assert.equal(liveDeliveryEnabled("live", "preview"), false);
+  assert.equal(liveDeliveryEnabled("test", "production"), false);
+  assert.equal(liveDeliveryEnabled("live", "production"), true);
+});
+
+it("sends the same statement attachment and link exclusively to the company in test mode", () => {
+  const url = "https://example.com/share/test-example";
+  const pdf = Buffer.from("%PDF-1.7 statement fixture");
+  const template = { subject: "Statement", message: "December" };
+  const owner = "owner@example.com";
+  const test = deliveryMime(template, url, pdf, "statement-2026-12.pdf", { test: true });
+  const live = deliveryMime(template, url, pdf, "statement-2026-12.pdf", { test: false, email: owner });
+  assert.deepEqual(test.split("\r\n").filter(s => /^(To|Cc|Bcc):/i.test(s)), ["To: " + statementSender]);
+  assert.ok(!test.includes(owner));
+  assert.ok(live.includes("To: " + owner));
+  for (const mime of [test, live]) {
+    assert.ok(mime.includes('filename="statement-2026-12.pdf"'));
+    assert.ok(mime.includes(pdf.toString("base64")));
+    assert.ok(mime.replaceAll("\r\n", "").includes(Buffer.from(template.message + "\n\nView statement online: " + url).toString("base64")));
+  }
+});

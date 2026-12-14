@@ -1,7 +1,7 @@
 import { layoutSavedMonthlyReport } from "@/lib/reporting/reports";
 import { isPrimaryAdmin, userFromCookies } from "@/lib/auth";
 import { sharedReportHtml } from "@/lib/shared-report-visibility";
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { connectDb } from "@/lib/db";
 import { SavedReport } from "@/lib/models";
 import { asPlain } from "@/lib/http";
@@ -9,6 +9,18 @@ import { prepareSharedReportHtml } from "@/lib/reporting/sanitize";
 
 export default async function SharedReportPage({ params }: { params: Promise<{ shareId: string }> }) {
   const { shareId } = await params;
+  if (/^test-[a-f0-9]{32}$/.test(shareId)) {
+    const admin = await userFromCookies();
+    if (!admin) redirect("/login");
+    if (!isPrimaryAdmin(admin)) notFound();
+    const tests = (await connectDb()).connection.db!.collection("statementTestLinks");
+    const copy = await tests.findOne({ shareId, expiresAt: { $gt: new Date() } });
+    if (!copy) notFound();
+    return <main className="shared-report-screen">
+      <div className="shared-report-top">Admin test copy · Expires after 24 hours</div>
+      <section className="report-preview" dangerouslySetInnerHTML={{ __html: prepareSharedReportHtml(copy.html, shareId) }} />
+    </main>;
+  }
   await connectDb();
   const savedReport = asPlain(await SavedReport.findOne({ shareId }).lean());
   if (!savedReport) notFound();

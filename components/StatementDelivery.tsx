@@ -7,7 +7,7 @@ type Recipient = {
   digest?: string; ownerId: string; name: string; email: string; version: number; status: string; sentAt?: string; previouslyPrepared: boolean;
   attempts: { status: string; at: string; to: string; error?: string }[];
 };
-type Preview = { configured: boolean; live: boolean; template: Template; recipients: Recipient[] };
+type Preview = { testInbox: string; configured: boolean; live: boolean; template: Template; recipients: Recipient[] };
 
 async function deliveryRequest<T>(url: string, body?: object): Promise<T> {
   const response = await fetch(url, body ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) } : undefined);
@@ -52,6 +52,23 @@ export function StatementDelivery({ year, month, ownerId, onClose }: {
     key === "owner" ? sample?.name || "Sample Owner" : key === "period" ? period : transferDate);
   const templateReady = Boolean(template.subject.trim() && template.message.trim());
   const sendingEnabled = templateReady && preview?.configured && preview.live && !busy;
+
+  const testOwner = selected.length === 1 ? visible.find(entry => entry.ownerId === selected[0]) : undefined;
+
+  async function sendTest() {
+    if (!testOwner || !preview?.configured || busy || !templateReady) return;
+    if (!window.confirm(`Send ${testOwner.name}'s ${period} statement PDF and 24-hour admin link only to ${preview.testInbox}?`)) return;
+    setBusy(true);
+    setMessage("Preparing the test PDF and link…");
+    try {
+      const result = await deliveryRequest<{ to: string }>(url, { action: "test", year, month, ownerId: testOwner.ownerId, template });
+      setMessage(`Test sent to ${result.to}. Owner delivery status is unchanged.`);
+    } catch (error) {
+      setMessage((error as Error).message || "Check the company inbox before retrying.");
+    } finally {
+      setBusy(false);
+    }
+  }
 
   async function review(batch: Recipient[], resend = false, auditOnly = false) {
     setBusy(true);
@@ -143,6 +160,11 @@ export function StatementDelivery({ year, month, ownerId, onClose }: {
         {confirmation && <div>
           <strong>{fill(template.subject)}</strong>
           <p className="statement-delivery-message">{fill(template.message)}</p>
+        </div>}
+        {!confirmation && <div className="inline-actions">
+          <button type="button" className="secondary-action" disabled={busy || !testOwner || !preview.configured || !templateReady}
+            onClick={() => void sendTest()}>Send Test to Myself</button>
+          <span>{testOwner ? testOwner.name : "Select one owner"} · PDF and 24-hour admin link to {preview.testInbox} only</span>
         </div>}
         {!confirmation && <button type="button" className="secondary-action" disabled={busy || !visible.length}
           onClick={() => review(visible, false, true)}>Check monthly statements without sending</button>}

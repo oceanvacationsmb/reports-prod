@@ -1,3 +1,4 @@
+import { deliveryMime, liveDeliveryEnabled } from "@/lib/statement-email";
 import { sharedReportHtml } from "@/lib/shared-report-visibility";
 import { NextRequest } from "next/server";
 import { z } from "zod";
@@ -24,7 +25,7 @@ const requestSchema = z.discriminatedUnion("action", [
   period.extend({ action: z.literal("review"), ownerId: z.string().regex(/^[a-f\d]{24}$/i) }),
   period.extend({ action: z.literal("send"), digest: z.string().length(64), ownerId: z.string().regex(/^[a-f\d]{24}$/i), version: z.number().int().nonnegative(), resend: z.boolean(), template: templateSchema }),
   period.extend({ action: z.literal("draft"), ownerId: z.string().regex(/^[a-f\d]{24}$/i), template: templateSchema }),
-  period.extend({ action: z.literal("test"), template: templateSchema }),
+  period.extend({ action: z.literal("test"), ownerId: z.string().regex(/^[a-f\d]{24}$/i), template: templateSchema }).strict(),
   z.object({ action: z.literal("template"), template: templateSchema })
 ]);
 const defaultTemplate = {
@@ -86,7 +87,7 @@ export async function GET(req: NextRequest) {
     const byOwner = new Map(records.map((record) => [record.ownerId, record]));
     const legacy = new Map(prior.map((record) => [String(record.ownerId), record.lockedAt]));
     return ok({
-      configured: gmailConfigured(), live: process.env.GMAIL_STATEMENT_MODE === "live",
+      configured: gmailConfigured(), testInbox: statementSender, live: liveDeliveryEnabled(),
       template: savedTemplate ? { subject: savedTemplate.subject, message: savedTemplate.message } : defaultTemplate,
       recipients: recipients.map((recipient) => {
         const record = byOwner.get(recipient.ownerId);
@@ -117,6 +118,15 @@ async function reviewCopy(ownerId: string, year: number, month: number) {
   return { report, ownerHtml, digest };
 }
 
+async function composeStatement(body: { template: Template; year: number; month: number },
+  recipient: { name: string; email: string }, copy: { ownerHtml: string; report: { title: string } },
+  shareUrl: string, test: boolean) {
+  const shareId = shareUrl.slice(shareUrl.lastIndexOf("/") + 1);
+  const pdf = await renderPdf(prepareSharedReportHtml(copy.ownerHtml, shareId), copy.report.title, false, new URL(shareUrl).origin);
+  return deliveryMime(fill(body.template, recipient.name, body.year, body.month), shareUrl, pdf,
+    `statement-${body.year}-${body.month}.pdf`, test ? { test: true } : { test: false, email: recipient.email });
+}
+
 export async function POST(req: NextRequest) {
   try {
     const user = assertAdmin(req);
@@ -127,12 +137,26 @@ export async function POST(req: NextRequest) {
       return ok({ saved: true });
     }
     if (body.action === "test") {
+      const { ownerId, year, month } = body;
+      const recipient = (await batchRecipientPreview()).find(entry => entry.ownerId === ownerId);
+      if (!recipient) throw Object.assign(new Error("Select a current statement owner."), { status: 400 });
+      const copy = await reviewCopy(ownerId, year, month);
+      const origin = process.env.VERCEL_ENV === "preview" && process.env.VERCEL_URL
+        ? new URL("https://" + process.env.VERCEL_URL).origin : deliveryOrigin();
+      const shareId = "test-" + makeShareId();
+      const mime = await composeStatement(body, recipient, copy, origin + "/share/" + shareId, true);
       const token = await gmailAccessToken();
-      const pdf = await renderPdf("<article class='report-document'><h1>Sample owner statement</h1><p>Synthetic test data. No owner information is included.</p></article>", "Sample owner statement");
-      const draft = fill(body.template, "Sample Owner", body.year, body.month);
-      const result = await sendStatementMime(token, statementMime({ ...draft, subject: `[TEST] ${draft.subject}`, pdf, to: statementSender, filename: "sample-statement.pdf" }));
-      if (result.error) throw new Error(result.error);
-      return ok({ sent: true });
+      const tests = (await connectDb()).connection.db!.collection("statementTestLinks");
+      await tests.createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 });
+      await tests.insertOne({ shareId, ownerId, html: copy.ownerHtml, expiresAt: new Date(Date.now() + 86400000) });
+      const result = await sendStatementMime(token, mime).catch(() => {
+        throw Object.assign(new Error("Delivery uncertain. Check the company inbox before retrying."), { status: 502 });
+      });
+      if (result.error) {
+        await tests.deleteOne({ shareId });
+        throw Object.assign(new Error(result.error), { status: 502 });
+      }
+      return ok({ sent: true, to: statementSender });
     }
     if (body.action === "review") {
       const { digest } = await reviewCopy(body.ownerId, body.year, body.month);
@@ -150,7 +174,7 @@ export async function POST(req: NextRequest) {
         to: recipient.email, pdf, filename: `statement-${body.year}-${body.month}.pdf` }));
       return ok({ draftCreated: true });
     }
-    if (process.env.GMAIL_STATEMENT_MODE !== "live") return fail(Object.assign(new Error("Owner sending is disabled in this environment."), { status: 403 }));
+    if (!liveDeliveryEnabled()) return fail(Object.assign(new Error("Owner sending is disabled in this environment."), { status: 403 }));
     const origin = deliveryOrigin();
 
     const recipient = (await batchRecipientPreview()).find((entry) => entry.ownerId === body.ownerId);
@@ -185,11 +209,7 @@ export async function POST(req: NextRequest) {
     let messageId: string | undefined;
     try {
       const shareUrl = await saveDeliveryLink(ownerId, report, ownerHtml, origin);
-      const shareId = shareUrl.slice(shareUrl.lastIndexOf("/") + 1);
-      const pdf = await renderPdf(prepareSharedReportHtml(ownerHtml, shareId), report.title, false, origin);
-      const draft = fill(body.template, recipient.name, year, month);
-      const mime = statementMime({ ...draft, message: `${draft.message}\n\nView statement online: ${shareUrl}`,
-        to: recipient.email, pdf, filename: `statement-${year}-${month}.pdf` });
+      const mime = await composeStatement(body, recipient, { report, ownerHtml }, shareUrl, false);
       status = "Needs verification";
       const result = await sendStatementMime(token, mime);
       status = result.error ? "Failed" : "Sent";
