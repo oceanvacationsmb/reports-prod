@@ -1,11 +1,33 @@
 import { PDFDocument, StandardFonts, rgb, type PDFPage } from "pdf-lib";
 import type { PropertyTaxReport, TaxPropertyRow } from "@/lib/reporting/report-taxes";
 
+import { sameProperty } from "@/lib/reporting/report-options";
+
 const forms = [
   { id: "horry", name: "Horry County", flag: "HORRY" },
   { id: "myrtle", name: "Myrtle Beach", flag: "MB" },
   { id: "north-myrtle", name: "North Myrtle Beach", flag: "NMB" }
 ] as const;
+
+// The standard filing API only knows Georgetown and Surfside. Verify the
+// other jurisdictions against the schedules actually embedded in this packet.
+export function uncoveredActivity<T extends Pick<TaxPropertyRow, "property" | "amountToReport">>(
+  unassigned: T[], report: PropertyTaxReport,
+  files: { id: string; pdf?: string; schedule?: Pick<TaxPropertyRow, "property" | "amountToReport">[] }[]
+) {
+  return unassigned.filter(row => {
+    const groups = report.groups.filter(group => group.rows.some(item => sameProperty(item.property, row.property)));
+    if (groups.length !== 1) return true;
+    const flags = groups[0].destination.split(",").map(part => part.trim()).filter(flag => flag !== "SC");
+    if (!flags.length) return true;
+    return flags.some(flag => {
+      const form = forms.find(item => item.flag === flag);
+      const file = form && files.find(item => item.id === form.id && item.pdf);
+      const entries = file?.schedule?.filter(item => sameProperty(item.property, row.property)) || [];
+      return entries.length !== 1 || entries[0].amountToReport !== row.amountToReport;
+    });
+  });
+}
 
 type FormId = typeof forms[number]["id"];
 type Profile = {
@@ -212,7 +234,7 @@ export async function generateTestForm(kind: string, report: PropertyTaxReport, 
       for (let offset = 0; offset < output.pdf.length; offset += 0x6000) {
         binary += String.fromCharCode(...output.pdf.subarray(offset, offset + 0x6000));
       }
-      return { id, name, pdf: btoa(binary), draftReason: output.draftReason };
+      return { id, name, pdf: btoa(binary), draftReason: output.draftReason, schedule: rows.map(({ property, amountToReport }) => ({ property, amountToReport })) };
     } catch (error) {
       return { id, name, error: error instanceof Error ? error.message : "Unable to generate this PDF." };
     }

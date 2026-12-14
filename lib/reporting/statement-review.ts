@@ -1,9 +1,15 @@
 import { forStatement, type AnnualAchEntry } from "./annual-source-import";
-import { savedMonthlyAmount } from "./reports";
+import { formatMoney, savedMonthlyAmount } from "./reports";
 
 export function checkStatementCopy(html: string, summary: Record<string, number | string>, draft: boolean,
   entries: AnnualAchEntry[], year: number, month: number) {
-  const cents = (value: unknown) => Math.round(Number(value) * 100);
+  // Compare the exact cents rendered by the master, including half-cent ties.
+  // For example, 4733.775 * 100 falls just below 473377.5 in binary.
+  const cents = (value: unknown) => {
+    if ((typeof value !== "number" && typeof value !== "string") ||
+        !String(value).trim() || !Number.isFinite(Number(value))) return NaN;
+    return Number(formatMoney(Number(value)).replace(/[$,.]/g, ""));
+  };
   const expected = cents(draft ? summary.draftDue ?? summary.ownerPayout : summary.ownerPayout);
   if (!Number.isSafeInteger(expected) || cents(savedMonthlyAmount(html)) !== expected)
     return "Cannot verify the monthly payout or draft against the Statement.";

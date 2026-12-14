@@ -1355,3 +1355,12 @@ it("reconciles Jeff's approved prior-period closeout and keeps the December draf
     assert.match(settled, /Closeout balance after approved reconciliation<\/dt><dd>\$0\.00/);
   }
 });
+
+it("compares half-cent payouts at the same precision as the statement without a penny tolerance", () => {
+  const payout = 6051.50 * .85 - 410;
+  const html = '<dl class="payout-statement-lines payout-monthly-lines"><dt>Net To Owner</dt><dd>$4,733.78</dd></dl>';
+  assert.equal(checkStatementCopy(html, { ownerPayout: payout }, false, [], 2026, 8), undefined);
+  assert.ok(checkStatementCopy(html, { ownerPayout: 4733.77 }, false, [], 2026, 8));
+  assert.ok(checkStatementCopy(html, { ownerPayout: 4733.79 }, false, [], 2026, 8));
+  assert.ok(checkStatementCopy(html, {}, false, [], 2026, 8));
+});

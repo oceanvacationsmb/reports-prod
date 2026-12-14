@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { Check, Download, X } from "lucide-react";
 import type { PropertyTaxReport } from "@/lib/reporting/report-taxes";
 
-export type GeneratedTaxPdf = { id: string; name: string; pdf?: string; error?: string; draftReason?: string };
+export type GeneratedTaxPdf = { id: string; name: string; pdf?: string; error?: string; draftReason?: string; schedule?: Filing["unassigned"]; incompleteCoverage?: boolean };
 
 export const taxPdfChoices = [
   { id: "georgetown", name: "Georgetown County" },
@@ -64,8 +64,12 @@ export function TaxFormsPanel({ month, year, monthsLate, onGenerated, onProgress
             onProgress?.(index + 1);
           }
         }
-        setFiles(generated);
-        setUnassigned(filing.unassigned);
+        const missing = overlays && testReport
+          ? overlays.uncoveredActivity(filing.unassigned, testReport, generated)
+          : filing.unassigned;
+        if (missing.length && generated.length) generated[0] = { ...generated[0], incompleteCoverage: true };
+        setFiles([...generated]);
+        setUnassigned(missing);
         onGenerated(generated);
       } catch (err) {
         if (!controller.signal.aborted) setError(err instanceof Error ? err.message : "Unable to generate tax PDFs.");
@@ -101,7 +105,7 @@ export function TaxFormsPanel({ month, year, monthsLate, onGenerated, onProgress
       {!testReport && <h2>Tax PDFs</h2>}
       {busy && !testReport && <p role="status">Generating PDFs…</p>}
       {error && <p role="alert">{error}</p>}
-      {unassigned.length > 0 && <p role="alert">No PDF generated for {unassigned.map(({ property }) => property).join(", ")}.</p>}
+      {unassigned.length > 0 && <p role="alert">Check PDF coverage for {unassigned.map(({ property }) => property).join(", ")}.</p>}
       {!busy && !error && files.length === 0 && <p>No tax PDFs are available for this period.</p>}
       <div className={testReport ? "tax-test-pdf-list" : "tax-summary-contents"}>
       {files.map((file) => (

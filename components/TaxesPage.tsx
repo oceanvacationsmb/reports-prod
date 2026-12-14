@@ -162,7 +162,7 @@ export function TaxesPage({ testMode = false, closeoutPeriod, onPacket }: {
         if (!current) return;
         url = URL.createObjectURL(packet);
         setPacketUrl(url);
-        const draft = files.some((file) => !file.pdf || file.draftReason);
+        const draft = files.some((file) => !file.pdf || file.draftReason || file.incompleteCoverage);
         onPacket?.({ pdf: packet, draft });
         if (draft) {
           setPacketStatus("The packet contains missing or draft PDFs. The monthly archive was not updated.");

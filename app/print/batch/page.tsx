@@ -13,7 +13,17 @@ export default async function PrintBatchPage({
   const month = Number(params.month);
   const year = Number(params.year);
   if (!Number.isInteger(month) || month < 1 || month > 12 || !Number.isInteger(year)) redirect("/dashboard");
-  const html = await buildOwnerBatchPrint(month, year, false, params.section !== "statements");
+  let html: string;
+  try {
+    html = await buildOwnerBatchPrint(month, year, false, params.section !== "statements");
+  } catch (error) {
+    if (!(error instanceof Error) || !("status" in error) || error.status !== 409) throw error;
+    return <main className="print-report-screen">
+      <h1>Statement packet on hold</h1>
+      <p role="alert">{error.message}</p>
+      <p>Check the original statement for {month}/{year}. No partial packet was generated.</p>
+    </main>;
+  }
 
   return (
     <main className="print-report-screen">

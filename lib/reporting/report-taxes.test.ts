@@ -198,3 +198,18 @@ describe("property tax report", () => {
     assert.equal(report.groups[0]?.rows[0]?.totalTax, 335.56);
   });
 });
+import { uncoveredActivity } from "@/lib/tax-forms/test-overlays";
+
+it("checks actual NMB and Horry schedules, preserving incomplete and unmatched warnings", () => {
+  const row = { property: "NMB - 3104-1", amountToReport: 123.45, totalTax: 10 };
+  const group = { destination: "SC, NMB, HORRY", rows: [row], amountToReport: 123.45, totalTax: 10 };
+  const report = { periodLabel: "August 2026", properties: 1, reservationsUsed: 1, amountToReport: 123.45, totalTax: 10, groups: [group] };
+  const files = ["horry", "north-myrtle"].map(id => ({ id, schedule: [row], pdf: "pdf" }));
+  assert.deepEqual(uncoveredActivity([row], report, files), []);
+  assert.deepEqual(uncoveredActivity([row], report, files.slice(1)), [row]);
+  assert.deepEqual(uncoveredActivity([row], report, [{ ...files[0], pdf: "" }, files[1]]), [row]);
+  const changed = { ...row, amountToReport: 123.46 };
+  assert.deepEqual(uncoveredActivity([changed], report, files), [changed]);
+  assert.deepEqual(uncoveredActivity([row], { ...report, groups: [] }, files), [row]);
+  assert.deepEqual(uncoveredActivity([row], { ...report, groups: [{ ...group, destination: "SC, SSB, HORRY" }] }, files), [row]);
+});
