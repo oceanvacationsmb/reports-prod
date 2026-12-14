@@ -1,7 +1,7 @@
 import { PDFDocument, StandardFonts, rgb } from "pdf-lib";
 
 export type AccountantPage = {
-  year: number; recipient: string; dba?: string; address?: string; ein?: string;
+  year: number; recipient: string; dba?: string; address?: string; ein?: string; ssnLast4?: string;
   net: number; pmc: number; recurring: number; expenses: number; cleaning: number;
   adjustment: number; processedCents: number | null;
 };
@@ -32,6 +32,13 @@ export function accountantRows(p: AccountantPage) {
   return rows;
 }
 
+export function accountantIdLine(p: Pick<AccountantPage, "ein" | "ssnLast4">) {
+  const ein = p.ein?.trim().match(/^(\d{2})-?(\d{7})$/);
+  if (ein) return "EIN " + ein[1] + "-" + ein[2];
+  if (p.ssnLast4 && /^\d{4}$/.test(p.ssnLast4)) return "SSN ***-**-" + p.ssnLast4;
+  return "Tax ID unavailable";
+}
+
 export async function accountantPdf(owners: AccountantPage[]) {
   const doc = await PDFDocument.create();
   const regular = await doc.embedFont(StandardFonts.Helvetica);
@@ -56,7 +63,7 @@ export async function accountantPdf(owners: AccountantPage[]) {
     text(p.recipient, 46, 651, 16, 520, bold);
     let y = 631;
     const details = [p.dba && p.dba !== p.recipient ? "DBA " + p.dba : "",
-      ...(p.address || "").split(/\r?\n/), p.ein ? "EIN " + p.ein : ""].filter(line => line.trim());
+      ...(p.address || "").split(/\r?\n/), accountantIdLine(p)].filter(line => line.trim());
     if (details.length > 7) throw new Error("Check the owner mailing address before sending.");
     for (const line of details) {
       text(line, 46, y, 11, 520);

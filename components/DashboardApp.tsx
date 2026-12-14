@@ -44,7 +44,7 @@ import { Closeouts } from "@/components/Closeouts";
 import { LegacyReportArchive } from "@/components/LegacyReportArchive";
 import { AnnualDocuments } from "@/components/AnnualDocuments";
 import { EranCleaningPaymentControl } from "@/components/EranCleaningPayment";
-import { ownerSchedule } from "@/lib/reporting/owner-schedule";
+import { managedForAccountantYear, ownerSchedule } from "@/lib/reporting/owner-schedule";
 import type { CleaningPaymentSplit } from "@/lib/eran-cleaning";
 import { OwnerPasswordCopy } from "@/components/OwnerPasswordCopy";
 import { OwnerMessenger } from "@/components/OwnerMessenger";
@@ -492,6 +492,7 @@ export function DashboardApp({ user }: { user: SessionUser }) {
   const annualRecipients = useMemo(() => showArchivedAnnual
     ? [...activeAnnualOwners, ...archivedAnnualOwners]
     : activeAnnualOwners, [activeAnnualOwners, archivedAnnualOwners, showArchivedAnnual]);
+  const accountantOwners = annualRecipients.filter(owner => managedForAccountantYear(owner, Number(reportForm.year)));
   const annualAchOwners = useMemo(() => annualOwners.map((owner) => ({
     ...owner, properties: ownerPortalProperties(owner)
   })), [annualOwners]);
@@ -3537,6 +3538,11 @@ export function DashboardApp({ user }: { user: SessionUser }) {
               <h2>{emailDraft.reportLink ? "Send statement" : "Send annual summaries"}</h2>
             </div>
             {emailDraft.accountant && <p>One PDF includes all eligible owners' net summaries for {reportForm.year}. For a test, enter {testEmail}. Changes apply to this email only. Preview sends go only to the company inbox.</p>}
+            {emailDraft.accountant && <details>
+              <summary>Check {accountantOwners.length} owners and tax ID types</summary>
+              <ul>{accountantOwners.map(owner => <li key={owner._id}>{owner.name} ({annualOwnerDisplayName(owner)}) - {owner.w9TinType && owner.w9TinLast4
+                ? owner.w9TinType === "EIN" ? "EIN" : "SSN (masked)" : "Check W-9 in Owner Settings"}</li>)}</ul>
+            </details>}
             {emailDraft.monthlyStatement && <p>The statement PDF will be attached.</p>}
             {(!emailDraft.reportLink || emailDraft.monthlyStatement) && error && <p role="alert">{error}</p>}
             <label>

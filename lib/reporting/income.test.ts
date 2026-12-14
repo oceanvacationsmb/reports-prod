@@ -1,4 +1,5 @@
-import { accountantPdf, accountantRows, type AccountantPage } from "./accountant-pdf";
+import { managedForAccountantYear } from "./owner-schedule";
+import { accountantIdLine, accountantPdf, accountantRows, type AccountantPage } from "./accountant-pdf";
 import { PDFDocument as AccountantDocument } from "pdf-lib";
 import { ownerGrossSummaryVisible, ownerReportVisibility } from "@/lib/owner-report-visibility";
 import { annualPaymentReceiptHtml } from "./annual-payment-receipt";
@@ -1393,4 +1394,22 @@ it("creates one accountant page per owner and keeps the regular annual report un
     { ...example, processedCents: null, address: "First\nSecond\nThird\nFourth\nFifth", dba: "Example", ein: "00-0000000" }]));
   assert.equal(pdf.getPageCount(), 3);
   for (const page of pdf.getPages()) assert.deepEqual(page.getSize(), { width: 612, height: 792 });
+});
+
+it("includes managed owners and keeps 120-14 out of the 2026 accountant packet only", () => {
+  for (const name of ["120-14-Lora Sullins", "120-14 - Lora", "120-14"]) {
+    assert.equal(managedForAccountantYear({ name, managementStartMonth: "" }, 2026), false);
+    assert.equal(managedForAccountantYear({ name }, 2027), true);
+  }
+  for (const name of ["1463 - Nicole", "827B - Jeff", "1552 - Yen", "GHO Revocable Trust"]) {
+    assert.equal(managedForAccountantYear({ name }, 2026), true);
+  }
+  assert.equal(managedForAccountantYear({ name: "Other", managementStartMonth: "2027-01" }, 2026), false);
+});
+
+it("prints EINs with their leading zeros and distinguishes masked SSNs from missing IDs", () => {
+  assert.equal(accountantIdLine({ ein: "000000000" }), "EIN 00-0000000");
+  assert.equal(accountantIdLine({ ein: "00-0000000" }), "EIN 00-0000000");
+  assert.equal(accountantIdLine({ ssnLast4: "0000" }), "SSN ***-**-0000");
+  assert.equal(accountantIdLine({}), "Tax ID unavailable");
 });

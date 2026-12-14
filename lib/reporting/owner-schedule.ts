@@ -25,3 +25,9 @@ export function ownerSchedule(owner: OwnerSchedule) {
     })
   };
 }
+
+export function managedForAccountantYear(owner: Pick<OwnerSchedule, "name" | "managementStartMonth">, year: number) {
+  const start = ownerSchedule(owner).startMonth;
+  if (year === 2026 && /^120[\s-]*14(?:\s|-|$)/i.test(owner.name.trim())) return false;
+  return !start || start <= year + "-12";
+}

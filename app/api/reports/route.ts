@@ -1,3 +1,4 @@
+import { managedForAccountantYear } from "@/lib/reporting/owner-schedule";
 import { accountantPdf, type AccountantPage } from "@/lib/reporting/accountant-pdf";
 import { loadAnnualAchEntries, reviewAch } from "@/lib/server-annual-ach";
 import { gmailAccessToken, sendStatementMime, statementMime } from "@/lib/gmail-statement-delivery";
@@ -177,9 +178,27 @@ export async function POST(req: NextRequest) {
     if (body.reportKey === "1099" && body.current1099 && !body.ownerId && isPrimaryAdmin(user)) {
       const year = body.year || new Date().getUTCFullYear();
       const ownersQuery = Owner.find(body.includeArchived ? {} : { archived: { $ne: true } }).sort({ name: 1 });
-      if (includeAnnualEin) ownersQuery.select("+w9TinType +w9TinEncrypted");
+      if (includeAnnualEin && !body.annualSend) ownersQuery.select("+w9TinType +w9TinEncrypted");
       const owners = (asPlain(await ownersQuery.lean()) as (OwnerLike & Parameters<typeof readOwnerTin>[0] & object)[])
-        .filter((owner) => eligibleForAnnual1099(owner.name));
+        .filter((owner) => eligibleForAnnual1099(owner.name) && (!body.annualSend || managedForAccountantYear(owner, year)));
+      // Read W-9s separately from the report inputs. Only decrypt company EINs.
+      const taxIds = new Map<string, Pick<AccountantPage, "ein" | "ssnLast4">>();
+      if (body.annualSend) {
+        const records = await Owner.find({ _id: { $in: owners.map(owner => owner._id || owner.id) } })
+          .select("_id w9TinType w9TinLast4 w9TinEncrypted").lean();
+        for (const record of records) {
+          const id = String(record._id);
+          if (record.w9TinType === "EIN") {
+            const tax = readOwnerTin(record);
+            if (!tax || tax.type !== "EIN") throw new OwnerW9Error("A saved EIN is incomplete. Check Owner Settings.");
+            taxIds.set(id, { ein: tax.value });
+          } else if (record.w9TinType === "SSN") {
+            taxIds.set(id, { ssnLast4: record.w9TinLast4 });
+          } else if (record.w9TinEncrypted || record.w9TinLast4) {
+            throw new OwnerW9Error("Check the saved W-9 type in Owner Settings.");
+          }
+        }
+      }
       const expenses = asPlain(await Expense.find({ year, ownerId: { $in: owners.map((owner) => String(owner._id || owner.id)) } }).lean()) as ExpenseLike[];
       const properties = asPlain(await Property.find().lean()) as PropertyLike[];
       const sections: string[] = [];
@@ -195,10 +214,10 @@ export async function POST(req: NextRequest) {
           const report = buildOwnerReport(owner, rows, expenses.filter((expense) => String(expense.ownerId) === ownerId),
             settings, { reportKey: "1099", year, current1099: true, lockedMonths,
               annualRecipientCopy: ownerCopy || req.nextUrl.searchParams.get("format") === "pdf",
-              captureAccountantPage: body.annualSend ? page => accountantPages.push(page) : undefined,
+              captureAccountantPage: body.annualSend ? page => accountantPages.push({ ...page, ...taxIds.get(ownerId) }) : undefined,
               annualAchEntries: storedAch[ownerId],
               annualAchWaiver: body.achWaivers?.[ownerId],
-              annualOwnerTaxId: annualTaxId(owner) }, properties);
+              annualOwnerTaxId: body.annualSend ? null : annualTaxId(owner) }, properties);
           if (body.annualSend) continue;
           const html = ownerCopy ? ownerAnnualReportHtml(report.html, false, false) : report.html;
           if (html === null) throw new Error("Could not prepare the owner copy.");
