@@ -1,3 +1,4 @@
+import { accountantPdf, type AccountantPage } from "@/lib/reporting/accountant-pdf";
 import { loadAnnualAchEntries, reviewAch } from "@/lib/server-annual-ach";
 import { gmailAccessToken, sendStatementMime, statementMime } from "@/lib/gmail-statement-delivery";
 import { annualDestination, testEmail } from "@/lib/report-email";
@@ -182,6 +183,7 @@ export async function POST(req: NextRequest) {
       const expenses = asPlain(await Expense.find({ year, ownerId: { $in: owners.map((owner) => String(owner._id || owner.id)) } }).lean()) as ExpenseLike[];
       const properties = asPlain(await Property.find().lean()) as PropertyLike[];
       const sections: string[] = [];
+      const accountantPages: AccountantPage[] = [];
       const storedAch = await loadAnnualAchEntries(year, owners.map((owner) => ({ ...owner, _id: String(owner._id || owner.id) })));
       for (const owner of owners) {
         const ownerId = String(owner._id || owner.id);
@@ -193,9 +195,11 @@ export async function POST(req: NextRequest) {
           const report = buildOwnerReport(owner, rows, expenses.filter((expense) => String(expense.ownerId) === ownerId),
             settings, { reportKey: "1099", year, current1099: true, lockedMonths,
               annualRecipientCopy: ownerCopy || req.nextUrl.searchParams.get("format") === "pdf",
+              captureAccountantPage: body.annualSend ? page => accountantPages.push(page) : undefined,
               annualAchEntries: storedAch[ownerId],
               annualAchWaiver: body.achWaivers?.[ownerId],
               annualOwnerTaxId: annualTaxId(owner) }, properties);
+          if (body.annualSend) continue;
           const html = ownerCopy ? ownerAnnualReportHtml(report.html, false, false) : report.html;
           if (html === null) throw new Error("Could not prepare the owner copy.");
           sections.push(`<section class="view-band">${html}</section>`);
@@ -206,8 +210,8 @@ export async function POST(req: NextRequest) {
         }
       }
       if (body.annualSend?.accountant) {
-        if (!sections.length) throw Object.assign(new Error("No eligible annual reports are available."), { status: 404 });
-        const pdf = await renderPdf(sections.join(""), `${year} Annual Owner Summaries`, false, req.nextUrl.origin);
+        if (!accountantPages.length || accountantPages.length !== owners.length) throw Object.assign(new Error("Could not prepare every eligible annual report."), { status: 404 });
+        const pdf = await accountantPdf(accountantPages);
         if (!destination) throw new Error("Invalid annual report recipient.");
         const mime = statementMime({ to: destination, subject: (destination === testEmail ? "[TEST] " : "") + body.annualSend.subject,
           message: body.annualSend.message, pdf, filename: `Annual-Owner-Summaries-${year}.pdf` });

@@ -29,6 +29,7 @@ export type ReportRequest = {
   annualAchEntries?: Omit<AnnualAchEntry, "timestamp">[];
   annualAchWaiver?: number;
   annualOwnerTaxId?: { type: "EIN" | "SSN"; value: string } | null;
+  captureAccountantPage?: (page: import("./accountant-pdf").AccountantPage) => void;
   captureMonth?: (values: Record<string, number>, figures: StatementProperty[], expenses: ExpenseLike[], reservations: CalculatedReservation[]) => void;
   statementAmounts?: Map<string, number>;
   statementSnapshots?: Map<string, string>;
@@ -2337,6 +2338,20 @@ export function buildOwnerReport(
       ...(directVrboDeposit === null ? {} : { directVrboDeposit }),
       ...Object.fromEntries(monthlyNet.map((amount, index) => [`statementMonth${index + 1}`, amount])) };
     const entries = request.annualAchEntries;
+    if (request.captureAccountantPage && eligibleForAnnual1099(owner.name)) {
+      const check = buildOwnerPaymentCheck(year, annualSummary,
+        (entries || []).map(entry => ({ ...entry, timestamp: dateValue(entry.date) })), recipient);
+      const completed = check.months.slice(check.firstMonth - 1, check.lastMonth)
+        .some(month => month.transactions.some(entry => !entry.pending && !entry.returned));
+      request.captureAccountantPage({
+        year, recipient, dba, address: owner.mailingAddress,
+        ein: request.annualOwnerTaxId?.type === "EIN" ? request.annualOwnerTaxId.value : undefined,
+        net: statementTotals.netAccommodation, pmc: statementTotals.pmc,
+        recurring: statementTotals.recurringCharges, expenses: statementTotals.expenses,
+        cleaning: statementTotals.ownerStay, adjustment: statementTotals.annualAdjustment || 0,
+        processedCents: completed ? check.processedNet : null
+      });
+    }
     const revenueProperties = performanceListings(owner, reportRows.map((row) => row.property));
     const annualProperties = statementPropertyBreakdown("Property Breakdown", ["Net Accommodation"],
       revenueProperties.map((property) => {

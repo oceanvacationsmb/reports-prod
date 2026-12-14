@@ -1,3 +1,5 @@
+import { accountantPdf, accountantRows, type AccountantPage } from "./accountant-pdf";
+import { PDFDocument as AccountantDocument } from "pdf-lib";
 import { ownerGrossSummaryVisible, ownerReportVisibility } from "@/lib/owner-report-visibility";
 import { annualPaymentReceiptHtml } from "./annual-payment-receipt";
 import assert from "node:assert/strict";
@@ -1365,4 +1367,30 @@ it("compares half-cent payouts at the same precision as the statement without a 
   assert.ok(checkStatementCopy(html, { ownerPayout: 4733.77 }, false, [], 2026, 8));
   assert.ok(checkStatementCopy(html, { ownerPayout: 4733.79 }, false, [], 2026, 8));
   assert.ok(checkStatementCopy(html, {}, false, [], 2026, 8));
+});
+
+it("creates one accountant page per owner and keeps the regular annual report unchanged", async () => {
+  const owner: OwnerLike = { name: "Carl H. Richards", type: "payout", percent: .12, properties: ["Cottage"] };
+  const rows = [reservation("Cottage", 63579.41, "2026-07-01", 0)];
+  const pages: AccountantPage[] = [];
+  const base = { statementPeriod: "2026-07", date: "2026-08-05", pending: false, kind: "payout" as const, amount: 5178419 };
+  const request = { reportKey: "1099" as const, year: 2026, current1099: true, lockedMonths: [],
+    annualAchEntries: [base, { ...base, amount: 4500, kind: "draft" as const, pending: true },
+      { ...base, returned: "NSF" }, { ...base, statementPeriod: "2025-12" }] };
+  const original = buildOwnerReport(owner, rows, [], settings, request);
+  const capture = { ...request, captureAccountantPage: (page: AccountantPage) => pages.push(page) };
+  assert.deepEqual(buildOwnerReport(owner, rows, [], settings, capture), original);
+  buildOwnerReport({ ...owner, name: "Eran Maron", type: "draft" }, rows, [], settings, capture);
+  assert.equal(pages.length, 1);
+  assert.equal(pages[0].net, 63579.41);
+  assert.equal(pages[0].processedCents, 5178419);
+  const example = { ...pages[0], pmc: 7629.54, recurring: 945, expenses: 1965.69, cleaning: 1300 };
+  assert.deepEqual(accountantRows(example).slice(-3), [["Statement Net", 5173918],
+    ["Processed ACH minus Statement Net", 4501], ["Processed ACH Total", 5178419]]);
+  const matched = { ...example, processedCents: 5173918 };
+  assert.equal(accountantRows(matched).length, 6);
+  const pdf = await AccountantDocument.load(await accountantPdf([example, matched,
+    { ...example, processedCents: null, address: "First\nSecond\nThird\nFourth\nFifth", dba: "Example", ein: "00-0000000" }]));
+  assert.equal(pdf.getPageCount(), 3);
+  for (const page of pdf.getPages()) assert.deepEqual(page.getSize(), { width: 612, height: 792 });
 });
