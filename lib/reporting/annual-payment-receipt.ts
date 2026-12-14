@@ -11,6 +11,7 @@ const approvedRounding: ReadonlyArray<readonly [RegExp, number, number, number, 
   [/^ghorevocabletrust$/, 5385407, 5936491, 551083, 1],
   [/^kobi50812$/, 3488623, 3510624, 0, 1],
   [/^214gtigrouptal$/, 2608893, 2637392, 0, -1],
+  [/^214gtigrouptal$/, 2637393, 2637392, 0, -1],
   [/^469cass?af$/, 679114, 679115, 0, 1]
 ];
 

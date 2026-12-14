@@ -1,3 +1,4 @@
+import { creditedCopy, creditedLock } from "./reporting/approved-closeouts";
 import { connectDb } from "@/lib/db";
 import { asPlain } from "@/lib/http";
 import { Expense, LockedStatement, Owner, Property, SavedReport, StatementAudit, StatementSnapshot } from "@/lib/models";
@@ -112,8 +113,8 @@ export function reportFromFinal(statement: FinalStatement, ownerName: string, pr
   return {
     title: `${ownerName || "Owner"} Statement`,
     periodLabel: statement.periodLabel,
-    html: frozenStatementHtml(statement.htmlSnapshot, statement.month, presentation?.html),
-    summary: statement.totals
+    html: creditedCopy(ownerName, statement, frozenStatementHtml(statement.htmlSnapshot, statement.month, presentation?.html)),
+    summary: creditedLock(ownerName, statement).totals
   };
 }
 

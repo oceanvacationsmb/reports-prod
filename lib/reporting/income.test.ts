@@ -871,6 +871,57 @@ it("keeps approved reservation details and costs when current bookings change", 
     lockedMonths: [{ ...lock, htmlSnapshot: "", totals: { ...lock.totals, ownerPayout: 0 } }] }), /Cannot verify locked payout/);
 });
 
+import { creditedLock, creditedCopy } from "./approved-closeouts";
+
+it("credits the archived GTI December fee once and leaves other periods and owners alone", () => {
+  const owner: OwnerLike = { name: "214 - GTI GROUP TAL", type: "payout", percent: .12,
+    properties: ["Cottage"], recurringCharges: [{ label: "Base", amount: 285 }] };
+  const month = (year: number, month: number, who = owner) =>
+    buildOwnerReport(who, [], [], settings, { reportKey: "statement", year, month });
+  const dec = month(2026, 12);
+  close(dec.summary.ownerPayout, 0);
+  assert.match(dec.html, /Approved December closeout credit/);
+  close(month(2026, 11).summary.ownerPayout, -285);
+  close(month(2027, 12).summary.ownerPayout, -285);
+  close(month(2026, 12, { ...owner, name: "Other" }).summary.ownerPayout, -285);
+  close(month(2026, 12, { ...owner, recurringCharges: [{ label: "Base", amount: 280 }] }).summary.ownerPayout, -280);
+  const overview = buildOwnerReport(owner, [], [], settings, { reportKey: "statement", year: 2026, lockedMonths: [] });
+  const annual = buildOwnerReport(owner, [], [], settings, { reportKey: "1099", current1099: true, year: 2026, lockedMonths: [] });
+  close(overview.summary.ownerPayout, -3135);
+  close(annual.summary.ownerPayout, -3135);
+  close(annual.summary.statementMonth12, 0);
+  const receipt = annualPaymentReceiptHtml(2026, { ownerPayout: 26373.93, statementMonth12: 0 },
+    [{ date: "08/05/2026", timestamp: new Date(2026,7,5).getTime(), pending: false, amount: 2637392, kind: "payout" }],
+    "GTI GROUP LLC", true, false, owner.name);
+  assert.match(receipt, /26,373\.92/);
+  assert.doesNotMatch(receipt, /Planned ACH draft/);
+});
+
+it("preserves Jesse's November original and shows the separate approved closeout credit only once", () => {
+  const name = "113-15 - JESSE";
+  const lock = { year: 2026, month: 11, shareId: "test", depositRecorded: true,
+    totals: { recurringCharges: 385, ownerPayout: -385, expenses: 0, pmc: 0, netAccommodation: 0 } };
+  const html = '<dl class="payout-statement-lines payout-monthly-lines"><div><dt>Recurring charges</dt><dd>-$385.00</dd></div><div><dt>Net To Owner</dt><dd>-$385.00</dd></div></dl>';
+  const updated = creditedLock(name, lock);
+  const copy = creditedCopy(name, lock, html);
+  close(lock.totals.ownerPayout, -385);
+  close(updated.totals.ownerPayout, 0);
+  assert.equal(creditedLock(name, updated), updated);
+  assert.equal(creditedLock("113-15 - MATTHEW", lock), lock);
+  assert.match(copy, /Credit for charges after management ended/);
+  assert.equal(checkStatementCopy(copy, updated.totals, false, [], 2026, 11), undefined);
+  const owner: OwnerLike = { name, type: "payout", percent: .12, properties: ["Cottage"] };
+  const annual = buildOwnerReport(owner, [], [], settings, { reportKey: "1099", current1099: true, year: 2026, lockedMonths: [lock] });
+  close(annual.summary.ownerPayout, 0);
+});
+
+it("reads saved short PMC and Draft Due labels without changing approved amounts", () => {
+  const html = '<article class="report-document"><section class="metric-grid"><div class="metric"><span>PMC</span><strong>$15.00</strong></div><div class="metric"><span>Draft Due</span><strong>$20.00</strong></div></section></article>';
+  const copy = frozenStatementHtml(html, 11);
+  assert.equal(checkStatementCopy(copy, { pmc: 15, draftDue: 20 }, true, [], 2026, 11), undefined);
+  assert.ok(checkStatementCopy(copy, { pmc: 16, draftDue: 20 }, true, [], 2026, 11));
+});
+
 it("shows bookings through the selected statement month and keeps the full-year view available", () => {
   const owner: OwnerLike = { name: "Example Owner", type: "payout", percent: 0.1, properties: ["Cottage A", "Cottage B"] };
   const rows = [reservation("Cottage A", 4000, "2027-07-10", 1), reservation("Cottage B", 3000, "2027-08-10", 2)];

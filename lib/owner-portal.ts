@@ -7,6 +7,7 @@ import { asPlain } from "@/lib/http";
 import { Expense, Owner, Property, ReservationSeen } from "@/lib/models";
 import { findFinalStatement, listFinalMonths } from "@/lib/locked-statement-store";
 import { calculateReservation, ownerStayCleaningFee } from "@/lib/reporting/formulas";
+import { creditedCopy } from "./reporting/approved-closeouts";
 import { buildOwnerReport, frozenStatementHtml, samePerformanceProperty } from "@/lib/reporting/reports";
 import { ownerPortalProperties } from "@/lib/reporting/report-options";
 import { getSettings } from "@/lib/settings";
@@ -178,7 +179,7 @@ export async function loadOwnerPortal(ownerId: string, year: number, month?: num
   if (month) {
     const finalStatement = await findFinalStatement(ownerId, year, month);
     if (finalStatement?.htmlSnapshot) {
-      report.html = frozenStatementHtml(finalStatement.htmlSnapshot, month, report.html);
+      report.html = creditedCopy(owner.name, finalStatement, frozenStatementHtml(finalStatement.htmlSnapshot, month, report.html));
       if (finalStatement.periodLabel) report.periodLabel = finalStatement.periodLabel;
     }
   }

@@ -9,7 +9,7 @@ export function checkStatementCopy(html: string, summary: Record<string, number 
     return "Cannot verify the monthly payout or draft against the Statement.";
   const lines = html.match(/<dl class="payout-statement-lines payout-monthly-lines"[^>]*>[\s\S]*?<\/dl>/i)?.[0] ?? html;
   const checks = [
-    ["Net Accommodation", "netAccommodation", 1], ["Property Management Commission", "pmc", -1],
+    ["Net Accommodation", "netAccommodation", 1], ["(?:Property Management Commission|PMC)", "pmc", -1],
     ["Management Reimbursements", "expenses", -1], ["Recurring Charges", "recurringCharges", -1],
     ["Owner Stay Cleaning", "ownerStay", -1]
   ] as const;

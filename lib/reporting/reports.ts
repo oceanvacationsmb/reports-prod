@@ -5,6 +5,7 @@ import { ownerSchedule } from "@/lib/reporting/owner-schedule";
 import type { AppSettings, CalculatedReservation, ExpenseLike, NormalizedReservation, OwnerLike, PropertyLike, ReportKey } from "@/lib/types";
 import { calculateReservation, pmcPercent } from "@/lib/reporting/formulas";
 import { griAssignedProperties, ownerPortalProperties, reportPropertyChoices, sameProperty } from "@/lib/reporting/report-options";
+import { creditedLock, creditedRecurring } from "./approved-closeouts";
 import { type FinalMonthInput, type StatementProperty } from "@/lib/locked-statements";
 import { localityLine, postalAddressFromProperty, singleLineAddress } from "@/lib/reporting/property-address";
 import { buildAnnual1099, buildOwner1099, normalizeBasis, propertySplitsFromSnapshot, renderAnnual1099 } from "@/lib/reporting/ten-ninety-nine";
@@ -358,7 +359,7 @@ export function recurringExpenses(owner: OwnerLike, startDate: string, endDate: 
     specificDateRecurringCharges: owner.specificDateRecurringCharges || [],
     dateRangeRecurringCharges: ranges
   };
-  return charges.flatMap((charge) => {
+  const adjusted = charges.flatMap((charge) => {
     const [kind, index] = charge._id!.split(":");
     const items = rules[kind as keyof typeof rules];
     const signature = (item: (typeof items)[number]) => JSON.stringify([
@@ -379,6 +380,7 @@ export function recurringExpenses(owner: OwnerLike, startDate: string, endDate: 
       notes: adjustment?.notes ?? charge.notes
     }];
   });
+  return recurringMonths.length === 1 ? creditedRecurring(owner.name, year, month, adjusted) : adjusted;
 }
 
 function matchesGriListing(listing: string, selectedProperty: string) {
@@ -707,11 +709,11 @@ export function layoutSavedStatement(html: string, month: number, performance?: 
   let body = stripStatementOverview(currentStatementHtml ? restoreStatementInvoiceLinks(html, currentStatementHtml) : html).replace(/<details class="statement-details">/g, '<details class="statement-details" open>').replace(/<button\b[^>]*data-report-action="add-expense"[^>]*>[\s\S]*?<\/button>/gi, "").replace(performanceSection, "").replace(summaryHeading, "")
     .replace(/(<header class="report-hero[^"]*"[^>]*>[\s\S]*?<h1[^>]*>)[^<]*(<\/h1>)/,
       (_match, start: string, end: string) => `${start}Statement${end}`);
-  if (monthlyLines || /<div class="metric"><span>Owner Payout<\/span>/i.test(body)) {
+  if (monthlyLines || /<div class="metric"><span>(?:Owner Payout|Draft Due)<\/span>/i.test(body)) {
     body = body.replace(/<article class="report-document">/, '<article class="report-document payout-statement">');
     body = body.replace(/<section class="metric-grid">([\s\S]*?)<\/section>/, (grid, metrics: string) => {
       const saved = [...metrics.matchAll(/<div class="metric"><span>([^<]+)<\/span><strong>([^<]+)<\/strong><\/div>/g)];
-      if (!saved.some(([, label]) => /^owner payout$/i.test(label)) && !monthlyLines?.includes("<dt>Draft Due</dt>")) return grid;
+      if (!saved.some(([, label]) => /^(?:owner payout|draft due)$/i.test(label)) && !monthlyLines?.includes("<dt>Draft Due</dt>")) return grid;
       const labels = new Map([
         ["gross payout", "Gross Payout"], ["cleaning", "Cleaning fees"], ["website vrbo fee", "VRBO/Website Fee"],
         ["net accommodation", "Net Accommodation"], ["pmc", monthlyLines?.match(/<dt>(Property Management Commission \(PMC\) [^<]+)<\/dt>/)?.[1] || "PMC"],
@@ -2147,7 +2149,7 @@ export function buildOwnerReport(
   const yearKey = request.year ?? Number(period.startDate.slice(0, 4));
   const locksByMonth = new Map((request.lockedMonths ?? [])
     .filter(lock => lock.year === yearKey && (!request.property || request.property === "all"))
-    .map(lock => [lock.month, lock]));
+    .map(lock => [lock.month, creditedLock(owner.name, lock)]));
   const monthlyResults = new Map<number, Record<string, number | string>>();
   function monthlyResult(month: number) {
     const previous = monthlyResults.get(month);
@@ -2305,7 +2307,7 @@ export function buildOwnerReport(
     const year = request.year || new Date().getUTCFullYear();
     const { firstMonth, lastMonth } = ownerManagementWindow(owner, year);
     const inScope = (month: number) => month >= firstMonth && month <= lastMonth;
-    const inScopeLocks = (request.lockedMonths || []).filter((entry) => entry.year === year && inScope(entry.month));
+    const inScopeLocks = [...locksByMonth.values()].filter(entry => inScope(entry.month));
     const inScopeExpenses = Array.from({ length: lastMonth - firstMonth + 1 }, (_, index) => firstMonth + index)
       .flatMap((month) => statementExpenseLedger(year, month, filteredExpenses.filter((expense) => expense.month === month),
         inScopeLocks.find((entry) => entry.month === month)));
