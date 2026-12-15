@@ -435,7 +435,7 @@ export function OwnerPortal({ user, readOnlyOwnerId }: { user: SessionUser; read
   const statementPreview = useMemo(() => data && view === "statements" ? ownerReportPreview(data.report.html) : "", [data, view]);
   const archivedOverview = useMemo(() => annualOverview ? statementOverview(annualOverview.report) : null, [annualOverview]);
   const selectedOverview = annualOverview?.year === annualYear ? archivedOverview : null;
-  const profileName = data?.owner.greetingName || (data?.owner.name || user.displayName || "").trim().split(/\s+/)[0] || "Profile";
+  const profileName = data?.owner.greetingName || (data?.owner.name || user.displayName || "").trim().split(/\s+/)[0] || "Guest";
   const initials = (data?.owner.name || user.displayName || user.email).trim().split(/\s+/)
     .filter(Boolean).filter((_, index, words) => index === 0 || index === words.length - 1)
     .map((part) => part[0]).join("").toUpperCase();
@@ -451,11 +451,11 @@ export function OwnerPortal({ user, readOnlyOwnerId }: { user: SessionUser; read
           <strong>{view === "profile" ? "Profile" : portalViews.find(([key]) => key === view)?.[1]}</strong>
         </div>
         <aside id="owner-portal-menu" className="side-nav admin-side-nav compact-dashboard-nav owner-portal-sidebar" data-mobile-open={menuOpen}>
-          <p className="owner-portal-sidebar-greeting">{portalGreeting()}</p>
+          {readOnlyOwnerId && <p className="owner-portal-sidebar-greeting">{portalGreeting()}</p>}
           {!readOnlyOwnerId && <button className="nav-brand owner-portal-profile" type="button"
             aria-current={view === "profile" ? "page" : undefined} onClick={() => navigate("profile")}>
             <span className="owner-portal-initials" aria-hidden="true">{initials}</span>
-            <span>{profileName}</span>
+            <span className="owner-portal-welcome">{portalGreeting()}, <strong>{profileName}</strong></span>
           </button>}
           <nav className="dashboard-navigation" aria-label="Owner portal">
             {portalViews.filter(([key]) => (!readOnlyOwnerId || (key !== "stay" && key !== "message")) &&
