@@ -1,3 +1,4 @@
+import { ownerPropertyLinks } from "@/lib/property-links";
 import { NextRequest } from "next/server";
 import { assertOwnerAccess, assertUser, isPrimaryAdmin } from "@/lib/auth";
 import { fail, ok } from "@/lib/http";
@@ -23,7 +24,9 @@ export async function GET(req: NextRequest) {
         ? monthNumber
         : new Date().getMonth() + 1;
 
-    return ok({ portal: await loadOwnerPortal(ownerId, year, month, req.nextUrl.searchParams.get("overview") === "1") }, { headers: { "Cache-Control": "private, no-store" } });
+    const portal = await loadOwnerPortal(ownerId, year, month, req.nextUrl.searchParams.get("overview") === "1");
+    const propertyLinks = ownerPropertyLinks(user, portal);
+    return ok({ portal: propertyLinks.length ? { ...portal, propertyLinks } : portal }, { headers: { "Cache-Control": "private, no-store" } });
   } catch (error) {
     return fail(error);
   }

@@ -1,5 +1,7 @@
 "use client";
 
+import { PropertyMenu } from "./PropertyMenu";
+import type { PropertyLinks } from "@/lib/property-links";
 import { styleReportTables } from "@/lib/reporting/sanitize";
 import { PortalNotifications } from "@/components/PortalNotifications";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
@@ -118,6 +120,7 @@ type CalendarRow = {
 };
 
 type PortalData = {
+  propertyLinks?: PropertyLinks[];
   owner: {
     hide1099?: boolean;
     greetingName?: string;
@@ -460,6 +463,8 @@ export function OwnerPortal({ user, readOnlyOwnerId }: { user: SessionUser; read
               <button type="button" className={view === key ? "active" : ""} aria-current={view === key ? "page" : undefined}
                 onClick={() => navigate(key)}><Icon size={18} /><span>{label}</span></button>
             </div>)}
+            {!readOnlyOwnerId && user.role === "owner" && data?.propertyLinks?.length ?
+              <PropertyMenu properties={data.propertyLinks} /> : null}
           </nav>
           {!readOnlyOwnerId && <button className="logout-button" type="button" onClick={logout}><LogOut size={18} /><span>Sign Out</span></button>}
         </aside>

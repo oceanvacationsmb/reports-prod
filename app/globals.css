@@ -6519,3 +6519,24 @@ table[data-report-table] :is(tfoot tr, tr[data-report-total]) > :is(th, td) {
   font-weight: 700;
 }
 [data-report-deduction] { color: #8b302d !important; }
+
+.owner-portal-sidebar.side-nav:has(.property-menu) { max-height: calc(100dvh - 2rem); }
+.owner-portal-sidebar .property-menu { grid-column: 1 / -1; }
+.property-menu details { margin-left: 0.5rem; border-top: 1px solid #ffffff26; }
+.property-menu summary { padding: 0.75rem 0.25rem; cursor: pointer; font-size: 0.9rem; }
+.property-menu details[open] summary { color: #a8ead8; }
+.property-menu a {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  gap: 2px 4px;
+  min-height: 42px;
+  padding: 6px;
+  color: inherit;
+  font-size: 0.84rem;
+  text-decoration: none;
+  border-radius: 6px;
+}
+.property-menu a:hover, .property-menu a:focus-visible { background: #ffffff20; }
+.property-menu small { grid-column: 1 / -1; color: #c5dad6; font-size: 0.74rem; }
+.property-menu details > small { display: block; padding: 8px 6px 12px; }
