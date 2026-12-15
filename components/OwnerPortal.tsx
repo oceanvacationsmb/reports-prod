@@ -4,7 +4,7 @@ import { PropertyMenu } from "./PropertyMenu";
 import type { PropertyLinks } from "@/lib/property-links";
 import { styleReportTables } from "@/lib/reporting/sanitize";
 import { PortalNotifications } from "@/components/PortalNotifications";
-import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { Fragment, useEffect, useId, useMemo, useRef, useState } from "react";
 import type { MouseEvent } from "react";
 import { CalendarDays, ChartNoAxesCombined, ChevronDown, ChevronLeft, ChevronRight, Download, FileText, House, LogOut, Mail, Menu, Moon, Printer, X } from "lucide-react";
 import type { SessionUser } from "@/lib/types";
@@ -459,12 +459,16 @@ export function OwnerPortal({ user, readOnlyOwnerId }: { user: SessionUser; read
           </button>}
           <nav className="dashboard-navigation" aria-label="Owner portal">
             {portalViews.filter(([key]) => (!readOnlyOwnerId || (key !== "stay" && key !== "message")) &&
-              (key !== "1099" || (data && !data.owner.hide1099))).map(([key, label, Icon]) => <div key={key} className={`dashboard-nav-group${key === "stay" ? " owner-nav-divider" : ""}`}>
-              <button type="button" className={view === key ? "active" : ""} aria-current={view === key ? "page" : undefined}
-                onClick={() => navigate(key)}><Icon size={18} /><span>{label}</span></button>
-            </div>)}
-            {!readOnlyOwnerId && user.role === "owner" && data?.propertyLinks?.length ?
-              <PropertyMenu properties={data.propertyLinks} /> : null}
+              (key !== "1099" || (data && !data.owner.hide1099))).map(([key, label, Icon]) => (
+                <Fragment key={key}>
+                  <div className={`dashboard-nav-group${key === "stay" ? " owner-nav-divider" : ""}`}>
+                    <button type="button" className={view === key ? "active" : ""} aria-current={view === key ? "page" : undefined}
+                      onClick={() => navigate(key)}><Icon size={18} /><span>{label}</span></button>
+                  </div>
+                  {key === "statements" && !readOnlyOwnerId && user.role === "owner" && data?.propertyLinks?.length ?
+                    <PropertyMenu properties={data.propertyLinks} /> : null}
+                </Fragment>
+              ))}
           </nav>
           {!readOnlyOwnerId && <button className="logout-button" type="button" onClick={logout}><LogOut size={18} /><span>Sign Out</span></button>}
         </aside>
