@@ -5,6 +5,8 @@ type Score = [display: string, reviews: number, source?: "external"];
 type Listing = {
   key: string;
   title: string;
+  bluepillow?: { id: string; score?: Score };
+  vio?: { id: number; score?: Score };
   guesty: string;
   airbnb: string;
   vrbo: number;
@@ -21,6 +23,8 @@ const checked = "2026-12-15";
 const listings: Listing[] = [
   {
     key: "MB - 4765", title: "4765",
+    bluepillow: { id: "68125c9f1a0d3c624bffe78f", score: ["10.0/10", 1] },
+    vio: { id: 91319671, score: ["9.9/10", 141] },
     guesty: "68db1a857335e2001983e6d5", airbnb: "766876459045678268",
     vrbo: 3206502, expedia: 90762433,
     google: "ChkQl8nFkuq_8KAJGg0vZy8xMW1zOXIxdjI4EAI",
@@ -29,6 +33,8 @@ const listings: Listing[] = [
   },
   {
     key: "MB - 2000", title: "2000",
+    bluepillow: { id: "68125c9f1a0d3c624bffe792" },
+    vio: { id: 116977319 },
     guesty: "68db1a8a7335e2001983e8be", airbnb: "771759241241911457",
     vrbo: 3206554, expedia: 90762706,
     google: "ChkQ4__w44eE6bRRGg0vZy8xMXo2bTNidHpyEAI",
@@ -45,6 +51,7 @@ const listings: Listing[] = [
   },
   {
     key: "MB - 7500", title: "7500",
+    bluepillow: { id: "68125c9f1a0d3c624bffe790", score: ["8.0/10", 4] },
     guesty: "68db1a8377268a002104280b", airbnb: "766827435246995384",
     vrbo: 3206533, expedia: 90762586,
     google: "ChkQjfT2u-ye2dkcGg0vZy8xMXkzel9yODloEAI",
@@ -80,6 +87,12 @@ function linksFor(item: Listing) {
   ];
   if (item.googleDirect) links.push({ channel: "Google · Direct booking",
     url: `https://www.google.com/travel/hotels/entity/${item.googleDirect}` });
+  links.push({ channel: "Travelocity", score: item.groupScore,
+    url: `https://www.travelocity.com/Hotel.h${item.expedia}.Hotel-Information` });
+  if (item.bluepillow) links.push({ channel: "Bluepillow", score: item.bluepillow.score,
+    url: `https://www.bluepillow.com/search/${item.bluepillow.id}?dest=bpex&cat=Apartment&p_id=589dff337c00cb10c8dae765&language=en` });
+  if (item.vio) links.push({ channel: "Vio", score: item.vio.score,
+    url: `https://www.vio.com/Hotel/Search?hotelId=${item.vio.id}&openHotelDetails=1` });
   return { title: item.title, checked, links };
 }
 

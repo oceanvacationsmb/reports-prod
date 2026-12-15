@@ -25,8 +25,13 @@ it("includes verified direct listings, separate Google pages and optional scores
   assert.deepEqual(properties.map(p => p.title).sort(), ["2000", "204-2D", "4765", "5112", "5113", "7500"]);
   const hosts = ["www.airbnb.com", "www.vrbo.com", "www.expedia.com", "www.google.com", "oceanvacationsmb.guestybookings.com"];
   for (const property of properties) {
-    assert.deepEqual(property.links.map(link => new URL(link.url).hostname),
-      property.title === "5113" ? [...hosts, "www.google.com"] : hosts);
+    const expected = [...hosts];
+    if (property.title === "5113") expected.push("www.google.com");
+    expected.push("www.travelocity.com");
+    if (["2000", "4765", "7500"].includes(property.title)) expected.push("www.bluepillow.com");
+    if (["2000", "4765"].includes(property.title)) expected.push("www.vio.com");
+    assert.deepEqual(property.links.map(link => new URL(link.url).hostname), expected);
+    assert.deepEqual(property.links.find(link => link.channel === "Travelocity")?.score, property.links[2].score);
     assert.ok(property.links.slice(0, 4).every(link => link.score));
     assert.equal(property.links[4].score, undefined);
     assert.ok(!("more" in property));
