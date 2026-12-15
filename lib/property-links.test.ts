@@ -23,14 +23,17 @@ it("restricts the pilot to GHO's own session and assigned units", () => {
 it("includes verified direct listings, separate Google pages and optional scores", () => {
   const properties = ownerPropertyLinks(user, portal);
   assert.deepEqual(properties.map(p => p.title).sort(), ["2000", "204-2D", "4765", "5112", "5113", "7500"]);
-  const links = properties.flatMap(item => [...item.links, ...item.more]);
-  assert.equal(links.length, 132);
-  assert.deepEqual(properties.filter(p => p.links.some(link => link.channel === "Bluepillow")).map(p => p.title),
-    ["2000", "4765", "7500"]);
-  assert.ok(properties.every(p => p.more.length === 13));
+  const hosts = ["www.airbnb.com", "www.vrbo.com", "www.expedia.com", "www.google.com", "oceanvacationsmb.guestybookings.com"];
+  for (const property of properties) {
+    assert.deepEqual(property.links.map(link => new URL(link.url).hostname),
+      property.title === "5113" ? [...hosts, "www.google.com"] : hosts);
+    assert.ok(property.links.slice(0, 4).every(link => link.score));
+    assert.equal(property.links[4].score, undefined);
+    assert.ok(!("more" in property));
+  }
+  const links = properties.flatMap(item => item.links);
   assert.ok(links.every(link => !link.url.includes("begin=")));
   assert.equal(new Set(links.map(item => item.url)).size, links.length);
-  assert.equal(links.filter(item => item.channel === "Vio").length, 2);
   assert.equal(links.filter(item => item.url.startsWith("https://www.google.com/travel/hotels/entity/")).length, 7);
   assert.equal(links.find(item => item.channel === "Google · Direct booking")?.score, undefined);
   assert.ok(links.every(item => item.url.startsWith("https://")));
