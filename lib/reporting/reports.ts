@@ -1,7 +1,7 @@
 import { explainNetAccommodation, inlineSavedNetExplanation, stripStatementOverview } from "@/lib/reporting/sanitize";
 import { hasFullYearPropertyProgress, ownerGrossSummaryVisible, ownerReservationGrossVisible } from "@/lib/owner-report-visibility";
 import crypto from "crypto";
-import { ownerSchedule } from "@/lib/reporting/owner-schedule";
+import { isMike20427, isMikePestRange, ownerSchedule } from "@/lib/reporting/owner-schedule";
 import type { AppSettings, CalculatedReservation, ExpenseLike, NormalizedReservation, OwnerLike, PropertyLike, ReportKey } from "@/lib/types";
 import { calculateReservation, pmcPercent } from "@/lib/reporting/formulas";
 import { griAssignedProperties, ownerPortalProperties, reportPropertyChoices, sameProperty } from "@/lib/reporting/report-options";
@@ -254,10 +254,15 @@ function overlaps(startA: string, endA: string, startB: string, endB: string) {
 }
 
 export function recurringExpenses(owner: OwnerLike, startDate: string, endDate: string, applyStatementOverrides = false) {
+  return recurringResult(owner, startDate, endDate, applyStatementOverrides).lines;
+}
+
+function recurringResult(owner: OwnerLike, startDate: string, endDate: string, applyStatementOverrides: boolean) {
   const { startMonth, ranges } = ownerSchedule(owner);
+  const omittedMonths = new Set<number>();
   if (startMonth && startDate < `${startMonth}-01`) {
     startDate = `${startMonth}-01`;
-    if (startDate > endDate) return [];
+    if (startDate > endDate) return { lines: [], omittedMonths };
   }
   const charges: ExpenseLike[] = [];
   const start = parseDate(startDate);
@@ -352,7 +357,19 @@ export function recurringExpenses(owner: OwnerLike, startDate: string, endDate: 
     }
   }
 
-  if (!applyStatementOverrides) return charges;
+  // Keep the original rule indices and dated override keys. A deleted monthly service
+  // must not suppress the remaining dated service, and vice versa.
+  const mike = isMike20427(owner.name);
+  const monthly = new Set<number>();
+  const dated = new Set<ExpenseLike>();
+  function track(line: ExpenseLike, source: string) {
+    if (mike && line.year === 2026 && line.amount === 45 && line.type.trim().toLowerCase() === "pest control") {
+      const [kind, index] = source.split(":");
+      if (kind === "monthlyRecurringCharges") monthly.add(line.month);
+      if (kind === "dateRangeRecurringCharges" && isMikePestRange(ranges[Number(index)])) dated.add(line);
+    }
+    return line;
+  }
 
   const rules = {
     recurringCharges: owner.recurringCharges || [],
@@ -361,6 +378,7 @@ export function recurringExpenses(owner: OwnerLike, startDate: string, endDate: 
     dateRangeRecurringCharges: ranges
   };
   const adjusted = charges.flatMap((charge) => {
+    if (!applyStatementOverrides) return [track(charge, charge._id!)];
     const [kind, index] = charge._id!.split(":");
     const items = rules[kind as keyof typeof rules];
     const signature = (item: (typeof items)[number]) => JSON.stringify([
@@ -373,15 +391,44 @@ export function recurringExpenses(owner: OwnerLike, startDate: string, endDate: 
     const key = `${charge.year}-${charge.month}-${hash}`;
     const adjustment = owner.recurringStatementOverrides?.[key];
     if (adjustment?.deleted) return [];
-    return [{
+    return [track({
       ...charge,
       _id: `recurring:${key}`,
       type: adjustment?.type ?? charge.type,
       amount: adjustment?.amount ?? charge.amount,
       notes: adjustment?.notes ?? charge.notes
-    }];
+    }, charge._id!)];
   });
-  return recurringMonths.length === 1 ? creditedRecurring(owner.name, year, month, adjusted) : adjusted;
+  const unique = adjusted.filter(line => {
+    if (!dated.has(line) || !monthly.has(line.month)) return true;
+    omittedMonths.add(line.month);
+    return false;
+  });
+  const lines = applyStatementOverrides && recurringMonths.length === 1
+    ? creditedRecurring(owner.name, year, month, unique) : unique;
+  return { lines, omittedMonths };
+}
+
+// Reconcile only the existing owner credits that offset this exact duplicate.
+// Work on report copies so the saved expense, ACH history and locked copies stay intact.
+function reconcilePestCredits(owner: OwnerLike, expenses: ExpenseLike[], applyOverrides: boolean) {
+  if (!isMike20427(owner.name)) return expenses;
+  const matched = expenses.filter(expense => {
+    if (expense.year !== 2026 || expense.month < 7 || expense.month > 11 ||
+        expense.property.trim().toLowerCase() !== "owner" || expense.type.trim().toLowerCase() !== "credit" ||
+        !/^owner credit for verified 2026 net ACH overpayment\b/i.test(expense.notes?.trim() ?? "") ||
+        !(expense.amount === -45 || (expense.month === 10 && expense.amount === -145))) return false;
+    return true;
+  });
+  return expenses.flatMap(expense => {
+    if (!matched.includes(expense) || matched.filter(line => line.month === expense.month).length !== 1) return [expense];
+    const period = periodFromRequest({ reportKey: "statement", year: expense.year, month: expense.month });
+    if (!recurringResult(owner, period.startDate, period.endDate, applyOverrides).omittedMonths.has(expense.month))
+      return [expense];
+    if (expense.amount === -45) return [];
+    return [{ ...expense, _id: undefined, amount: expense.amount + 45,
+      notes: "Remaining owner credit after removing duplicate $45 pest control charge" }];
+  });
 }
 
 function matchesGriListing(listing: string, selectedProperty: string) {
@@ -2151,6 +2198,7 @@ export function buildOwnerReport(
   const locksByMonth = new Map((request.lockedMonths ?? [])
     .filter(lock => lock.year === yearKey && (!request.property || request.property === "all"))
     .map(lock => [lock.month, creditedLock(owner.name, lock)]));
+  if (!request.recurringOverride) rawExpenses = reconcilePestCredits(owner, rawExpenses, true);
   const monthlyResults = new Map<number, Record<string, number | string>>();
   function monthlyResult(month: number) {
     const previous = monthlyResults.get(month);
@@ -2991,7 +3039,7 @@ function incomeRowsForPeriod(
         reportRequest
       )
     );
-    const ownerExpenses = filterExpenses(expensesByOwner.get(ownerId) || [], reportRequest, startDate, endDate);
+    const ownerExpenses = filterExpenses(reconcilePestCredits(owner, expensesByOwner.get(ownerId) || [], false), reportRequest, startDate, endDate);
     const recurring = adminRecurringForPeriod(owner, request).filter((charge) =>
       !managed || (charge.month >= managed.firstMonth && charge.month <= managed.lastMonth));
     const ownerTotals = adminIncomeTotals(owner, calculatedRows, ownerExpenses, recurring, properties);
@@ -3099,7 +3147,7 @@ export function buildSummaryReport(
     const end = managed && managed.endDate < period.endDate ? managed.endDate : period.endDate;
     const calculated = calculateRows(filterRows(reservationsByOwner.get(ownerId) || [], request, start, end), owner, settings, request);
     const reportRows = request.summaryView === "ach" ? cleanCanceledRows(calculated) : calculated;
-    const expenses = filterExpenses(expensesByOwner.get(ownerId) || [], request, start, end);
+    const expenses = filterExpenses(reconcilePestCredits(owner, expensesByOwner.get(ownerId) || [], request.summaryView === "ach"), request, start, end);
     const recurring = start > end ? [] : recurringExpenses(owner, start, end, request.summaryView === "ach");
     const ownerStayRows = reportRows.filter((row) => row.isOwnerStay);
     const ownerStayTotal = ownerStayRows.reduce((sum, row) => sum + ownerStayCharge(row), 0);

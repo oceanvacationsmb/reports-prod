@@ -31,3 +31,13 @@ export function managedForAccountantYear(owner: Pick<OwnerSchedule, "name" | "ma
   if (year === 2026 && /^120[\s-]*14(?:\s|-|$)/i.test(owner.name.trim())) return false;
   return !start || start <= year + "-12";
 }
+
+// Mike's historical monthly service was also entered as a finite July–November rule.
+export function isMike20427(name: string) {
+  return name.toLowerCase().replace(/[^a-z0-9]/g, "") === "20427mike";
+}
+
+export function isMikePestRange(charge: DateRangeCharge) {
+  return charge.schedule !== "annual" && charge.startDate === "2026-07-01" && charge.endDate === "2026-11-30" &&
+    charge.label.trim().toLowerCase() === "pest control" && Number(charge.amount) === 45;
+}

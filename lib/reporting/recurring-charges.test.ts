@@ -69,3 +69,40 @@ test("120-14 starts in January 2027 and bills one pool rate per month", () => {
     }
   }
 });
+
+const mike: OwnerLike = {
+  name: "204-27 - Mike",
+  type: "payout",
+  properties: ["NMB - 204-27N"],
+  monthlyRecurringCharges: [{ month: 1, label: "Pest Control", amount: 45 }],
+  dateRangeRecurringCharges: [
+    ...owner.dateRangeRecurringCharges!.map(line => line.label === "Landscaping" && line.amount === 45
+      ? { ...line, amount: 0 } : line),
+    { label: "Pest Control", amount: 45, startDate: "2026-07-01", endDate: "2026-11-30", schedule: "monthly" }
+  ]
+};
+
+test("204-27 bills one pest service during the 2026 overlap and keeps seasonal rates", () => {
+  for (const schedule of ["monthly", undefined] as const) {
+    const account = { ...mike, dateRangeRecurringCharges: mike.dateRangeRecurringCharges!.map(line =>
+      line.label === "Pest Control" ? { ...line, schedule } : line) };
+    for (const month of [7, 8, 9, 10, 11, 12]) {
+      const start = "2026-" + String(month).padStart(2, "0") + "-01";
+      const lines = recurringExpenses(account, start, start, true);
+      assert.deepEqual(lines.filter(line => line.type === "Pest Control").map(line => line.amount), [45]);
+      assert.equal(lines.reduce((sum, line) => sum + line.amount, 0), month <= 10 ? 385 : 195);
+    }
+    const year = recurringExpenses(account, "2026-07-01", "2026-12-31", true);
+    assert.equal(year.reduce((sum, line) => sum + line.amount, 0), 1930);
+  }
+});
+
+test("keeps other owners, different services and the only active pest rule intact", () => {
+  const october = (account: OwnerLike) => recurringExpenses(account, "2026-10-01", "2026-10-31", true);
+  assert.equal(october({ ...mike, name: "Another owner" }).length, 4);
+  assert.equal(october({ ...mike, monthlyRecurringCharges: [] }).length, 3);
+  assert.equal(october({ ...mike, monthlyRecurringCharges: [{ month: 1, label: "Other service", amount: 45 }] }).length, 4);
+  const monthly = october(mike).find(row => row.notes === "Monthly recurring charge")!;
+  const overrides = { [monthly._id!.slice("recurring:".length)]: { deleted: true } };
+  assert.equal(october({ ...mike, recurringStatementOverrides: overrides }).filter(line => line.type === "Pest Control").length, 1);
+});

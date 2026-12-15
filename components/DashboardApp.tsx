@@ -44,7 +44,7 @@ import { Closeouts } from "@/components/Closeouts";
 import { LegacyReportArchive } from "@/components/LegacyReportArchive";
 import { AnnualDocuments } from "@/components/AnnualDocuments";
 import { EranCleaningPaymentControl } from "@/components/EranCleaningPayment";
-import { ownerSchedule } from "@/lib/reporting/owner-schedule";
+import { isMike20427, isMikePestRange, ownerSchedule } from "@/lib/reporting/owner-schedule";
 import type { CleaningPaymentSplit } from "@/lib/eran-cleaning";
 import { OwnerPasswordCopy } from "@/components/OwnerPasswordCopy";
 import { OwnerMessenger } from "@/components/OwnerMessenger";
@@ -3092,6 +3092,9 @@ export function DashboardApp({ user }: { user: SessionUser }) {
                       Add
                     </button>
                   </div>
+                  {isMike20427(ownerForm.name) && parseFormArray<import("@/lib/types").DateRangeCharge>(ownerForm.dateRangeRecurringCharges).some(isMikePestRange) && (
+                    <p>When the monthly $45 pest charge applies, statements skip the overlapping July–November 2026 rule and reduce any matching duplicate-charge credit by $45.</p>
+                  )}
                   {parseFormArray<{ startDate?: string; endDate?: string; label?: string; amount?: number | string; schedule?: "monthly" | "annual" }>(ownerForm.dateRangeRecurringCharges).map((charge, index) => (
                     <div className="charge-row" key={`range-${index}`}>
                       <details>
@@ -3552,7 +3555,7 @@ export function DashboardApp({ user }: { user: SessionUser }) {
               <span>{emailDraft.accountant ? "Accountant" : "Email owner"}</span>
               <h2>{emailDraft.reportLink ? "Send statement" : "Send annual summaries"}</h2>
             </div>
-            {emailDraft.accountant && <p>One PDF includes all eligible owners' net summaries for {reportForm.year}. Both accountant and company test copies contain full SSNs and EINs. For a test, enter {testEmail}. Changes apply to this email only. Preview sends go only to the company inbox.</p>}
+            {emailDraft.accountant && <p>One PDF includes all eligible owners&apos; net summaries for {reportForm.year}. Both accountant and company test copies contain full SSNs and EINs. For a test, enter {testEmail}. Changes apply to this email only. Preview sends go only to the company inbox.</p>}
             {emailDraft.accountant && <details open>
               <summary>{accountantOwners.length} owners including {accountantOwners.filter(owner => owner.archived).length} inactive</summary>
               <ul style={{ maxHeight: "12rem", overflowY: "auto" }}>{accountantOwners.map(owner => <li key={owner._id}>{owner.archived && <strong>Inactive - </strong>}{owner.name} ({annualOwnerDisplayName(owner)}) - {owner.w9TinType && owner.w9TinLast4

@@ -1,15 +1,32 @@
 import { forStatement, type AnnualAchEntry } from "./annual-source-import";
 import { formatMoney, savedMonthlyAmount } from "./reports";
 
+// Compare the exact cents rendered by the master, including half-cent ties.
+// For example, 4733.775 * 100 falls just below 473377.5 in binary.
+const cents = (value: unknown) => {
+  if ((typeof value !== "number" && typeof value !== "string") ||
+      !String(value).trim() || !Number.isFinite(Number(value))) return NaN;
+  return Number(formatMoney(Number(value)).replace(/[$,.]/g, ""));
+};
+
+export function checkMikeReconciliation(payout: unknown, entries: AnnualAchEntry[], month: number) {
+  // Signed cents from the 20427 ledger. Only check completed periods, never use
+  // these amounts to calculate charges or to treat planned ACH as processed.
+  const ledger: Record<number, number> = { 7: 2041894, 8: 1006184, 9: 437316, 10: -143500 };
+  const recorded = processedNet(entries, 2026, month);
+  const expected = recorded ?? ledger[month];
+  if (expected !== undefined && expected !== cents(payout))
+    return "Review Mike’s recurring charges and owner credits. The statement differs from the recorded ACH.";
+}
+
+function processedNet(entries: AnnualAchEntry[], year: number, month: number) {
+  const payments = entries.filter(e => !e.pending && !e.returned && !e.cleaningSplit && forStatement(e, year, month));
+  const paid = payments.reduce((sum, e) => sum + (e.kind === "draft" ? -1 : 1) * e.amount, 0);
+  return payments.length ? paid : undefined;
+}
+
 export function checkStatementCopy(html: string, summary: Record<string, number | string>, draft: boolean,
   entries: AnnualAchEntry[], year: number, month: number) {
-  // Compare the exact cents rendered by the master, including half-cent ties.
-  // For example, 4733.775 * 100 falls just below 473377.5 in binary.
-  const cents = (value: unknown) => {
-    if ((typeof value !== "number" && typeof value !== "string") ||
-        !String(value).trim() || !Number.isFinite(Number(value))) return NaN;
-    return Number(formatMoney(Number(value)).replace(/[$,.]/g, ""));
-  };
   const expected = cents(draft ? summary.draftDue ?? summary.ownerPayout : summary.ownerPayout);
   if (!Number.isSafeInteger(expected) || cents(savedMonthlyAmount(html)) !== expected)
     return "Cannot verify the monthly payout or draft against the Statement.";
@@ -26,8 +43,7 @@ export function checkStatementCopy(html: string, summary: Record<string, number 
   }
   if (!draft && /Projected Gross Revenue|Gross Rental So Far|<dt>Gross Payout<\/dt>/i.test(html))
     return "Owner copy includes restricted gross figures.";
-  const payments = entries.filter(e => !e.pending && !e.returned && !e.cleaningSplit && forStatement(e, year, month));
-  const paid = payments.reduce((sum, e) => sum + (e.kind === "draft" ? -1 : 1) * e.amount, 0);
-  if (payments.length && paid !== (draft ? -expected : expected))
+  const paid = processedNet(entries, year, month);
+  if (paid !== undefined && paid !== (draft ? -expected : expected))
     return "Review confirmed ACH against the statement and any approved credits before delivery.";
 }

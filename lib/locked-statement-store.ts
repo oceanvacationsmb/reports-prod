@@ -1,3 +1,6 @@
+import { isMike20427 } from "./reporting/owner-schedule";
+import { checkMikeReconciliation } from "./reporting/statement-review";
+import { loadAnnualAchEntries } from "./server-annual-ach";
 import { creditedCopy, creditedLock } from "./reporting/approved-closeouts";
 import { connectDb } from "@/lib/db";
 import { asPlain } from "@/lib/http";
@@ -252,6 +255,12 @@ async function computeStatement(ownerId: string, year: number, month: number, re
     },
     asPlain(properties) as PropertyLike[]
   );
+  if (isMike20427(owner.name) && year === 2026 && month >= 7 && month <= 12 &&
+      !lockedMonths.some(lock => lock.month === month)) {
+    const entries = await loadAnnualAchEntries(year, [{ ...owner, _id: ownerId }]);
+    const problem = checkMikeReconciliation(report.summary.ownerPayout, entries[ownerId] || [], month);
+    if (problem) throw httpError(problem, 409);
+  }
   const recurring = recurringOverride
     ? recurringOverride.map((line) => ({ label: line.label, amount: cents(line.amount), property: line.property || "Recurring" }))
     : recurringExpenses(owner, period.startDate, period.endDate, true).map((expense) => ({

@@ -4,7 +4,7 @@ import { PDFArray, PDFRawStream, decodePDFRawStream, PDFDocument as AccountantDo
 import { ownerGrossSummaryVisible, ownerReportVisibility } from "@/lib/owner-report-visibility";
 import { annualPaymentReceiptHtml } from "./annual-payment-receipt";
 import assert from "node:assert/strict";
-import { checkStatementCopy } from "./statement-review";
+import { checkMikeReconciliation, checkStatementCopy } from "./statement-review";
 import { frozenStatementHtml } from "./reports";
 import { describe, it } from "node:test";
 
@@ -1440,4 +1440,59 @@ it("includes inactive owners by owner ID and statement year even when the active
   for (const name of ["Eran Maron", "120-14 - Lora Sullins", "All Properties"]) {
     assert.ok(!accountantOwnerIncluded({ ...former, name }, 2026, statements, [payment]));
   }
+});
+
+it("204-27 reconciles statements and ACH instructions to the July–October ledger and November–December plan", () => {
+  const property = "NMB - 204-27N";
+  const owner: OwnerLike = {
+    _id: "mike", name: "204-27 - Mike", properties: [property], type: "payout", percent: 0.12,
+    cleaningFee: 675, managementStartMonth: "2026-07",
+    monthlyRecurringCharges: [{ month: 1, label: "Pest Control", amount: 45 }],
+    dateRangeRecurringCharges: [
+      { label: "Pest Control", amount: 45, startDate: "2026-07-01", endDate: "2026-11-30", schedule: "monthly" },
+      { label: "Pool Cleaning", amount: 250, startDate: "2026-03-01", endDate: "2026-10-31", schedule: "annual" },
+      { label: "Pool Cleaning", amount: 150, startDate: "2026-11-01", endDate: "2027-02-28", schedule: "annual" },
+      { label: "Landscaping", amount: 90, startDate: "2026-04-01", endDate: "2026-10-31", schedule: "annual" }
+    ]
+  };
+  const stays: NormalizedReservation[] = [];
+  const expenses: import("@/lib/types").ExpenseLike[] = [];
+  for (const [month, rent, repair, credit, expected] of [
+    [7, 23640.84, 0, 45, 20418.94], [8, 11968, 85, 45, 10061.84],
+    [9, 5532, 110, 45, 4373.16], [10, 0, 475, 145, -1435],
+    [11, 1747.55, 0, 0, 1342.84], [12, 0, 0, 0, -195]
+  ]) {
+    const row = reservation(property, rent, "2026-" + String(month).padStart(2, "0") + "-12", month);
+    if (rent) stays.push(row);
+    if (month === 10) stays.push({ ...row, guestName: "Owner Stay", manualAmountDue: 675 });
+    const base = { year: 2026, month, ownerId: "mike" };
+    if (repair) expenses.push({ ...base, property, type: "Repair", amount: repair });
+    if (credit) expenses.push({ ...base, property: "OWNER", type: "Credit", amount: -credit,
+      notes: "Owner credit for verified 2026 net ACH overpayment" });
+    const original = structuredClone(expenses);
+    const report = buildOwnerReport(owner, stays, expenses, settings,
+      { ...base, reportKey: "statement", calculationSource: "reports", lockedMonths: [] });
+    assert.equal(report.summary.recurringCharges, month <= 10 ? 385 : 195);
+    assert.equal(Number(Number(report.summary.ownerPayout).toFixed(2)), expected, "month " + month);
+    const ach = buildSummaryReport([owner], new Map([["mike", stays]]), new Map([["mike", expenses]]),
+      settings, { reportKey: "summary", summaryView: "ach", year: 2026, month });
+    assert.deepEqual(ach.instructions?.map(line => [line.kind, line.amount]),
+      [[expected < 0 ? "draft" : "payout", Math.round(Math.abs(expected) * 100)]]);
+    assert.deepEqual(expenses, original);
+  }
+  const annual = buildOwnerReport(owner, stays, expenses, settings,
+    { reportKey: "statement", year: 2026, calculationSource: "reports", lockedMonths: [] });
+  assert.equal(Number(Number(annual.summary.ownerPayout).toFixed(2)), 34566.78);
+});
+
+
+it("checks Mike’s signed cents against processed ACH and ignores pending, returned and unrelated payments", () => {
+  const draft = { kind: "draft" as const, statementPeriod: "2026-10", timestamp: 0, date: "", pending: false, amount: 143500 };
+  assert.equal(checkMikeReconciliation(-1435, [draft], 10), undefined);
+  assert.ok(checkMikeReconciliation(-1435.01, [draft], 10));
+  assert.ok(checkMikeReconciliation(-1435, [{ ...draft, amount: 143501 }], 10));
+  assert.ok(checkMikeReconciliation(4418.16, [], 9));
+  assert.equal(checkMikeReconciliation(4373.16, [], 9), undefined);
+  assert.equal(checkMikeReconciliation(1342.84, [draft, { ...draft, statementPeriod: "2026-11", pending: true },
+    { ...draft, statementPeriod: "2026-11", returned: "returned" }], 11), undefined);
 });
