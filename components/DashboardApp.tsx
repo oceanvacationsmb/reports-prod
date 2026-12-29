@@ -19,6 +19,7 @@ import {
   BarChart3,
   Building2,
   CircleDollarSign,
+  CalendarPlus,
   Eye,
   FileArchive,
   Home,
@@ -2297,7 +2298,7 @@ export function DashboardApp({ user }: { user: SessionUser }) {
       links: [["simpleReports", "GRI"], ["saved", "Saved"]] }
   ];
   return (
-    <main className="app-shell admin-workspace" onKeyDown={(event) => {
+    <main className="app-shell admin-workspace" data-admin-layout={isAdmin ? "compact" : undefined} onKeyDown={(event) => {
       if (event.key === "Escape" && mobileNavOpen) {
         setMobileNavOpen(false);
         mobileMenuButton.current?.focus();
@@ -2314,10 +2315,13 @@ export function DashboardApp({ user }: { user: SessionUser }) {
       </div>}
       <aside id="admin-dashboard-menu" data-mobile-open={isAdmin ? mobileNavOpen : undefined}
         className={isAdmin ? "side-nav admin-side-nav compact-dashboard-nav" : "side-nav"}>
+        <div className="admin-brand-row">
         <button className="nav-brand dashboard-home" type="button" onClick={() => selectDashboardPage(null)} aria-label="Dashboard home">
           <Home size={22} />
           <span>Hi {user.managedAdmin ? user.displayName : "Ocean Vacations"}</span>
         </button>
+        {isAdmin && <PortalNotifications />}
+        </div>
         <nav className="dashboard-navigation" aria-label="Dashboard">
           {navSections.map(({ key, label, icon: Icon, active, links }) => (
             <Fragment key={key}>
@@ -2338,7 +2342,8 @@ export function DashboardApp({ user }: { user: SessionUser }) {
                     const reportKey = link === "summary" ? "summary" : link === "annual1099" ? "1099" : link === "reports" ? "statement" : null;
                     const selected = reportKey ? tab === "reports" && reportForm.reportKey === reportKey : tab === link;
                     return (
-                      <button type="button" key={link} className={selected ? "active" : ""} aria-current={selected ? "page" : undefined}
+                      <Fragment key={link}>
+                      <button type="button" className={selected ? "active" : ""} aria-current={selected ? "page" : undefined}
                         onClick={() => {
                           if (reportKey) {
                             const activeOwner = reportKey !== "1099" && owners.some((owner) => owner._id === selectedOwnerId && owner.archived) ? "" : selectedOwnerId;
@@ -2367,6 +2372,8 @@ export function DashboardApp({ user }: { user: SessionUser }) {
                         }}>
                         {title}
                       </button>
+                      {isAdmin && key === "settings" && link === "owners" && <Link href="/dashboard/owner-mode" className="dashboard-nav-link"><ArrowLeftRight size={16} /> Owner Mode</Link>}
+                      </Fragment>
                     );
                   })}
                   {key === "settings" && (
@@ -2402,14 +2409,11 @@ export function DashboardApp({ user }: { user: SessionUser }) {
       </aside>
 
       <div className="admin-dashboard-content">
-      {isAdmin && <div className="owner-mode-controls">
-        <Link href="/dashboard/owner-mode" className="secondary-action"><ArrowLeftRight size={16} /> Owner Mode</Link>
-      </div>}
-      {isAdmin && <PortalNotifications />}
       {isAdmin && !tab && <AdminReminders adminId={user.id}
         showEran={visibleOwners.some((owner) => /^eran maron$/i.test(owner.name.trim()))}
         onOpenRequests={() => selectDashboardPage("messenger")} />}
       {tab && <section className={tab === "reports" ? "workspace statement-workspace" : "workspace"}>
+        <div className="admin-page-toolbar">
         <header className={isAdmin ? "topbar admin-section-topbar" : "topbar"} hidden={!isAdmin && statementPickerActive}>
           <div>
             {!isAdmin && <span>Owner workspace</span>}
@@ -2487,6 +2491,7 @@ export function DashboardApp({ user }: { user: SessionUser }) {
               }} /> Show archived properties
             </label>}
           </div>
+        </div>
 
         {(notice || error) && (
           <div className={`message${error ? " error" : ""}${tab === "reports" ? " statement-toast" : ""}`} role={error ? "alert" : "status"}>
@@ -2552,13 +2557,13 @@ export function DashboardApp({ user }: { user: SessionUser }) {
                     </select>
                   </label>
                   <div className="statement-owner-navigation">
-                    <button type="button" className="secondary-action" disabled={statementOwnerIndex < 1}
+                    <button type="button" className="secondary-action" aria-label="Previous Owner" title="Previous Owner" disabled={statementOwnerIndex < 1}
                       onClick={() => chooseStatementOwner(reportOwners[statementOwnerIndex - 1]._id)}>
-                      <ArrowLeft size={16} /> Previous Owner
+                      <ArrowLeft size={16} /><span className="statement-navigation-label"> Previous Owner</span>
                     </button>
-                    <button type="button" className="secondary-action" disabled={(!adminAnnual && statementOwnerIndex < 0) || statementOwnerIndex >= reportOwners.length - 1}
+                    <button type="button" className="secondary-action" aria-label="Next Owner" title="Next Owner" disabled={(!adminAnnual && statementOwnerIndex < 0) || statementOwnerIndex >= reportOwners.length - 1}
                       onClick={() => chooseStatementOwner(reportOwners[statementOwnerIndex + 1]._id)}>
-                      <ArrowRight size={16} /> Next Owner
+                      <ArrowRight size={16} /><span className="statement-navigation-label"> Next Owner</span>
                     </button>
                   </div>
                   {adminAnnual && <label className="annual-archive-toggle">
@@ -2585,7 +2590,7 @@ export function DashboardApp({ user }: { user: SessionUser }) {
                     <input type="date" value={reportForm.endDate} onChange={(event) => setReportForm({ ...reportForm, endDate: event.target.value })} required />
                   </label>
                 </>
-              ) : !adminAnnual && <label>
+              ) : !adminAnnual && <label className={statementActive ? "statement-period-control" : undefined}>
                 Month
                 <select
                   value={reportRequiresFullYear ? "full-year" : reportForm.month}
@@ -2615,7 +2620,7 @@ export function DashboardApp({ user }: { user: SessionUser }) {
                     onClick={() => stepStatementPeriod(1)} disabled={Number(reportForm.month) === 12 && Number(reportForm.year) === reportYearOptions.at(-1)}><ArrowRight size={16} /></button>
                 </div>}
               </label>}
-              {!reportUsesDateRange && <label>
+              {!reportUsesDateRange && <label className={statementActive ? "statement-period-control" : undefined}>
                 Year
                 <select value={reportForm.year} onChange={(event) => {
                   const year = event.target.value;
@@ -2681,12 +2686,11 @@ export function DashboardApp({ user }: { user: SessionUser }) {
               {statementActive ? (
                 <>
                   <div className="statement-quick-actions statement-action-row" role="group" aria-label="Statement actions">
-                    <button type="button" className="secondary-action" disabled={!selectedOwnerId || busy === "report"} onClick={() => openExpenseDialog()}><Plus size={16} /> Add Expense</button>
-                    <button type="button" className="secondary-action" disabled={!currentReport || selectionChanged || busy === "report" || Boolean(permanentShareId())} onClick={openMissingReservation}><Plus size={16} /> Add Reservation</button>
-                    <button type="button" className="secondary-action statement-action-divider" disabled={!currentReport || selectionChanged || !!busy} onClick={downloadPdf}><Download size={16} /> Download Statement</button>
-                    <button type="button" className="secondary-action" disabled={!currentReport || selectionChanged || !!busy} onClick={printPdf}><Printer size={16} /> Print Statement</button>
-                    <button type="button" className="secondary-action statement-action-divider" disabled={!currentReport || selectionChanged || !!busy} onClick={() => isAdmin ? setDelivery({ year: Number(reportForm.year), month: Number(reportForm.month), ownerId: selectedOwnerId }) : void openEmailClient()}><Mail size={16} /> Email Individual Statement</button>
-                  </div>
+                    <button type="button" className="secondary-action" title="Add Expense" aria-label="Add Expense" disabled={!selectedOwnerId || busy === "report"} onClick={() => openExpenseDialog()}><CircleDollarSign size={16} /><span className="statement-action-label"> Expense</span></button>
+                    <button type="button" className="secondary-action" title="Add Reservation" aria-label="Add Reservation" disabled={!currentReport || selectionChanged || busy === "report" || Boolean(permanentShareId())} onClick={openMissingReservation}><CalendarPlus size={16} /><span className="statement-action-label"> Reservation</span></button>
+                    <button type="button" className="secondary-action statement-action-divider" title="Download Statement" aria-label="Download Statement" disabled={!currentReport || selectionChanged || !!busy} onClick={downloadPdf}><Download size={16} /><span className="statement-action-label"> Download Statement</span></button>
+                    <button type="button" className="secondary-action" title="Print Statement" aria-label="Print Statement" disabled={!currentReport || selectionChanged || !!busy} onClick={printPdf}><Printer size={16} /><span className="statement-action-label"> Print Statement</span></button>
+                    <button type="button" className="secondary-action statement-action-divider" title="Email Individual Statement" aria-label="Email Individual Statement" disabled={!currentReport || selectionChanged || !!busy} onClick={() => isAdmin ? setDelivery({ year: Number(reportForm.year), month: Number(reportForm.month), ownerId: selectedOwnerId }) : void openEmailClient()}><Mail size={16} /><span className="statement-action-label"> Email Individual Statement</span></button>
                   <div className="statement-lock-icons" role="group" aria-label="Statement status and actions">
                     <span className={statementLock?.locked && statementMatches() ? "locked" : ""} role="img"
                       title={statementLock?.locked && statementMatches() ? "Locked" : "Not approved"}
@@ -2699,6 +2703,7 @@ export function DashboardApp({ user }: { user: SessionUser }) {
                       ? <a className="icon-button" title="Open permanent link" aria-label="Open permanent link"
                           href={`/share/${statementLock.shareId}`} target="_blank" rel="noreferrer"><Link2 size={17} /></a>
                       : <button className="icon-button" type="button" disabled aria-label="Open permanent link" title="No permanent link"><Link2 size={17} /></button>}
+                  </div>
                   </div>
                 </>
               ) : (

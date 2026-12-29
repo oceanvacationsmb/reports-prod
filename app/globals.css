@@ -6568,3 +6568,61 @@ table[data-report-table] :is(tfoot tr, tr[data-report-total]) > :is(th, td) {
 .property-menu a:hover, .property-menu a:focus-visible { background: #ffffff20; }
 .property-menu small { grid-column: 1 / -1; color: #c5dad6; font-size: 0.74rem; }
 .property-menu details > small { display: block; padding: 8px 6px 12px; }
+
+@media screen {
+  [data-admin-layout="compact"] .admin-brand-row { display: flex; align-items: center; gap: 6px; min-width: 0; flex-shrink: 0; }
+  [data-admin-layout="compact"] .admin-brand-row .dashboard-home { flex: 1; min-width: 0; height: auto; min-height: 46px; padding: 4px; font-size: 1.05rem; }
+  [data-admin-layout="compact"] .admin-brand-row .portal-notifications { flex: 0 0 auto; margin: 0; }
+  [data-admin-layout="compact"] .admin-brand-row .portal-notification-bell { display: inline-flex; justify-content: center; width: 34px; min-height: 34px; padding: 6px; color: #fffdf7; border: 1px solid #ffffff40; }
+  [data-admin-layout="compact"] .admin-brand-row .portal-notification-list { position: fixed; left: 12px; right: auto; top: 76px; width: min(24rem, calc(100vw - 24px)); color: var(--ink); }
+  [data-admin-layout="compact"] .portal-notification-list .icon-button { display: inline-flex; width: 34px; min-height: 34px; padding: 6px; color: var(--ink); }
+  [data-admin-layout="compact"] .portal-notification-list .secondary-action { display: inline-flex; width: auto; padding: 6px 12px; color: var(--ink); border: 1px solid var(--line); }
+  [data-admin-layout="compact"] .dashboard-nav-link { display: flex; align-items: center; gap: 8px; min-height: 36px; padding: 6px 9px; color: inherit; text-decoration: none; font-size: 0.9rem; border-radius: 6px; }
+  [data-admin-layout="compact"] .dashboard-nav-link:hover { background: #ffffff1f; }
+  [data-admin-layout="compact"] .workspace { padding: 12px 16px; gap: 10px; }
+  [data-admin-layout="compact"] .admin-page-toolbar { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 16px; min-width: 0; border-bottom: 1px solid var(--line); padding-bottom: 8px; }
+  [data-admin-layout="compact"] .admin-page-toolbar .topbar { border: 0; border-radius: 0; box-shadow: none; backdrop-filter: none; background: transparent; padding: 0; gap: 8px; }
+  [data-admin-layout="compact"] .admin-section-topbar { justify-content: flex-start; text-align: left; }
+  [data-admin-layout="compact"] .admin-section-topbar h1 { margin: 0; font-size: 1.25rem; font-weight: 700; line-height: 1.3; }
+  [data-admin-layout="compact"] .admin-section-controls { flex-wrap: wrap; justify-content: flex-start; text-align: left; }
+  [data-admin-layout="compact"] .admin-section-controls:empty { display: none; }
+  [data-admin-layout="compact"] .admin-section-controls :is(select, button) { min-height: 34px; padding-block: 5px; font-size: 0.85rem; }
+  [data-admin-layout="compact"] .admin-section-controls select { min-width: 180px; width: auto; max-width: 100%; }
+  [data-admin-layout="compact"] .admin-section-controls .owner-settings-navigation { display: flex; gap: 6px; }
+  [data-admin-layout="compact"] .admin-section-controls .annual-archive-toggle { margin: 0; }
+  [data-admin-layout="compact"] .control-grid { gap: 8px; padding: 10px; }
+  [data-admin-layout="compact"] .control-grid :is(select, input:not([type="checkbox"]), button, .secondary-action) { min-height: 36px; padding-block: 6px; font-size: 0.85rem; }
+  [data-admin-layout="compact"] .control-grid label { gap: 4px; text-align: left; }
+  [data-admin-layout="compact"] .admin-statement-controls.compact-statement-controls { display: flex; flex-wrap: nowrap; align-items: flex-end; justify-content: flex-start; width: 100%; max-width: 100%; margin: 0; gap: 10px; overflow-x: auto; padding: 8px; }
+  [data-admin-layout="compact"] .compact-statement-controls .statement-owner-control { display: grid; grid-template-columns: minmax(150px, 200px) auto; gap: 6px; flex: 0 0 272px; align-items: end; }
+  [data-admin-layout="compact"] .compact-statement-controls .statement-owner-navigation { display: flex; gap: 4px; }
+  [data-admin-layout="compact"] .compact-statement-controls .statement-navigation-label { display: none; }
+  [data-admin-layout="compact"] .compact-statement-controls .statement-period-control { display: grid; grid-template-columns: minmax(76px, 1fr) auto; column-gap: 6px; flex: 0 0 146px; }
+  [data-admin-layout="compact"] .compact-statement-controls .statement-period-control:has(select option[value="12"]) { flex-basis: 184px; }
+  [data-admin-layout="compact"] .compact-statement-controls .statement-period-control > select { grid-row: 2; grid-column: 1; }
+  [data-admin-layout="compact"] .compact-statement-controls .statement-period-arrows { grid-row: 2; grid-column: 2; gap: 4px; }
+  [data-admin-layout="compact"] .compact-statement-controls .statement-action-row { display: flex; flex-wrap: nowrap; align-items: center; justify-content: flex-start; flex: 0 0 auto; gap: 4px; border: 0; padding: 0; overflow: visible; }
+  [data-admin-layout="compact"] .compact-statement-controls .statement-lock-icons { display: flex; gap: 4px; flex: 0 0 auto; min-height: 36px; margin: 0; }
+  [data-admin-layout="compact"] .compact-statement-controls :is(.statement-action-label, .statement-action-divider::before) { display: none; }
+  [data-admin-layout="compact"] .compact-statement-controls .statement-action-divider { margin-inline-start: 4px; }
+  [data-admin-layout="compact"] .compact-statement-controls :is(.statement-action-row button, .statement-owner-navigation button, .statement-period-arrows button, .statement-lock-icons a) { width: 36px; min-width: 36px; height: 36px; min-height: 36px; padding: 6px; display: inline-flex; align-items: center; justify-content: center; flex: 0 0 auto; }
+  [data-admin-layout="compact"] .compact-statement-controls .statement-load-status { margin: 0; min-height: 0; font-size: 0.8rem; flex: 0 0 auto; order: 10; }
+  [data-admin-layout="compact"] .compact-statement-controls .statement-load-status:empty { display: none; }
+  [data-admin-layout="compact"] .admin-reminders h1 { font-size: 1.4rem; margin: 4px 0; }
+  [data-admin-layout="compact"] .tax-sheet.tax-test .control-grid { justify-content: flex-start; margin-inline: 0; }
+  [data-admin-layout="compact"] .simple-report-form { justify-content: flex-start; }
+}
+
+@media screen and (max-width: 760px) {
+  .app-shell[data-admin-layout="compact"] { align-content: start; grid-auto-rows: max-content; }
+  [data-admin-layout="compact"] .admin-mobile-bar { min-height: 40px; margin: 4px 8px; padding: 4px 6px; }
+  [data-admin-layout="compact"] .admin-mobile-bar .icon-button { width: 34px; height: 34px; min-height: 34px; padding: 6px; }
+  [data-admin-layout="compact"] .workspace { padding: 6px 8px; gap: 8px; }
+  [data-admin-layout="compact"] .admin-page-toolbar .admin-section-topbar { display: none; }
+  [data-admin-layout="compact"] .admin-page-toolbar:has(.admin-section-controls:empty) { display: none; }
+  [data-admin-layout="compact"] .admin-brand-row { width: 100%; }
+  [data-admin-layout="compact"] .admin-brand-row .portal-notification-list { top: 106px; }
+  [data-admin-layout="compact"] .admin-section-controls select { min-width: 0; max-width: 100%; }
+  [data-admin-layout="compact"] .compact-statement-controls .statement-period-control { min-width: 0; }
+  [data-admin-layout="compact"] .compact-statement-controls .statement-owner-control { grid-column: auto; }
+}
