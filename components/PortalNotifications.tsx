@@ -1,4 +1,5 @@
 "use client";
+import { CalendarTasks } from "@/components/CalendarTasks";
 
 import { Bell, X } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
@@ -107,6 +108,7 @@ export function PortalNotifications({ dashboard }: { dashboard?: { adminId: stri
     </section>;
 
   return <div className="portal-notifications">
+    {dashboard && <CalendarTasks />}
     <button ref={bell} type="button" className="portal-notification-bell icon-button" aria-expanded={open} title={dashboard ? "Notifications and notes" : "Notifications"}
       aria-label={unread.length ? `Notifications, ${unread.length} unread` : "Notifications"}
       onClick={() => {

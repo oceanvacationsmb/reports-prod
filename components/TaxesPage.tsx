@@ -4,6 +4,7 @@ import { reportYearChoices } from "@/lib/reporting/report-options";
 import { useCallback, useEffect, useState } from "react";
 import { FileText, Printer } from "lucide-react";
 import { TaxFormsPanel, taxPdfChoices, type GeneratedTaxPdf } from "@/components/TaxFormsPanel";
+import { ScOnlineFiling } from "@/components/ScOnlineFiling";
 import type { PropertyTaxReport } from "@/lib/reporting/report-taxes";
 
 const months = [
@@ -286,7 +287,9 @@ export function TaxesPage({ testMode = false, closeoutPeriod, onPacket }: {
         <>
           <section className="editor-panel">
             <div className={testMode ? "tax-test-summary" : "tax-summary-contents"}>
-              <h2>SC MyDORWAY</h2>
+              <div className="sc-summary-heading"><h2>SC MyDORWAY</h2>
+                {!closeoutPeriod && <ScOnlineFiling key={`${year}-${month}`} month={Number(month)} year={Number(year)} />}
+              </div>
               <p>{testMode ? "Amount to report" : "Amount to report for review"} <strong>{money(report.amountToReport)}</strong></p>
             </div>
             {testMode && (generateKey > 0 ? (

@@ -3,6 +3,7 @@ const pdfAssets = ["./app/globals.css", "./node_modules/@sparticuz/chromium/bin/
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   outputFileTracingIncludes: {
+    "/api/sc-online": ["./assets/sc/LocationsTemplate.xls"],
     "/api/tax-test/template": ["./Horry.pdf", "./Myrtle.pdf", "./NMB.pdf", "./node_modules/@neslinesli93/qpdf-wasm/dist/**/*"],
     "/api/admin/closeout": pdfAssets,
     "/api/owner-portal/pdf": pdfAssets,
