@@ -6593,7 +6593,9 @@ table[data-report-table] :is(tfoot tr, tr[data-report-total]) > :is(th, td) {
   [data-admin-layout="compact"] .control-grid { gap: 8px; padding: 10px; }
   [data-admin-layout="compact"] .control-grid :is(select, input:not([type="checkbox"]), button, .secondary-action) { min-height: 36px; padding-block: 6px; font-size: 0.85rem; }
   [data-admin-layout="compact"] .control-grid label { gap: 4px; text-align: left; }
-  [data-admin-layout="compact"] .admin-statement-controls.compact-statement-controls { display: flex; flex-wrap: nowrap; align-items: flex-end; justify-content: flex-start; width: 100%; max-width: 100%; margin: 0; gap: 10px; overflow-x: auto; padding: 8px; }
+  html:has([data-admin-layout="compact"]) { scrollbar-gutter: stable; }
+  [data-admin-layout="compact"] .statement-workspace { overflow-anchor: none; }
+  [data-admin-layout="compact"] .admin-statement-controls.compact-statement-controls { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: flex-start; width: 100%; max-width: 100%; margin: 0; gap: 8px; overflow-x: clip; padding: 8px; }
   [data-admin-layout="compact"] .compact-statement-controls .statement-owner-control { display: grid; grid-template-columns: minmax(198px, 1fr) auto; gap: 6px; flex: 0 0 292px; align-items: end; }
   [data-admin-layout="compact"] .compact-statement-controls .statement-owner-navigation { display: flex; gap: 4px; }
   [data-admin-layout="compact"] .compact-statement-controls .statement-navigation-label { display: none; }
@@ -6603,15 +6605,16 @@ table[data-report-table] :is(tfoot tr, tr[data-report-total]) > :is(th, td) {
   [data-admin-layout="compact"] .compact-statement-controls .statement-month-control { grid-template-columns: minmax(136px, 1fr) auto; flex-basis: 230px; }
   [data-admin-layout="compact"] .compact-statement-controls .statement-period-control > select { grid-row: 2; grid-column: 1; }
   [data-admin-layout="compact"] .compact-statement-controls .statement-period-arrows { grid-row: 2; grid-column: 2; gap: 4px; }
-  [data-admin-layout="compact"] .compact-statement-controls .statement-action-row { display: flex; flex-wrap: nowrap; align-items: center; justify-content: flex-start; flex: 0 0 auto; gap: 5px; border: 0; border-inline-start: 1px solid var(--line-strong); padding: 0 0 0 10px; overflow: visible; }
+  [data-admin-layout="compact"] .compact-statement-controls .statement-action-row { display: flex; flex-wrap: nowrap; align-items: center; justify-content: flex-start; flex: 0 0 auto; gap: 4px; border: 0; border-inline-start: 1px solid var(--line-strong); padding: 0 0 0 10px; overflow: visible; }
   [data-admin-layout="compact"] .compact-statement-controls .statement-lock-icons { display: flex; gap: 5px; flex: 0 0 auto; min-height: 42px; margin: 0; }
   [data-admin-layout="compact"] .compact-statement-controls .statement-notification-slot { display: flex; align-items: center; border-inline-start: 1px solid var(--line-strong); padding-inline-start: 10px; margin-inline-start: 5px; min-height: 42px; }
   [data-admin-layout="compact"] .statement-notification-slot .portal-notifications { margin: 0; }
   [data-admin-layout="compact"] .compact-statement-controls :is(.statement-action-label, .statement-action-divider::before) { display: none; }
-  [data-admin-layout="compact"] .compact-statement-controls .statement-action-divider { margin-inline-start: 4px; }
+  [data-admin-layout="compact"] .compact-statement-controls .statement-action-divider { margin-inline-start: 0; }
   [data-admin-layout="compact"] .compact-statement-controls :is(.statement-action-row button, .statement-owner-navigation button, .statement-period-arrows button, .statement-lock-icons a) { width: 42px; min-width: 42px; height: 42px; min-height: 42px; padding: 8px; display: inline-flex; align-items: center; justify-content: center; flex: 0 0 auto; }
-  [data-admin-layout="compact"] .compact-statement-controls .statement-load-status { margin: 0; min-height: 0; font-size: 0.8rem; flex: 0 0 auto; order: 10; }
-  [data-admin-layout="compact"] .compact-statement-controls .statement-load-status:empty { display: none; }
+  [data-admin-layout="compact"] .compact-statement-controls .statement-unlock-slot { display: inline-flex; width: 42px; min-width: 42px; height: 42px; opacity: 1; }
+  [data-admin-layout="compact"] .compact-statement-controls .statement-load-status { position: absolute; width: 1px; height: 1px; min-height: 0; margin: -1px; padding: 0; border: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  [data-admin-layout="compact"] .compact-statement-controls :is(button, a) { transition: none; transform: none; }
   [data-admin-layout="compact"] .admin-reminders h1 { font-size: 1.4rem; margin: 4px 0; }
   [data-admin-layout="compact"] .tax-sheet.tax-test .control-grid { justify-content: flex-start; margin-inline: 0; }
   [data-admin-layout="compact"] .simple-report-form { justify-content: flex-start; }
@@ -6641,4 +6644,15 @@ table[data-report-table] :is(tfoot tr, tr[data-report-total]) > :is(th, td) {
   [data-admin-layout="compact"] .admin-section-controls select { min-width: 0; max-width: 100%; }
   [data-admin-layout="compact"] .compact-statement-controls .statement-period-control { min-width: 0; }
   [data-admin-layout="compact"] .compact-statement-controls .statement-owner-control { grid-column: auto; }
+  [data-admin-layout="compact"] .admin-statement-controls.compact-statement-controls { flex-wrap: nowrap; overflow-x: auto; overscroll-behavior-x: contain; }
+  [data-admin-layout="compact"] .workspace :is(.control-grid:not(.compact-statement-controls), .form-grid, .json-grid, .modal-field-grid, .income-filter-grid) { grid-template-columns: minmax(0, 1fr); }
+  [data-admin-layout="compact"] .workspace :is(input, select, textarea) { min-width: 0; max-width: 100%; font-size: 16px; }
+  [data-admin-layout="compact"] .compact-statement-controls select { font-size: 16px; }
+  [data-admin-layout="compact"] .compact-statement-controls .statement-owner-control { grid-template-columns: minmax(232px, 1fr) auto; flex-basis: 330px; }
+  [data-admin-layout="compact"] .workspace :is(.table-wrap, .income-table-wrap, .report-preview) { min-width: 0; max-width: 100%; overflow-x: auto; overscroll-behavior-x: contain; }
+  [data-admin-layout="compact"] .workspace :is(.editor-panel, .panel, .control-grid, .view-band, .report-stage, .statement-preview-frame, .owner-messenger) { min-width: 0; max-width: 100%; }
+  [data-admin-layout="compact"] .workspace :is(.inline-actions, .button-row, .owner-settings-navigation) { flex-wrap: wrap; }
+  [data-admin-layout="compact"] .workspace :is(.message, .messenger-inbox-request) { flex-wrap: wrap; overflow-wrap: anywhere; }
+  [data-admin-layout="compact"] .modal-backdrop { padding: 8px; overflow-y: auto; }
+  [data-admin-layout="compact"] .modal-backdrop > :is(.editor-panel, .panel, dialog) { width: 100%; max-width: calc(100vw - 16px); max-height: calc(100dvh - 16px); overflow: auto; }
 }

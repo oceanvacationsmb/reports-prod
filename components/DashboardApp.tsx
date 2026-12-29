@@ -2533,7 +2533,7 @@ export function DashboardApp({ user }: { user: SessionUser }) {
 
         {tab === "reports" && (
           <section className="view-band">
-            <form className={`control-grid${statementPickerActive ? " admin-statement-controls" : ""}${statementActive ? " compact-statement-controls" : ""}${adminAnnual ? " annual-statement-controls" : ""}`} onSubmit={generateReport}>
+            <form className={`control-grid${statementPickerActive ? " admin-statement-controls" : ""}${statementActive ? " compact-statement-controls" : ""}${adminAnnual ? " annual-statement-controls" : ""}`} aria-busy={statementActive ? busy === "report" : undefined} onSubmit={generateReport}>
               {statementPickerActive && (
                 <div className="statement-owner-control">
                   <label>
@@ -2679,7 +2679,7 @@ export function DashboardApp({ user }: { user: SessionUser }) {
               </button>}
               {statementActive && (
                 <p className="helper-line statement-load-status" role="status">
-                  {busy === "report" ? "Loading statement…" : ""}
+                  {busy === "report" ? "Updating statement" : ""}
                 </p>
               )}
               {statementActive ? (
@@ -2691,10 +2691,10 @@ export function DashboardApp({ user }: { user: SessionUser }) {
                     <button type="button" className="secondary-action" title="Print Statement" aria-label="Print Statement" disabled={!currentReport || selectionChanged || !!busy} onClick={printPdf}><Printer size={16} /><span className="statement-action-label"> Print Statement</span></button>
                     <button type="button" className="secondary-action statement-action-divider" title="Email Individual Statement" aria-label="Email Individual Statement" disabled={!currentReport || selectionChanged || !!busy} onClick={() => isAdmin ? setDelivery({ year: Number(reportForm.year), month: Number(reportForm.month), ownerId: selectedOwnerId }) : void openEmailClient()}><Mail size={16} /><span className="statement-action-label"> Email Individual Statement</span></button>
                   <div className="statement-lock-icons" role="group" aria-label="Statement status and actions">
-                    {statementLock?.locked && statementMatches()
+                    <span className="statement-unlock-slot">{statementLock?.locked && statementMatches()
                       ? <button className="icon-button" type="button" title="Unlock statement" aria-label="Unlock statement"
                           onClick={() => { setUnlockOpen(true); setEmailConfirm(false); }}><Unlock size={17} /></button>
-                      : null}
+                      : null}</span>
                     {statementLock?.locked && statementMatches()
                       ? <a className="icon-button" title="Open saved statement share link" aria-label="Open saved statement share link"
                           href={`/share/${statementLock.shareId}`} target="_blank" rel="noreferrer"><Link2 size={17} /></a>
