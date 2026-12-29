@@ -67,6 +67,10 @@ https://dor.sc.gov/sales-use-tax-index/accommodations
 The Tasks icon beside the bell uses authenticated /api/calendar-tasks in Reports,
 which forwards to https://shared-calendar-api.onrender.com. Open/completed lists,
 add, edit, complete and permanent deletion use the same records as the shared
-calendar. Existing attachments can be opened; upload attachments in the calendar.
+calendar. The shared assignee/added-by lists, adding people, creator-name management,
+picture previews and new-task picture uploads are also available in Reports.
+Pictures are resized locally to fit the existing Git-backed service's limits.
+The existing calendar API accepts pictures when creating tasks, not during edits;
+existing task attachments are retained during edits. No backend migration was made.
 No migration or duplicate task database was introduced. The existing service's
 storage/access model is unchanged; changing it requires separate approval.

@@ -6522,6 +6522,26 @@ a.closeout-document {
 .shared-task-tools .icon-button, .filing-dialog-header .icon-button { width: 40px; height: 40px; flex: 0 0 40px; display: inline-flex; align-items: center; justify-content: center; }
 .shared-task-form, .shared-task-form label { display: grid; gap: 8px; }
 .shared-task-form :is(input, textarea, select) { min-width: 0; width: 100%; }
+.shared-task-person-fields, .shared-task-filters { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.shared-task-filters { grid-template-columns: minmax(0, 2fr) repeat(2, minmax(0, 1fr)); margin-block: 16px; }
+.shared-task-filters :is(input, select), .shared-task-person-row input { min-width: 0; width: 100%; }
+.shared-task-people { border-block: 1px solid var(--line-strong); padding-block: 10px; margin-block: 12px; }
+.shared-task-person-row { display: grid; grid-template-columns: minmax(0, 1fr) 40px 40px; align-items: center; gap: 6px; margin-block: 8px; }
+.shared-task-person-row .icon-button { width: 40px; height: 40px; display: inline-flex; align-items: center; justify-content: center; }
+.shared-task-upload > span { display: flex; align-items: center; gap: 6px; }
+.shared-task-photos { display: flex; flex-wrap: wrap; gap: 10px; margin-block: 8px; }
+.shared-task-photos figure, .shared-task-picture { position: relative; width: 120px; height: 96px; flex: 0 0 120px; padding: 0; margin: 0; border-radius: 4px; overflow: hidden; border: 1px solid var(--line-strong); }
+.shared-task-photos img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.shared-task-photos figure .icon-button { position: absolute; top: 3px; right: 3px; background: white; width: 28px; min-height: 28px; padding: 4px; }
+.shared-task-metadata { display: flex; flex-wrap: wrap; gap: 6px 16px; color: var(--muted); }
+.shared-task-lightbox { position: fixed; inset: 12px; z-index: 5; background: #fff; color: #152c27; display: grid; grid-template-rows: 42px minmax(0, 1fr) auto; justify-items: center; gap: 8px; padding: 12px; border: 1px solid var(--line-strong); border-radius: 6px; }
+.shared-task-lightbox > .icon-button { justify-self: end; width: 42px; height: 42px; }
+.shared-task-lightbox > img { width: 100%; height: 100%; object-fit: contain; }
+.shared-task-lightbox > p { margin: 0; overflow-wrap: anywhere; }
+@media (max-width: 760px) {
+  .shared-task-person-fields, .shared-task-filters { grid-template-columns: minmax(0, 1fr); }
+  .shared-task-person-row > .icon-button { width: 40px; }
+}
 .shared-task-item { border-top: 1px solid var(--line-strong); padding-block: 14px; overflow-wrap: anywhere; }
 .shared-task-item p { white-space: pre-wrap; margin-block: 8px; }
 .shared-task-item > a { display: block; }
