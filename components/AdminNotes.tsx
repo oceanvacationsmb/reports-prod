@@ -32,6 +32,11 @@ export function AdminNotes() {
   }, [reload]);
 
   useEffect(() => { if (editing !== null) editor.current?.focus(); }, [editing]);
+  useEffect(() => {
+    const refresh = () => setReload((value) => value + 1);
+    window.addEventListener("admin-notes-updated", refresh);
+    return () => window.removeEventListener("admin-notes-updated", refresh);
+  }, []);
 
   async function save() {
     if (!draft.trim() || busy) return;
@@ -48,6 +53,7 @@ export function AdminNotes() {
       setNotes((current) => editing ? current.map((note) => note._id === editing ? data.note : note) : [data.note, ...current]);
       setEditing(null);
       setDraft("");
+      window.dispatchEvent(new Event("admin-notes-updated"));
     } catch (error) { setError(error instanceof Error ? error.message : "Could not save the note."); }
     finally { setBusy(false); }
   }
@@ -61,6 +67,7 @@ export function AdminNotes() {
       if (!response.ok) throw new Error("Could not remove the note.");
       setNotes((current) => current.filter((item) => item._id !== note._id));
       if (editing === note._id) { setEditing(null); setDraft(""); }
+      window.dispatchEvent(new Event("admin-notes-updated"));
     } catch { setError("Could not remove the note."); }
     finally { setBusy(false); }
   }

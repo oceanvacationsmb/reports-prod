@@ -13,7 +13,6 @@ import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, use
 import {
   ArrowLeft,
   ArrowLeftRight,
-  Check,
   Link2,
   ArrowRight,
   BarChart3,
@@ -2320,7 +2319,7 @@ export function DashboardApp({ user }: { user: SessionUser }) {
           <Home size={22} />
           <span>Hi {user.managedAdmin ? user.displayName : "Ocean Vacations"}</span>
         </button>
-        {isAdmin && <PortalNotifications />}
+        {isAdmin && !statementActive && <PortalNotifications dashboard={{ adminId: user.id, showEran: visibleOwners.some((owner) => /^eran maron$/i.test(owner.name.trim())), onOpenRequests: () => selectDashboardPage("messenger") }} />}
         </div>
         <nav className="dashboard-navigation" aria-label="Dashboard">
           {navSections.map(({ key, label, icon: Icon, active, links }) => (
@@ -2590,7 +2589,7 @@ export function DashboardApp({ user }: { user: SessionUser }) {
                     <input type="date" value={reportForm.endDate} onChange={(event) => setReportForm({ ...reportForm, endDate: event.target.value })} required />
                   </label>
                 </>
-              ) : !adminAnnual && <label className={statementActive ? "statement-period-control" : undefined}>
+              ) : !adminAnnual && <label className={statementActive ? "statement-period-control statement-month-control" : undefined}>
                 Month
                 <select
                   value={reportRequiresFullYear ? "full-year" : reportForm.month}
@@ -2620,7 +2619,7 @@ export function DashboardApp({ user }: { user: SessionUser }) {
                     onClick={() => stepStatementPeriod(1)} disabled={Number(reportForm.month) === 12 && Number(reportForm.year) === reportYearOptions.at(-1)}><ArrowRight size={16} /></button>
                 </div>}
               </label>}
-              {!reportUsesDateRange && <label className={statementActive ? "statement-period-control" : undefined}>
+              {!reportUsesDateRange && <label className={statementActive ? "statement-period-control statement-year-control" : undefined}>
                 Year
                 <select value={reportForm.year} onChange={(event) => {
                   const year = event.target.value;
@@ -2692,17 +2691,17 @@ export function DashboardApp({ user }: { user: SessionUser }) {
                     <button type="button" className="secondary-action" title="Print Statement" aria-label="Print Statement" disabled={!currentReport || selectionChanged || !!busy} onClick={printPdf}><Printer size={16} /><span className="statement-action-label"> Print Statement</span></button>
                     <button type="button" className="secondary-action statement-action-divider" title="Email Individual Statement" aria-label="Email Individual Statement" disabled={!currentReport || selectionChanged || !!busy} onClick={() => isAdmin ? setDelivery({ year: Number(reportForm.year), month: Number(reportForm.month), ownerId: selectedOwnerId }) : void openEmailClient()}><Mail size={16} /><span className="statement-action-label"> Email Individual Statement</span></button>
                   <div className="statement-lock-icons" role="group" aria-label="Statement status and actions">
-                    <span className={statementLock?.locked && statementMatches() ? "locked" : ""} role="img"
-                      title={statementLock?.locked && statementMatches() ? "Locked" : "Not approved"}
-                      aria-label={statementLock?.locked && statementMatches() ? "Locked" : "Not approved"}><Check size={17} /></span>
                     {statementLock?.locked && statementMatches()
                       ? <button className="icon-button" type="button" title="Unlock statement" aria-label="Unlock statement"
                           onClick={() => { setUnlockOpen(true); setEmailConfirm(false); }}><Unlock size={17} /></button>
                       : null}
                     {statementLock?.locked && statementMatches()
-                      ? <a className="icon-button" title="Open permanent link" aria-label="Open permanent link"
+                      ? <a className="icon-button" title="Open saved statement share link" aria-label="Open saved statement share link"
                           href={`/share/${statementLock.shareId}`} target="_blank" rel="noreferrer"><Link2 size={17} /></a>
-                      : <button className="icon-button" type="button" disabled aria-label="Open permanent link" title="No permanent link"><Link2 size={17} /></button>}
+                      : <button className="icon-button" type="button" disabled aria-label="Statement share link unavailable" title="Email and lock this statement to create its saved share link"><Link2 size={17} /></button>}
+                  </div>
+                  <div className="statement-notification-slot">
+                    <PortalNotifications dashboard={{ adminId: user.id, showEran: visibleOwners.some((owner) => /^eran maron$/i.test(owner.name.trim())), onOpenRequests: () => selectDashboardPage("messenger") }} />
                   </div>
                   </div>
                 </>

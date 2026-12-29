@@ -6594,24 +6594,40 @@ table[data-report-table] :is(tfoot tr, tr[data-report-total]) > :is(th, td) {
   [data-admin-layout="compact"] .control-grid :is(select, input:not([type="checkbox"]), button, .secondary-action) { min-height: 36px; padding-block: 6px; font-size: 0.85rem; }
   [data-admin-layout="compact"] .control-grid label { gap: 4px; text-align: left; }
   [data-admin-layout="compact"] .admin-statement-controls.compact-statement-controls { display: flex; flex-wrap: nowrap; align-items: flex-end; justify-content: flex-start; width: 100%; max-width: 100%; margin: 0; gap: 10px; overflow-x: auto; padding: 8px; }
-  [data-admin-layout="compact"] .compact-statement-controls .statement-owner-control { display: grid; grid-template-columns: minmax(150px, 200px) auto; gap: 6px; flex: 0 0 272px; align-items: end; }
+  [data-admin-layout="compact"] .compact-statement-controls .statement-owner-control { display: grid; grid-template-columns: minmax(198px, 1fr) auto; gap: 6px; flex: 0 0 292px; align-items: end; }
   [data-admin-layout="compact"] .compact-statement-controls .statement-owner-navigation { display: flex; gap: 4px; }
   [data-admin-layout="compact"] .compact-statement-controls .statement-navigation-label { display: none; }
-  [data-admin-layout="compact"] .compact-statement-controls .statement-period-control { display: grid; grid-template-columns: minmax(76px, 1fr) auto; column-gap: 6px; flex: 0 0 146px; }
-  [data-admin-layout="compact"] .compact-statement-controls .statement-period-control:has(select option[value="12"]) { flex-basis: 184px; }
+  [data-admin-layout="compact"] .compact-statement-controls label { text-align: center; font-size: 0.85rem; }
+  [data-admin-layout="compact"] .compact-statement-controls select { min-height: 42px; height: 42px; padding: 7px 10px; font-size: 0.9rem; text-align: center; }
+  [data-admin-layout="compact"] .compact-statement-controls .statement-period-control { display: grid; grid-template-columns: minmax(92px, 1fr) auto; column-gap: 6px; flex: 0 0 186px; }
+  [data-admin-layout="compact"] .compact-statement-controls .statement-month-control { grid-template-columns: minmax(136px, 1fr) auto; flex-basis: 230px; }
   [data-admin-layout="compact"] .compact-statement-controls .statement-period-control > select { grid-row: 2; grid-column: 1; }
   [data-admin-layout="compact"] .compact-statement-controls .statement-period-arrows { grid-row: 2; grid-column: 2; gap: 4px; }
-  [data-admin-layout="compact"] .compact-statement-controls .statement-action-row { display: flex; flex-wrap: nowrap; align-items: center; justify-content: flex-start; flex: 0 0 auto; gap: 4px; border: 0; padding: 0; overflow: visible; }
-  [data-admin-layout="compact"] .compact-statement-controls .statement-lock-icons { display: flex; gap: 4px; flex: 0 0 auto; min-height: 36px; margin: 0; }
+  [data-admin-layout="compact"] .compact-statement-controls .statement-action-row { display: flex; flex-wrap: nowrap; align-items: center; justify-content: flex-start; flex: 0 0 auto; gap: 5px; border: 0; border-inline-start: 1px solid var(--line-strong); padding: 0 0 0 10px; overflow: visible; }
+  [data-admin-layout="compact"] .compact-statement-controls .statement-lock-icons { display: flex; gap: 5px; flex: 0 0 auto; min-height: 42px; margin: 0; }
+  [data-admin-layout="compact"] .compact-statement-controls .statement-notification-slot { display: flex; align-items: center; border-inline-start: 1px solid var(--line-strong); padding-inline-start: 10px; margin-inline-start: 5px; min-height: 42px; }
+  [data-admin-layout="compact"] .statement-notification-slot .portal-notifications { margin: 0; }
   [data-admin-layout="compact"] .compact-statement-controls :is(.statement-action-label, .statement-action-divider::before) { display: none; }
   [data-admin-layout="compact"] .compact-statement-controls .statement-action-divider { margin-inline-start: 4px; }
-  [data-admin-layout="compact"] .compact-statement-controls :is(.statement-action-row button, .statement-owner-navigation button, .statement-period-arrows button, .statement-lock-icons a) { width: 36px; min-width: 36px; height: 36px; min-height: 36px; padding: 6px; display: inline-flex; align-items: center; justify-content: center; flex: 0 0 auto; }
+  [data-admin-layout="compact"] .compact-statement-controls :is(.statement-action-row button, .statement-owner-navigation button, .statement-period-arrows button, .statement-lock-icons a) { width: 42px; min-width: 42px; height: 42px; min-height: 42px; padding: 8px; display: inline-flex; align-items: center; justify-content: center; flex: 0 0 auto; }
   [data-admin-layout="compact"] .compact-statement-controls .statement-load-status { margin: 0; min-height: 0; font-size: 0.8rem; flex: 0 0 auto; order: 10; }
   [data-admin-layout="compact"] .compact-statement-controls .statement-load-status:empty { display: none; }
   [data-admin-layout="compact"] .admin-reminders h1 { font-size: 1.4rem; margin: 4px 0; }
   [data-admin-layout="compact"] .tax-sheet.tax-test .control-grid { justify-content: flex-start; margin-inline: 0; }
   [data-admin-layout="compact"] .simple-report-form { justify-content: flex-start; }
 }
+
+.notification-panel-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
+.notification-panel-heading h2 { margin: 0; }
+.dashboard-notification-list { z-index: 80; border-radius: 8px; }
+.dashboard-notification-list .admin-reminders { padding: 0; gap: 8px; overflow: visible; }
+.dashboard-notification-list .admin-reminders > h1 { display: none; }
+.dashboard-notification-list .icon-button { min-width: 36px; width: 36px; min-height: 36px; padding: 6px; }
+.dashboard-notification-list .admin-note-editor { margin-block: 8px; }
+.dashboard-notification-list .admin-notes-toolbar { margin-block: 0 8px; }
+.dashboard-notification-list .admin-note-actions { gap: 4px; }
+.dashboard-notification-list .admin-reminders li { align-items: flex-start; }
+.dashboard-notification-list h3 { font-size: 1rem; margin-block: 16px 8px; }
 
 @media screen and (max-width: 760px) {
   .app-shell[data-admin-layout="compact"] { align-content: start; grid-auto-rows: max-content; }
