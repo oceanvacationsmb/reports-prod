@@ -127,10 +127,12 @@ export function expectedPayoutDate(checkOut: string) {
   return new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + 1, 5)).toISOString().slice(0, 10);
 }
 
-export function ownerStayCleaningFee(owner: OwnerLike, property: string) {
+export function ownerStayCleaningFee(owner: OwnerLike, property: string, reservationCleaning = 0) {
   const key = (value: string) => value.toLowerCase().replace(/[^a-z0-9]/g, "").replace(/(1704)perrin$/, "$1").replace(/(1705)holly$/, "$1");
   const assigned = owner.propertyOwnerStayCleaningFees?.find((item) => key(item.property) === key(property));
-  return Math.max(0, Number(assigned?.amount ?? owner.cleaningFee) || 0);
+  if (assigned) return Math.max(0, Number(assigned.amount) || 0);
+  const configured = Math.max(0, Number(owner.cleaningFee) || 0);
+  return configured > 0 ? configured : Math.max(0, Number(reservationCleaning) || 0);
 }
 
 export function calculateReservation(
@@ -141,7 +143,11 @@ export function calculateReservation(
 ): CalculatedReservation {
   const calculationSource = options.calculationSource || "reports";
   const isOwnerStay = /\bowner(?:['’]?s)?\s+stay\b/i.test(row.guestName);
-  const cleaning = isOwnerStay ? ownerStayCleaningFee(owner, row.property) : cleaningFee(row, owner, settings);
+  const cleaning = isOwnerStay
+    ? row.manualCleaningFare != null
+      ? Math.max(0, row.manualCleaningFare)
+      : ownerStayCleaningFee(owner, row.property, row.cleaningFare)
+    : cleaningFee(row, owner, settings);
   const websiteFee = websiteVrboFee(row, owner, calculationSource);
   const netAccommodation = isOwnerStay
     ? 0
