@@ -2465,11 +2465,11 @@ export function DashboardApp({ user }: { user: SessionUser }) {
                   : <option value="">All owners</option>}
                 {visibleOwners.map((owner) => (
                   <option key={owner._id} value={owner._id}>
-                    {owner.name}
+                    {owner.name.toUpperCase()}
                   </option>
                 ))}
                 {tab === "owners" && showArchivedSettings && <optgroup label="Archived properties">
-                  {archivedOwners.map((owner) => <option key={owner._id} value={owner._id} className="annual-owner-archived">{owner.name} — Archived</option>)}
+                  {archivedOwners.map((owner) => <option key={owner._id} value={owner._id} className="annual-owner-archived">{owner.name.toUpperCase()} — ARCHIVED</option>)}
                 </optgroup>}
               </select>
             )}
@@ -2544,15 +2544,15 @@ export function DashboardApp({ user }: { user: SessionUser }) {
                       {adminAnnual ? <>
                         <optgroup label="Active owners">
                           {activeAnnualOwners.map((owner) => <option key={owner._id} value={owner._id} className="annual-owner-active">
-                            {annualOwnerPickerLabel(owner)}
+                            {annualOwnerPickerLabel(owner).toUpperCase()}
                           </option>)}
                         </optgroup>
                         {showArchivedAnnual && archivedAnnualOwners.length > 0 && <optgroup label="Archived properties">
                           {archivedAnnualOwners.map((owner) => <option key={owner._id} value={owner._id} className="annual-owner-archived">
-                            {annualOwnerPickerLabel(owner)} — Archived
+                            {annualOwnerPickerLabel(owner).toUpperCase()} — ARCHIVED
                           </option>)}
                         </optgroup>}
-                      </> : reportOwners.map((owner) => <option key={owner._id} value={owner._id}>{owner.name}</option>)}
+                      </> : reportOwners.map((owner) => <option key={owner._id} value={owner._id}>{owner.name.toUpperCase()}</option>)}
                     </select>
                   </label>
                   <div className="statement-owner-navigation">
@@ -3318,7 +3318,7 @@ export function DashboardApp({ user }: { user: SessionUser }) {
                 }}>
                   <option value="">Choose Owner</option>
                   {[...visibleOwners, ...archivedOwners].map((owner) => (
-                    <option key={owner._id} value={owner._id}>{owner.name}</option>
+                    <option key={owner._id} value={owner._id}>{owner.name.toUpperCase()}</option>
                   ))}
                 </select>
               </label>

@@ -6598,7 +6598,7 @@ table[data-report-table] :is(tfoot tr, tr[data-report-total]) > :is(th, td) {
   [data-admin-layout="compact"] .compact-statement-controls .statement-owner-navigation { display: flex; gap: 4px; }
   [data-admin-layout="compact"] .compact-statement-controls .statement-navigation-label { display: none; }
   [data-admin-layout="compact"] .compact-statement-controls label { text-align: center; font-size: 0.85rem; }
-  [data-admin-layout="compact"] .compact-statement-controls select { min-height: 42px; height: 42px; padding: 7px 10px; font-size: 0.9rem; text-align: center; }
+  [data-admin-layout="compact"] .compact-statement-controls select { min-height: 42px; height: 42px; padding: 7px 10px; font-size: 0.9rem; text-align: left; text-align-last: left; }
   [data-admin-layout="compact"] .compact-statement-controls .statement-period-control { display: grid; grid-template-columns: minmax(92px, 1fr) auto; column-gap: 6px; flex: 0 0 186px; }
   [data-admin-layout="compact"] .compact-statement-controls .statement-month-control { grid-template-columns: minmax(136px, 1fr) auto; flex-basis: 230px; }
   [data-admin-layout="compact"] .compact-statement-controls .statement-period-control > select { grid-row: 2; grid-column: 1; }
