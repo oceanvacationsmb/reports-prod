@@ -6160,6 +6160,13 @@ a.closeout-document {
 .admin-reminders ul { list-style: none; padding: 0; }
 .admin-reminders-request { min-width: 0; text-align: left; overflow-wrap: anywhere; }
 .admin-reminders li { justify-content: space-between; border-bottom: 1px solid var(--line); padding: 0.5rem 0; }
+.admin-notes-toolbar { display: flex; justify-content: flex-end; margin-block: 0.75rem; }
+.admin-note-editor { display: grid; gap: 0.6rem; margin-block: 1rem; max-width: 48rem; }
+.admin-note-editor textarea { width: 100%; min-height: 6rem; resize: vertical; }
+.admin-note-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 0.5rem; flex-shrink: 0; }
+.admin-note-text { min-width: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.admin-notes-error { display: flex; flex-wrap: wrap; gap: 0.75rem; align-items: center; }
+.admin-notes li { align-items: flex-start; }
 @media (max-width: 760px) {
   .owner-portal-layout { grid-template-columns: minmax(0, 1fr); }
   .owner-portal-sidebar.side-nav { position: static; width: 100%; }

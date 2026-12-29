@@ -4,6 +4,7 @@ import { Lightbulb, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { eranCleaningReminderPeriod } from "@/lib/eran-cleaning";
 import { nyCalendarToday } from "@/lib/owner-request-dates";
+import { AdminNotes } from "@/components/AdminNotes";
 
 const monthEndTasks = ["Run Statements", "Update ACH Payouts and Drafts", "Pay Taxes"];
 type ProfileUpdate = { _id: string; ownerName: string; createdAt: string };
@@ -81,6 +82,7 @@ export function AdminReminders({ adminId, showEran, onOpenRequests }: {
 
   return <section className="workspace admin-reminders" aria-labelledby="admin-reminders-title">
     <h1 id="admin-reminders-title"><Lightbulb aria-hidden="true" /> Reminders and Updates</h1>
+    <AdminNotes key={adminId} />
     {error && <p role="alert">{error}</p>}
     {!items.length && !incoming.length && !reminders.length && !error && <p>You’re caught up.</p>}
     <ul>
