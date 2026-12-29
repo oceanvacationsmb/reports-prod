@@ -2310,7 +2310,10 @@ export function DashboardApp({ user }: { user: SessionUser }) {
           onClick={() => setMobileNavOpen((current) => !current)}>
           {mobileNavOpen ? <X size={22} aria-hidden="true" /> : <Menu size={22} aria-hidden="true" />}
         </button>
-        <strong>{tab ? adminSectionTitles[tab] : "Dashboard"}</strong>
+        <strong>{tab ? adminSectionTitles[tab] : "Reminders and Updates"}</strong>
+      </div>}
+      {isAdmin && <div className="admin-global-actions" aria-label="Dashboard tasks and notifications">
+        <PortalNotifications dashboard={{ adminId: user.id, showEran: visibleOwners.some((owner) => /^eran maron$/i.test(owner.name.trim())), onOpenRequests: () => selectDashboardPage("messenger") }} />
       </div>}
       <aside id="admin-dashboard-menu" data-mobile-open={isAdmin ? mobileNavOpen : undefined}
         className={isAdmin ? "side-nav admin-side-nav compact-dashboard-nav" : "side-nav"}>
@@ -2319,7 +2322,6 @@ export function DashboardApp({ user }: { user: SessionUser }) {
           <Home size={22} />
           <span>Hi {user.managedAdmin ? user.displayName : "Ocean Vacations"}</span>
         </button>
-        {isAdmin && !!tab && !statementActive && <PortalNotifications dashboard={{ adminId: user.id, showEran: visibleOwners.some((owner) => /^eran maron$/i.test(owner.name.trim())), onOpenRequests: () => selectDashboardPage("messenger") }} />}
         </div>
         <nav className="dashboard-navigation" aria-label="Dashboard">
           {navSections.map(({ key, label, icon: Icon, active, links }) => (
@@ -2410,7 +2412,6 @@ export function DashboardApp({ user }: { user: SessionUser }) {
       <div className="admin-dashboard-content">
       {isAdmin && !tab && <AdminReminders adminId={user.id}
         showEran={visibleOwners.some((owner) => /^eran maron$/i.test(owner.name.trim()))}
-        actions={<PortalNotifications dashboard={{ adminId: user.id, showEran: visibleOwners.some((owner) => /^eran maron$/i.test(owner.name.trim())), onOpenRequests: () => selectDashboardPage("messenger") }} />}
         onOpenRequests={() => selectDashboardPage("messenger")} />}
       {tab && <section className={tab === "reports" ? "workspace statement-workspace" : "workspace"}>
         <div className="admin-page-toolbar">
@@ -2700,9 +2701,6 @@ export function DashboardApp({ user }: { user: SessionUser }) {
                       ? <a className="icon-button" title="Open saved statement share link" aria-label="Open saved statement share link"
                           href={`/share/${statementLock.shareId}`} target="_blank" rel="noreferrer"><Link2 size={17} /></a>
                       : <button className="icon-button" type="button" disabled aria-label="Statement share link unavailable" title="Email and lock this statement to create its saved share link"><Link2 size={17} /></button>}
-                  </div>
-                  <div className="statement-notification-slot">
-                    <PortalNotifications dashboard={{ adminId: user.id, showEran: visibleOwners.some((owner) => /^eran maron$/i.test(owner.name.trim())), onOpenRequests: () => selectDashboardPage("messenger") }} />
                   </div>
                   </div>
                 </>

@@ -6510,8 +6510,18 @@ a.closeout-document {
 .admin-dashboard-content { min-width: 0; }
 .portal-notifications { z-index: 30; display: flex; gap: 4px; justify-content: flex-end; align-items: flex-start; position: relative; margin: 0 0 .5rem; }
 .portal-notification-bell { color: #a94b0c; position: relative; }
-.admin-reminders-actions { display: flex; justify-content: flex-end; margin-block: 8px; }
-.admin-reminders-actions .portal-notifications { margin: 0; }
+.admin-global-actions { position: fixed; top: 12px; right: 24px; z-index: 40; }
+.admin-global-actions .portal-notifications { margin: 0; }
+.admin-global-actions :is(.calendar-task-button, .portal-notification-bell) { display: inline-flex; align-items: center; justify-content: center; width: 42px; min-width: 42px; height: 42px; min-height: 42px; padding: 8px; background: var(--panel, #fff); }
+[data-admin-layout="compact"] .admin-page-toolbar { padding-inline-end: 108px; min-height: 42px; }
+[data-admin-layout="compact"] .admin-reminders > h1 { padding-inline-end: 108px; min-height: 42px; }
+@media screen and (max-width: 760px) {
+  .admin-global-actions { top: 8px; right: 16px; }
+  [data-admin-layout="compact"] .admin-mobile-bar { padding-inline-end: 104px; min-height: 50px; }
+  [data-admin-layout="compact"] .admin-reminders > h1 { display: none; }
+  [data-admin-layout="compact"] .admin-page-toolbar { padding-inline-end: 0; }
+}
+@media print { .admin-global-actions { display: none; } }
 .shared-task-dialog, .sc-filing-dialog { width: min(1120px, calc(100vw - 32px)); max-height: calc(100dvh - 32px); overflow: auto; padding: 20px; border: 1px solid var(--line-strong); border-radius: 8px; background: var(--paper, #fff); color: var(--ink, #152c27); }
 .shared-task-dialog { width: min(680px, calc(100vw - 32px)); }
 .shared-task-dialog::backdrop, .sc-filing-dialog::backdrop { background: #0006; }
@@ -6685,7 +6695,7 @@ table[data-report-table] :is(tfoot tr, tr[data-report-total]) > :is(th, td) {
 
 @media screen and (max-width: 760px) {
   .app-shell[data-admin-layout="compact"] { align-content: start; grid-auto-rows: max-content; }
-  [data-admin-layout="compact"] .admin-mobile-bar { min-height: 40px; margin: 4px 8px; padding: 4px 6px; }
+  [data-admin-layout="compact"] .admin-mobile-bar { min-height: 50px; margin: 4px 8px; padding: 4px 104px 4px 6px; }
   [data-admin-layout="compact"] .admin-mobile-bar .icon-button { width: 34px; height: 34px; min-height: 34px; padding: 6px; }
   [data-admin-layout="compact"] .workspace { padding: 6px 8px; gap: 8px; }
   [data-admin-layout="compact"] .admin-page-toolbar .admin-section-topbar { display: none; }
