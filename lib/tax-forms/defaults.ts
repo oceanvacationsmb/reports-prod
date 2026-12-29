@@ -5,7 +5,7 @@ import type { TaxFormKind } from "@/lib/tax-forms/calculate";
 
 const routes = {
   georgetown: { name: "Georgetown County", properties: ["GC - 1463"], accommodationRate: 0.03, hospitalityRate: 0.02 },
-  surfside: { name: "Surfside Beach", properties: ["GCSSB - 113B-13N", "GCSSB - 115C 15N"], accommodationRate: 0.005, hospitalityRate: 0.01 }
+  surfside: { name: "Surfside Beach", properties: ["GCSSB - 113B-13N", "GCSSB - 115C 15N", "GCSSB - 120B-14"], accommodationRate: 0.005, hospitalityRate: 0.01 }
 };
 
 export function defaultTaxJurisdiction(kind: TaxFormKind): JurisdictionSettings {
@@ -23,7 +23,7 @@ export function defaultsForFiling(properties: PropertyLike[], saved: Jurisdictio
   const jurisdictions = [...saved];
   const routedProperties = properties.map((property) => {
     if (property.jurisdictionId || property.excludeFromTaxReport) return property;
-    const kind = (Object.keys(routes) as TaxFormKind[]).find((key) =>
+    const kind = property.taxFlags?.SSB ? "surfside" : (Object.keys(routes) as TaxFormKind[]).find((key) =>
       routes[key].properties.some((name) => sameProperty(name, property.name))
     );
     if (!kind) return property;

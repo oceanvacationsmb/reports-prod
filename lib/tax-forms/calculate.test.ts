@@ -5,8 +5,36 @@ import { buildFilingActivity, buildPropertyTaxReport } from "@/lib/reporting/rep
 import type { AppSettings, NormalizedReservation, OwnerLike, PropertyLike } from "@/lib/types";
 import { allocateCents, calculateGeorgetown, calculateSurfside, cents } from "@/lib/tax-forms/calculate";
 import { fillTaxForm } from "@/lib/tax-forms/fill";
+import { defaultsForFiling } from "@/lib/tax-forms/defaults";
 import { lastDayOfMonth, periodEndingDate, propertyActiveInMonth } from "@/lib/tax-forms/period";
 import { prepareFiling, type JurisdictionSettings } from "@/lib/tax-forms/prepare";
+
+describe("Surfside property routing", () => {
+  it("includes 120B-14 and its address even with no rental activity", () => {
+    const property = { name: "GCSSB - 120B-14", reportAddress: "120B 14th Ave South, Surfside Beach SC 29575" };
+    const { jurisdictions, routedProperties } = defaultsForFiling([property], []);
+    const filing = prepareFiling({ periodLabel: "January 2027", year: 2027, month: 1, monthsLate: 0,
+      properties: routedProperties, jurisdictions, activity: [] });
+    const row = filing.jurisdictions.find((item) => item.settings.formKind === "surfside")?.rows[0];
+    assert.equal(row?.property, property.name);
+    assert.equal(row?.address.street, "120B 14th Ave South");
+    assert.equal(row?.taxableRevenue, 0);
+  });
+
+  it("routes other properties using their saved Surfside flag", () => {
+    const { jurisdictions, routedProperties } = defaultsForFiling([{ name: "Another Surfside property", taxFlags: { SSB: true } }], []);
+    assert.equal(routedProperties[0].jurisdictionId, jurisdictions[0].id);
+    assert.equal(jurisdictions[0].formKind, "surfside");
+  });
+
+  it("preserves explicit routing and tax exclusions", () => {
+    const properties = [{ name: "GCSSB - 120B-14", jurisdictionId: "saved-route" },
+      { name: "Other", taxFlags: { SSB: true }, excludeFromTaxReport: true }];
+    const result = defaultsForFiling(properties, []);
+    assert.deepEqual(result.routedProperties, properties);
+    assert.equal(result.jurisdictions.length, 0);
+  });
+});
 
 const statutory = {
   accommodationRate: 0.03,

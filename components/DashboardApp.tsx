@@ -3211,7 +3211,10 @@ export function DashboardApp({ user }: { user: SessionUser }) {
                   </label>
                 ) : taxProperties.length === 1 ? <h2>{taxProperties[0].name}</h2> : <p>No properties are assigned to this owner.</p>}
                 {taxProperties.some((property) => sameProperty(property.name, propertyForm.name)) && <>
-                {propertyForm.reportAddress && <p>{propertyForm.reportAddress}</p>}
+                <label>
+                  Property report address
+                  <input value={propertyForm.reportAddress} onChange={(event) => setPropertyForm({ ...propertyForm, reportAddress: event.target.value })} />
+                </label>
                 <div className="flag-row">
                   {Object.entries({ SC: "South Carolina", MB: "Myrtle Beach", NMB: "North Myrtle Beach", SSB: "Surfside Beach", HC: "Horry County", GTC: "Georgetown County" }).map(([flag, label]) => (
                     <label key={flag}>
