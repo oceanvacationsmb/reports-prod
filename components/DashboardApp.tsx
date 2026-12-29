@@ -1870,7 +1870,7 @@ export function DashboardApp({ user }: { user: SessionUser }) {
   }
 
   function loadPropertySettings(propertyName: string) {
-    const property = properties.find((item) => item.name === propertyName);
+    const property = taxProperties.find((item) => sameProperty(item.name, propertyName));
     if (!property) return;
     setPropertyEditingId(property._id);
     setPropertyForm({
@@ -2235,8 +2235,8 @@ export function DashboardApp({ user }: { user: SessionUser }) {
     );
   }
 
-  const taxProperties = properties.filter((property) =>
-    selectedOwner?.properties?.some((name) => sameProperty(name, property.name))
+  const taxProperties: Property[] = reportPropertyChoices(selectedOwner?.properties || []).map((name) =>
+    properties.find((property) => sameProperty(name, property.name)) || { _id: "", name }
   );
 
 
@@ -3195,7 +3195,7 @@ export function DashboardApp({ user }: { user: SessionUser }) {
             </form>
             {!creatingOwner && selectedOwner?.type === "payout" && (
               <details className="editor-panel" onToggle={(event) => {
-                if (event.currentTarget.open && taxProperties.length === 1 && propertyEditingId !== taxProperties[0]._id) {
+                if (event.currentTarget.open && taxProperties.length === 1 && !sameProperty(propertyForm.name, taxProperties[0].name)) {
                   loadPropertySettings(taxProperties[0].name);
                 }
               }}>
@@ -3204,13 +3204,13 @@ export function DashboardApp({ user }: { user: SessionUser }) {
                 {taxProperties.length > 1 ? (
                   <label>
                     Property
-                    <select value={taxProperties.find((property) => property._id === propertyEditingId)?.name || ""} onChange={(event) => loadPropertySettings(event.target.value)}>
+                    <select value={taxProperties.find((property) => sameProperty(property.name, propertyForm.name))?.name || ""} onChange={(event) => loadPropertySettings(event.target.value)}>
                       <option value="" disabled>Choose an assigned property</option>
-                      {taxProperties.map((property) => <option key={property._id} value={property.name}>{property.name}</option>)}
+                      {taxProperties.map((property) => <option key={property.name} value={property.name}>{property.name}</option>)}
                     </select>
                   </label>
                 ) : taxProperties.length === 1 ? <h2>{taxProperties[0].name}</h2> : <p>No properties are assigned to this owner.</p>}
-                {taxProperties.some((property) => property._id === propertyEditingId) && <>
+                {taxProperties.some((property) => sameProperty(property.name, propertyForm.name)) && <>
                 {propertyForm.reportAddress && <p>{propertyForm.reportAddress}</p>}
                 <div className="flag-row">
                   {Object.entries({ SC: "South Carolina", MB: "Myrtle Beach", NMB: "North Myrtle Beach", SSB: "Surfside Beach", HC: "Horry County", GTC: "Georgetown County" }).map(([flag, label]) => (
