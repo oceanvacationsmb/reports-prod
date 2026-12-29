@@ -2319,7 +2319,7 @@ export function DashboardApp({ user }: { user: SessionUser }) {
           <Home size={22} />
           <span>Hi {user.managedAdmin ? user.displayName : "Ocean Vacations"}</span>
         </button>
-        {isAdmin && !statementActive && <PortalNotifications dashboard={{ adminId: user.id, showEran: visibleOwners.some((owner) => /^eran maron$/i.test(owner.name.trim())), onOpenRequests: () => selectDashboardPage("messenger") }} />}
+        {isAdmin && !!tab && !statementActive && <PortalNotifications dashboard={{ adminId: user.id, showEran: visibleOwners.some((owner) => /^eran maron$/i.test(owner.name.trim())), onOpenRequests: () => selectDashboardPage("messenger") }} />}
         </div>
         <nav className="dashboard-navigation" aria-label="Dashboard">
           {navSections.map(({ key, label, icon: Icon, active, links }) => (
@@ -2410,6 +2410,7 @@ export function DashboardApp({ user }: { user: SessionUser }) {
       <div className="admin-dashboard-content">
       {isAdmin && !tab && <AdminReminders adminId={user.id}
         showEran={visibleOwners.some((owner) => /^eran maron$/i.test(owner.name.trim()))}
+        actions={<PortalNotifications dashboard={{ adminId: user.id, showEran: visibleOwners.some((owner) => /^eran maron$/i.test(owner.name.trim())), onOpenRequests: () => selectDashboardPage("messenger") }} />}
         onOpenRequests={() => selectDashboardPage("messenger")} />}
       {tab && <section className={tab === "reports" ? "workspace statement-workspace" : "workspace"}>
         <div className="admin-page-toolbar">

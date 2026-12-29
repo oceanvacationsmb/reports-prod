@@ -1,7 +1,7 @@
 "use client";
 
 import { Lightbulb, X } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { eranCleaningReminderPeriod } from "@/lib/eran-cleaning";
 import { nyCalendarToday } from "@/lib/owner-request-dates";
 import { AdminNotes } from "@/components/AdminNotes";
@@ -10,10 +10,11 @@ const monthEndTasks = ["Run Statements", "Update ACH Payouts and Drafts", "Pay T
 type ProfileUpdate = { _id: string; ownerName: string; createdAt: string };
 type OwnerRequest = { _id: string; ownerName?: string; subject: string; createdAt: string };
 
-export function AdminReminders({ adminId, showEran, onOpenRequests }: {
+export function AdminReminders({ adminId, showEran, onOpenRequests, actions }: {
   adminId: string;
   showEran: boolean;
   onOpenRequests: () => void;
+  actions?: ReactNode;
 }) {
   const [items, setItems] = useState<ProfileUpdate[]>([]);
   const [incoming, setIncoming] = useState<OwnerRequest[]>([]);
@@ -82,6 +83,7 @@ export function AdminReminders({ adminId, showEran, onOpenRequests }: {
 
   return <section className="workspace admin-reminders" aria-labelledby="admin-reminders-title">
     <h1 id="admin-reminders-title"><Lightbulb aria-hidden="true" /> Reminders and Updates</h1>
+    {actions && <div className="admin-reminders-actions">{actions}</div>}
     <AdminNotes key={adminId} />
     {error && <p role="alert">{error}</p>}
     {!items.length && !incoming.length && !reminders.length && !error && <p>You’re caught up.</p>}

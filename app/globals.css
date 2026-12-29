@@ -6510,6 +6510,8 @@ a.closeout-document {
 .admin-dashboard-content { min-width: 0; }
 .portal-notifications { z-index: 30; display: flex; gap: 4px; justify-content: flex-end; align-items: flex-start; position: relative; margin: 0 0 .5rem; }
 .portal-notification-bell { color: #a94b0c; position: relative; }
+.admin-reminders-actions { display: flex; justify-content: flex-end; margin-block: 8px; }
+.admin-reminders-actions .portal-notifications { margin: 0; }
 .shared-task-dialog, .sc-filing-dialog { width: min(1120px, calc(100vw - 32px)); max-height: calc(100dvh - 32px); overflow: auto; padding: 20px; border: 1px solid var(--line-strong); border-radius: 8px; background: var(--paper, #fff); color: var(--ink, #152c27); }
 .shared-task-dialog { width: min(680px, calc(100vw - 32px)); }
 .shared-task-dialog::backdrop, .sc-filing-dialog::backdrop { background: #0006; }
