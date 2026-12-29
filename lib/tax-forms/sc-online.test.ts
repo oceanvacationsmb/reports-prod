@@ -49,6 +49,14 @@ describe("SC online filing preparation", () => {
     book.Sheets.Sheet1 = utils.aoa_to_sheet([SC_HEADERS, ["previous tax data"]]);
     assert.throws(() => scWorkbook(Buffer.from(write(book, { type: "buffer", bookType: "biff8" })), [location]), /blank official/);
   });
+  it("exports physical unit details in the official Unit columns, not in Street 1", async () => {
+    const template = await readFile("assets/sc/LocationsTemplate.xls");
+    const bytes = scWorkbook(template, [{ ...location, street1: "4765 Wild Iris Drive, Unit #205", unit: "", unitType: "" }]);
+    const rows = utils.sheet_to_json(read(bytes, { type: "buffer" }).Sheets.Sheet1, { header: 1, defval: "" }) as unknown[][];
+    assert.deepEqual(rows[1].slice(0, 4), ["4765 Wild Iris Drive", "", "UNIT", "205"]);
+    assert.equal(rows[0].includes("Property"), false);
+    assert.equal(rows[1].includes("120-14"), false);
+  });
   it("generates a real review PDF and paginates larger property lists", async () => {
     const plan = buildScPlan(report, 12, 2026);
     const bytes = await scReviewPdf({ ...plan, locations: Array.from({ length: 60 }, (_, i) => ({ ...location, property: `Property ${i}` })) });

@@ -10,6 +10,21 @@ export type PostalAddress = {
 const POSTAL = /^(\d{5})(?:-\d{4})?$/;
 const STATE = /^[A-Za-z]{2}$/;
 
+export function streetAndUnit(value: string) {
+  const text = value.trim();
+  const match = text.match(/^(.*?)(?:,\s*|\s+)(unit|apt\.?|apartment|suite|ste\.?|#)\s*#?\s*([A-Za-z0-9][A-Za-z0-9 -]*)$/i);
+  if (!match) return { street: text, unitType: "", unit: "" };
+  const kind = match[2].toLowerCase().replace(/\.$/, "");
+  return { street: match[1].replace(/,\s*$/, "").trim(), unitType: kind === "apartment" || kind === "apt" ? "APT" : kind === "suite" || kind === "ste" ? "STE" : "UNIT", unit: match[3].trim() };
+}
+
+export function synchronizedAddressFields<T extends { reportAddress?: string }>(value: T) {
+  if (!value.reportAddress?.trim()) return value;
+  const address = parseSingleLineAddress(value.reportAddress);
+  if (!addressIsComplete(address)) return value;
+  return { ...value, reportAddress: value.reportAddress.trim(), ...address };
+}
+
 export function postalAddressFromProperty(property?: Pick<PropertyLike, "reportAddress" | "street" | "city" | "state" | "postalCode"> | null): PostalAddress {
   const street = property?.street?.trim() || "";
   const city = property?.city?.trim() || "";

@@ -1,10 +1,28 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { buildOwnerReport, layoutSavedStatement } from "@/lib/reporting/reports";
-import { localityLine, postalAddressFromProperty, singleLineAddress } from "@/lib/reporting/property-address";
+import { localityLine, postalAddressFromProperty, singleLineAddress, streetAndUnit, synchronizedAddressFields } from "@/lib/reporting/property-address";
 import type { AppSettings, NormalizedReservation, OwnerLike } from "@/lib/types";
 
 describe("stored property address", () => {
+  it("updates stored address parts together without changing other property settings", () => {
+    const update = synchronizedAddressFields({ reportAddress: "3104 North Ocean Boulevard, Unit 1, North Myrtle Beach, SC 29582", street: "3104 S. Ocean Blvd, Unit 1", postalCode: "29575", taxFlags: { SC: true, NMB: true }, cleaningCost: 275 });
+    assert.equal(update.street, "3104 North Ocean Boulevard, Unit 1"); assert.equal(update.postalCode, "29582");
+    assert.deepEqual(update.taxFlags, { SC: true, NMB: true }); assert.equal(update.cleaningCost, 275);
+    assert.deepEqual(synchronizedAddressFields({ cleaningCost: 100 } as { reportAddress?: string; cleaningCost: number }), { cleaningCost: 100 });
+    assert.deepEqual(synchronizedAddressFields({ reportAddress: "" }), { reportAddress: "" });
+  });
+  it("separates physical units without interpreting property nicknames as addresses", () => {
+    for (const [value, street, unit] of [
+      ["209 75th Avenue North, Unit #5112", "209 75th Avenue North", "5112"],
+      ["2000 South Ocean Boulevard Unit V106", "2000 South Ocean Boulevard", "V106"],
+      ["4765 Wild Iris Drive Unit 205", "4765 Wild Iris Drive", "205"],
+      ["204 Double Eagle Drive, Unit #D2", "204 Double Eagle Drive", "D2"],
+      ["3104 North Ocean Boulevard, Unit 1", "3104 North Ocean Boulevard", "1"]
+    ]) assert.deepEqual(streetAndUnit(value), { street, unitType: "UNIT", unit });
+    assert.deepEqual(streetAndUnit("120B 14th Ave South"), { street: "120B 14th Ave South", unitType: "", unit: "" });
+    assert.deepEqual(streetAndUnit("113B 13th Avenue North"), { street: "113B 13th Avenue North", unitType: "", unit: "" });
+  });
   it("separates the owner mailing address from the rental address", () => {
     const owner: OwnerLike = {
       _id: "owner", name: "Cottage Owner", type: "payout", percent: 0.1, properties: ["Cottage"],

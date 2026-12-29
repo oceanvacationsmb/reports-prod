@@ -4,6 +4,7 @@ import { assertAdmin } from "@/lib/auth";
 import { connectDb } from "@/lib/db";
 import { Property } from "@/lib/models";
 import { asPlain, fail, ok } from "@/lib/http";
+import { synchronizedAddressFields } from "@/lib/reporting/property-address";
 
 const patchSchema = z.object({
   excludeFromTaxReport: z.boolean().optional(),
@@ -32,7 +33,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     const { id } = await params;
     assertAdmin(req);
     await connectDb();
-    const body = patchSchema.parse(await req.json());
+    const body = synchronizedAddressFields(patchSchema.parse(await req.json()));
     const property = await Property.findByIdAndUpdate(id, { $set: body }, { new: true }).lean();
     if (!property) throw Object.assign(new Error("Property not found."), { status: 404 });
     return ok({ property: asPlain(property) });

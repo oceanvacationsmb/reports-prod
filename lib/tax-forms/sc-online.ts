@@ -3,7 +3,7 @@ import { read, write, utils } from "xlsx";
 import { z } from "zod";
 import { PDFDocument, StandardFonts } from "pdf-lib";
 import type { PropertyTaxReport } from "@/lib/reporting/report-taxes";
-import { parseSingleLineAddress } from "@/lib/reporting/property-address";
+import { parseSingleLineAddress, streetAndUnit } from "@/lib/reporting/property-address";
 import { scLocationCodes } from "@/lib/tax-forms/sc-location-codes";
 
 export const SC_TEMPLATE_URL = "https://dor.sc.gov/sites/dor/files/Documents/MyDORWAY-templates/LocationsTemplate.xls";
@@ -22,6 +22,12 @@ export const locationSchema = z.object({
 }).strict();
 export type ScLocation = z.infer<typeof locationSchema>;
 export type ScPlan = { year: number; month: number; periodLabel: string; reportAmount: number; locations: ScLocation[]; blockers: string[] };
+
+export function normalizedScLocation(row: ScLocation): ScLocation {
+  const parts = streetAndUnit(row.street1);
+  if (!parts.unit || (row.unit && row.unit.toUpperCase() !== parts.unit.toUpperCase())) return row;
+  return { ...row, street1: parts.street, unitType: row.unitType || parts.unitType, unit: row.unit || parts.unit };
+}
 
 export function validateLocations(locations: ScLocation[], expected: number) {
   const errors: string[] = [];
@@ -43,8 +49,8 @@ export function validateLocations(locations: ScLocation[], expected: number) {
 export function buildScPlan(report: PropertyTaxReport, month: number, year: number): ScPlan {
   const locations = report.groups.flatMap(group => group.rows.map(row => {
     const address = parseSingleLineAddress(row.address || "");
-    return { property: row.property, street1: address.street, street2: "", unitType: "", unit: "", city: address.city,
-      zip: address.postalCode, municipalityCode: address.state === "SC" ? codeByGroup[group.destination] || "" : "", amount: row.amountToReport };
+    return normalizedScLocation({ property: row.property, street1: address.street, street2: "", unitType: "", unit: "", city: address.city,
+      zip: address.postalCode, municipalityCode: address.state === "SC" ? codeByGroup[group.destination] || "" : "", amount: row.amountToReport });
   }));
   return { year, month, periodLabel: report.periodLabel, reportAmount: report.amountToReport, locations,
     blockers: validateLocations(locations, report.amountToReport) };
@@ -61,7 +67,7 @@ export function scWorkbook(template: Buffer, locations: ScLocation[]) {
   // Remove that metadata key only; retain the original template as a separate artifact.
   if (book.Custprops) delete (book.Custprops as Record<string, unknown>).undefined;
   if (book.Props) delete (book.Props as Record<string, unknown>).undefined;
-  utils.sheet_add_aoa(sheet, locations.map(r => [r.street1, r.street2, r.unitType, r.unit, r.city, r.zip, r.municipalityCode, r.amount]), { origin: "A2" });
+  utils.sheet_add_aoa(sheet, locations.map(normalizedScLocation).map(r => [r.street1, r.street2, r.unitType, r.unit, r.city, r.zip, r.municipalityCode, r.amount]), { origin: "A2" });
   for (let row = 2; row <= locations.length + 1; row++) sheet[`H${row}`].z = "0.00";
   const bytes = Buffer.from(write(book, { type: "buffer", bookType: "biff8", cellStyles: true }));
   const saved = utils.sheet_to_json<unknown[]>(read(bytes, { type: "buffer" }).Sheets.Sheet1, { header: 1, defval: "" });
@@ -91,9 +97,10 @@ export async function scReviewPdf(plan: ScPlan) {
   line(`${plan.periodLabel} | DRAFT - NOT FILED`, 13);
   line(`Monthly report amount: $${plan.reportAmount.toFixed(2)}`);
   line("Candidate sales from the monthly tax report. Confirm exemptions and portal entries before filing.");
-  for (const row of plan.locations) {
-    line(`${row.property} | $${row.amount.toFixed(2)}`, 11);
-    line([row.street1, row.street2, [row.unitType, row.unit].filter(Boolean).join(" "), row.city, row.zip].filter(Boolean).join(", "));
+  for (const item of plan.locations) {
+    const row = normalizedScLocation(item);
+    line(`${[row.street1, row.street2, [row.unitType, row.unit].filter(Boolean).join(" ")].filter(Boolean).join(", ")} | $${row.amount.toFixed(2)}`, 11);
+    line([row.city, "SC", row.zip].filter(Boolean).join(", "));
     line(`ST-604 code: ${row.municipalityCode || "MISSING"}`);
   }
   if (plan.blockers.length) { line("Checks requiring attention", 12); for (const error of plan.blockers) line(error); }

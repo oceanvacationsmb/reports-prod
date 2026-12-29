@@ -4,6 +4,7 @@ import { assertAdmin } from "@/lib/auth";
 import { connectDb } from "@/lib/db";
 import { Property } from "@/lib/models";
 import { asPlain, fail, ok } from "@/lib/http";
+import { synchronizedAddressFields } from "@/lib/reporting/property-address";
 
 const schema = z.object({
   excludeFromTaxReport: z.boolean().optional(),
@@ -42,7 +43,7 @@ export async function POST(req: NextRequest) {
   try {
     assertAdmin(req);
     await connectDb();
-    const body = schema.parse(await req.json());
+    const body = synchronizedAddressFields(schema.parse(await req.json()));
     const property = await Property.findOneAndUpdate({ name: body.name }, { $set: body }, { upsert: true, new: true }).lean();
     return ok({ property: asPlain(property) }, { status: 201 });
   } catch (error) {
