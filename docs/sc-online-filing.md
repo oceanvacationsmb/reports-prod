@@ -21,6 +21,11 @@ saved choices. Unconfirmed new locations stay incomplete; no code is inferred
 from a mailing city or internal listing nickname. Each assigned physical unit
 has its own settings. No localStorage or local address-data file is used.
 SC preparation snapshots those records; the draft location table is read-only.
+Opening the latest period draft compares its locations with current Tax Settings.
+Changed locations create a fresh unreviewed draft and regenerate XLS/PDF files,
+preserving the earlier draft and keeping its period and financial amounts intact.
+Unchanged settings do not create another draft. Historical draft-ID downloads
+remain immutable; reviewing an outdated location snapshot is rejected.
 
 Template source:
 https://dor.sc.gov/sites/dor/files/Documents/MyDORWAY-templates/LocationsTemplate.xls

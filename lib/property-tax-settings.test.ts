@@ -1,12 +1,17 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { z } from "zod";
-import { codeFromTaxFlags, missingPropertyNames, propertyLocationFields, propertyLocationUpdate, propertyTaxLocation } from "./property-tax-settings";
+import { assertSavedTaxLocation, codeFromTaxFlags, missingPropertyNames, propertyLocationFields, propertyLocationUpdate, propertyTaxLocation } from "./property-tax-settings";
 import { ensurePropertyTaxSettings } from "./ensure-property-tax-settings";
 import { Owner, Property } from "./models";
 import { postalAddressFromProperty } from "./reporting/property-address";
 
 describe("server property tax settings", () => {
+  it("does not report success when a selected county code was not persisted", () => {
+    assert.throws(() => assertSavedTaxLocation({ municipalityCode: "1022" }, { name: "Example", municipalityCode: "" }), /did not save.*municipalityCode/);
+    assert.doesNotThrow(() => assertSavedTaxLocation({ municipalityCode: "1022" }, { name: "Example", municipalityCode: "1022" }));
+    assert.ok(Property.schema.path("municipalityCode"));
+  });
   const property = { name: "EXAMPLE - 1", reportAddress: "10 Example Road, Unit 4, Sample City, SC 29575", taxFlags: { SC: true, SSB: true, HC: true } };
   it("reads legacy addresses and physical units without using the internal name", () => {
     const location = propertyTaxLocation(property);

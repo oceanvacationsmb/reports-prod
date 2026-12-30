@@ -4,7 +4,7 @@ import { assertAdmin } from "@/lib/auth";
 import { connectDb } from "@/lib/db";
 import { Property } from "@/lib/models";
 import { asPlain, fail, ok } from "@/lib/http";
-import { propertyLocationFields, propertyLocationUpdate } from "@/lib/property-tax-settings";
+import { assertSavedTaxLocation, propertyLocationFields, propertyLocationUpdate } from "@/lib/property-tax-settings";
 import { ensurePropertyTaxSettings } from "@/lib/ensure-property-tax-settings";
 
 const schema = z.object({
@@ -48,6 +48,7 @@ export async function POST(req: NextRequest) {
     await connectDb();
     const body = propertyLocationUpdate(schema.parse(await req.json()));
     const property = await Property.findOneAndUpdate({ name: body.name }, { $set: body }, { upsert: true, new: true }).lean();
+    assertSavedTaxLocation(body, property);
     return ok({ property: asPlain(property) }, { status: 201 });
   } catch (error) {
     return fail(error);

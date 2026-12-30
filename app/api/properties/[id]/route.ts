@@ -4,7 +4,7 @@ import { assertAdmin } from "@/lib/auth";
 import { connectDb } from "@/lib/db";
 import { Property } from "@/lib/models";
 import { asPlain, fail, ok } from "@/lib/http";
-import { propertyLocationFields, propertyLocationUpdate } from "@/lib/property-tax-settings";
+import { assertSavedTaxLocation, propertyLocationFields, propertyLocationUpdate } from "@/lib/property-tax-settings";
 
 const patchSchema = z.object({
   ...propertyLocationFields,
@@ -39,6 +39,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     const body = propertyLocationUpdate(patchSchema.parse(await req.json()), existing);
     const property = await Property.findByIdAndUpdate(id, { $set: body }, { new: true }).lean();
     if (!property) throw Object.assign(new Error("Property not found."), { status: 404 });
+    assertSavedTaxLocation(body, property);
     return ok({ property: asPlain(property) });
   } catch (error) {
     return fail(error);

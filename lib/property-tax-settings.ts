@@ -55,3 +55,11 @@ export function missingPropertyNames(names: string[], existing: PropertyLike[]) 
   }
   return missing;
 }
+
+export function assertSavedTaxLocation(update: Partial<PropertyLike>, saved: PropertyLike) {
+  for (const key of ["street", "street2", "unitType", "unit", "city", "state", "postalCode", "municipalityCode"] as const) {
+    if (update[key] !== undefined && (saved[key] || "").trim() !== update[key]!.trim()) {
+      throw Object.assign(new Error(`Tax settings did not save (${key}). Reload the page and try again.`), { status: 500 });
+    }
+  }
+}

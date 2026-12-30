@@ -484,6 +484,7 @@ export function DashboardApp({ user }: { user: SessionUser }) {
   const [closeoutMonthChoice, setCloseoutMonthChoice] = useState("");
   const [unlockOpen, setUnlockOpen] = useState(false);
   const [propertyForm, setPropertyForm] = useState(emptyPropertyForm);
+  const [propertySaveStatus, setPropertySaveStatus] = useState<{ name: string; text: string; error?: boolean } | null>(null);
   const [vendorForm, setVendorForm] = useState(emptyVendorForm);
   const [expenseTypeForm, setExpenseTypeForm] = useState(emptyExpenseTypeForm);
   const [manageExpenseLists, setManageExpenseLists] = useState(false);
@@ -1849,6 +1850,7 @@ export function DashboardApp({ user }: { user: SessionUser }) {
   async function saveProperty(event: React.FormEvent) {
     event.preventDefault();
     setBusy("property");
+    setPropertySaveStatus(null);
     try {
       const flags = Object.fromEntries(Array.from(new Set([...propertyForm.taxFlags, "SC"])).map((flag) => [flag, true]));
       const { property: savedProperty } = await api<{ property: Property }>(propertyEditingId ? `/api/properties/${propertyEditingId}` : "/api/properties", {
@@ -1873,16 +1875,20 @@ export function DashboardApp({ user }: { user: SessionUser }) {
         })
       });
       setPropertyEditingId(savedProperty._id);
+      setPropertyForm(current => ({ ...current, ...propertyTaxLocation(savedProperty), reportAddress: savedProperty.reportAddress || "" }));
       await loadData();
+      setPropertySaveStatus({ name: savedProperty.name, text: `Tax settings saved. Municipality / county code: ${savedProperty.municipalityCode || "Not confirmed"}.` });
       flash(propertyEditingId ? "Property updated." : "Property saved.");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Unable to save property.");
+      setPropertySaveStatus({ name: propertyForm.name, text: err instanceof Error ? err.message : "Unable to save property.", error: true });
     } finally {
       setBusy("");
     }
   }
 
   function loadPropertySettings(propertyName: string) {
+    setPropertySaveStatus(null);
     const property = taxProperties.find((item) => sameProperty(item.name, propertyName));
     if (!property) return;
     const location = propertyTaxLocation(property);
@@ -3260,6 +3266,7 @@ export function DashboardApp({ user }: { user: SessionUser }) {
                 <button className="secondary-action" disabled={busy === "property"}>
                   <Save size={17} /> Update tax settings
                 </button>
+                {propertySaveStatus && sameProperty(propertySaveStatus.name, propertyForm.name) && <p role={propertySaveStatus.error ? "alert" : "status"}>{propertySaveStatus.text}</p>}
                 </>}
               </form>
               </details>

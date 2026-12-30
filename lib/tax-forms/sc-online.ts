@@ -66,6 +66,25 @@ export function buildScPlan(report: PropertyTaxReport, month: number, year: numb
     blockers: validateLocations(locations, report.amountToReport) };
 }
 
+export function refreshScPlanLocations(plan: ScPlan, properties: PropertyLike[]) {
+  const missing: string[] = [];
+  const locations = plan.locations.map(row => {
+    const property = properties.find(property => sameProperty(property.name, row.property));
+    if (!property) {
+      missing.push(`${row.property}: property missing from Tax Settings.`);
+      return { ...row, municipalityCode: "" };
+    }
+    const location = propertyTaxLocation(property);
+    return normalizedScLocation({ ...row, street1: location.street, street2: location.street2,
+      unitType: location.unitType, unit: location.unit, city: location.city, zip: location.postalCode,
+      municipalityCode: location.state === "SC" ? location.municipalityCode : "" });
+  });
+  const blockers = [...validateLocations(locations, plan.reportAmount), ...missing];
+  const changed = locations.some((row, index) => (Object.keys(row) as Array<keyof ScLocation>).some(key => row[key] !== plan.locations[index][key]))
+    || JSON.stringify(blockers) !== JSON.stringify(plan.blockers);
+  return { plan: { ...plan, locations, blockers }, changed };
+}
+
 export function scWorkbook(template: Buffer, locations: ScLocation[]) {
   const book = read(template, { type: "buffer", cellStyles: true });
   const sheet = book.Sheets.Sheet1;

@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { read, utils, write } from "xlsx";
 import { PDFDocument } from "pdf-lib";
-import { buildScPlan, checksum, scReadiness, scReviewPdf, scWorkbook, SC_HEADERS, validateLocations, type ScLocation } from "./sc-online";
+import { buildScPlan, checksum, refreshScPlanLocations, scReadiness, scReviewPdf, scWorkbook, SC_HEADERS, validateLocations, type ScLocation } from "./sc-online";
 import type { PropertyTaxReport } from "../reporting/report-taxes";
 
 const location: ScLocation = { property: "120-14", street1: "120B 14th Ave South", street2: "", unitType: "", unit: "", city: "Surfside Beach", zip: "29575", municipalityCode: "2883", amount: 125.24 };
@@ -11,6 +11,24 @@ const report: PropertyTaxReport = { periodLabel: "December 2026", amountToReport
   groups: [{ destination: "SC, SSB, HORRY", amountToReport: 125.24, totalTax: 10, rows: [{ property: "120-14", address: "120B 14th Ave South, Surfside Beach SC 29575", amountToReport: 125.24, totalTax: 10 }] }] };
 
 describe("SC online filing preparation", () => {
+  it("refreshes a previously unconfirmed county from saved settings without changing sales or period", () => {
+    const old = buildScPlan(report, 12, 2026, [{ name: "120-14", reportAddress: report.groups[0].rows[0].address, municipalityCode: "" }]);
+    const properties = [{ name: "120-14", reportAddress: report.groups[0].rows[0].address, municipalityCode: "1022" }];
+    const refreshed = refreshScPlanLocations(old, properties);
+    assert.equal(refreshed.changed, true);
+    assert.equal(refreshed.plan.locations[0].municipalityCode, "1022");
+    assert.deepEqual(refreshed.plan.blockers, []);
+    assert.equal(refreshed.plan.reportAmount, old.reportAmount);
+    assert.equal(refreshed.plan.locations[0].amount, old.locations[0].amount);
+    assert.equal(refreshed.plan.periodLabel, old.periodLabel);
+    assert.equal(old.locations[0].municipalityCode, "");
+    assert.equal(refreshScPlanLocations(refreshed.plan, properties).changed, false);
+  });
+  it("does not silently approve a location whose master property was removed", () => {
+    const refreshed = refreshScPlanLocations(buildScPlan(report, 12, 2026), []);
+    assert.match(refreshed.plan.blockers.join(" "), /missing from Tax Settings/);
+    assert.equal(scReadiness(refreshed.plan, true).status, "draft");
+  });
   it("uses permanent tax settings over stale report addresses and group defaults", () => {
     const plan = buildScPlan(report, 12, 2026, [{ name: "120-14", street: "10 Example Road", street2: "Building B", unitType: "UNIT", unit: "6", city: "Sample City", state: "SC", postalCode: "29575", municipalityCode: "1026" }]);
     assert.equal(plan.locations[0].street1, "10 Example Road");

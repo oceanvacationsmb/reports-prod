@@ -7,15 +7,16 @@ import { assertAdmin } from "@/lib/auth";
 import { connectDb } from "@/lib/db";
 import { fail, ok } from "@/lib/http";
 import { loadTaxReport } from "@/lib/reporting/load-tax-report";
+import { Property } from "@/lib/models";
 import { postalAddressFromProperty, singleLineAddress } from "@/lib/reporting/property-address";
 import { sameProperty } from "@/lib/reporting/report-options";
-import { buildScPlan, checksum, locationSchema, scReadiness, scReviewPdf, scWorkbook, SC_TEMPLATE_URL, type ScPlan } from "@/lib/tax-forms/sc-online";
+import { buildScPlan, checksum, locationSchema, refreshScPlanLocations, scReadiness, scReviewPdf, scWorkbook, SC_TEMPLATE_URL, type ScPlan } from "@/lib/tax-forms/sc-online";
 
 export const runtime = "nodejs";
 const periodSchema = z.object({ month: z.coerce.number().int().min(1).max(12), year: z.coerce.number().int().min(2000).max(2100) });
 type Draft = { id: string; plan: ScPlan; status: "draft" | "ready_for_supervised_test"; revision: number; createdAt: Date; updatedAt: Date;
   createdBy: string; template: string; templateHash: string; workbook: string; workbookHash: string; report: string; reviewPdf: string;
-  reviewedBy?: string; reviewedAt?: Date; audit: Array<{ action: string; at: Date; by: string }> };
+  reviewedBy?: string; reviewedAt?: Date; sourceDraftId?: string; audit: Array<{ action: string; at: Date; by: string }> };
 async function drafts() { return (await connectDb()).connection.collection<Draft>("scOnlineDrafts"); }
 function publicDraft(draft: Draft) {
   return { id: draft.id, plan: draft.plan, status: draft.status, revision: draft.revision, createdAt: draft.createdAt, updatedAt: draft.updatedAt,
@@ -25,15 +26,36 @@ function requestError(error: unknown) {
   return error instanceof z.ZodError ? ok({ error: "Invalid SC filing request. Only draft preparation and review are available." }, { status: 400 }) : fail(error);
 }
 
+async function currentLocationDraft(draft: Draft, by: string, collection: Awaited<ReturnType<typeof drafts>>) {
+  const refreshed = refreshScPlanLocations(draft.plan, await Property.find().lean());
+  if (!refreshed.changed) return draft;
+  const { _id, reviewedAt, reviewedBy, ...snapshot } = draft as Draft & { _id?: unknown };
+  const now = new Date(), plan = refreshed.plan;
+  const workbook = scWorkbook(Buffer.from(draft.template, "base64"), plan.locations);
+  const report = JSON.parse(draft.report);
+  for (const group of report.groups || []) for (const row of group.rows || []) {
+    const location = plan.locations.find(location => sameProperty(location.property, row.property));
+    if (location) row.address = singleLineAddress({ street: [location.street1, location.street2, location.unit ? `${location.unitType || "UNIT"} ${location.unit}` : ""].filter(Boolean).join(", "), city: location.city, state: "SC", postalCode: location.zip });
+  }
+  // Preserve the old snapshot and its review. Updated locations start a new, unreviewed draft.
+  const next: Draft = { ...snapshot, id: randomUUID(), sourceDraftId: draft.id, revision: 1, status: "draft", plan,
+    createdAt: now, updatedAt: now, createdBy: by, workbook: workbook.toString("base64"), workbookHash: checksum(workbook),
+    reviewPdf: (await scReviewPdf(plan)).toString("base64"),
+    report: JSON.stringify({ ...report, locationSettingsRefreshedAt: now, sourceDraftId: draft.id, locations: plan.locations }, null, 2),
+    audit: [{ action: "refreshed_location_settings", at: now, by }] };
+  await collection.insertOne(next);
+  return next;
+}
+
 export async function GET(req: NextRequest) {
   try {
-    assertAdmin(req);
+    const admin = assertAdmin(req);
     const collection = await drafts();
     const id = req.nextUrl.searchParams.get("id");
     if (!id) {
       const period = periodSchema.parse(Object.fromEntries(req.nextUrl.searchParams));
       const draft = await collection.findOne({ "plan.month": period.month, "plan.year": period.year }, { sort: { createdAt: -1 } });
-      return ok({ draft: draft ? publicDraft(draft) : null }, { headers: { "Cache-Control": "private, no-store" } });
+      return ok({ draft: draft ? publicDraft(await currentLocationDraft(draft, admin.id, collection)) : null }, { headers: { "Cache-Control": "private, no-store" } });
     }
     z.string().uuid().parse(id);
     const draft = await collection.findOne({ id });
@@ -81,6 +103,9 @@ export async function PATCH(req: NextRequest) {
     const collection = await drafts();
     const old = await collection.findOne({ id: body.id });
     if (!old) return ok({ error: "SC draft not found." }, { status: 404 });
+    if (refreshScPlanLocations(old.plan, await Property.find().lean()).changed) {
+      return ok({ error: "Tax Settings changed. Close and reopen SC Filing to load the updated locations before reviewing." }, { status: 409 });
+    }
     if (body.locations.length !== old.plan.locations.length || body.locations.some((r, i) => r.property !== old.plan.locations[i].property || r.amount !== old.plan.locations[i].amount)) {
       return ok({ error: "Property coverage and amounts must come from the server report. Prepare a new draft to update them." }, { status: 400 });
     }
