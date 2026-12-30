@@ -6,6 +6,7 @@ import { Owner, User } from "@/lib/models";
 import { asPlain, fail, ok } from "@/lib/http";
 import { normalizeOwnerRateInput } from "@/lib/reporting/rates";
 import { ownerTinUpdate, ownerW9Fields } from "@/lib/owner-w9";
+import { ensurePropertyTaxSettings } from "@/lib/ensure-property-tax-settings";
 
 const charge = z.object({ label: z.string(), amount: z.coerce.number() });
 const taxFlags = z.object({
@@ -80,6 +81,7 @@ export async function POST(req: NextRequest) {
       }
     }
     const owner = await Owner.create({ ...ownerData, ...ownerTinUpdate(w9Tin, w9TinType) });
+    await ensurePropertyTaxSettings(owner.properties || []);
 
     if (portalPassword && portalEmail) {
       await User.updateOne(

@@ -113,11 +113,14 @@ describe("stored property address", () => {
     const report = buildOwnerReport(owner, [stay], [], settings, { reportKey: "gri", property: "Cottage", year: 2026 }, [{
       name: "Cottage",
       street: "10 Sample Street",
+      street2: "Building A",
+      unitType: "UNIT",
+      unit: "3",
       city: "Sample City",
       state: "SC",
       postalCode: "29500"
     }]);
-    assert.match(report.html, /gri-street">10 Sample Street/);
+    assert.match(report.html, /gri-street">10 Sample Street, Building A, UNIT 3/);
     assert.match(report.html, /gri-locality">Sample City, SC 29500/);
     assert.equal(report.html.includes("gri-address-hint"), false);
   });

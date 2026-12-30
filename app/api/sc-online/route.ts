@@ -61,7 +61,7 @@ export async function POST(req: NextRequest) {
     for (const group of report.groups) for (const row of group.rows) {
       if (!row.address) row.address = singleLineAddress(postalAddressFromProperty(properties.find(p => sameProperty(p.name, row.property))));
     }
-    const plan = buildScPlan(report, month, year);
+    const plan = buildScPlan(report, month, year, properties);
     const template = await readFile(path.join(process.cwd(), "assets/sc/LocationsTemplate.xls"));
     const workbook = scWorkbook(template, plan.locations);
     const now = new Date();
@@ -83,6 +83,9 @@ export async function PATCH(req: NextRequest) {
     if (!old) return ok({ error: "SC draft not found." }, { status: 404 });
     if (body.locations.length !== old.plan.locations.length || body.locations.some((r, i) => r.property !== old.plan.locations[i].property || r.amount !== old.plan.locations[i].amount)) {
       return ok({ error: "Property coverage and amounts must come from the server report. Prepare a new draft to update them." }, { status: 400 });
+    }
+    if (body.locations.some((row, i) => (Object.keys(row) as Array<keyof typeof row>).some(key => row[key] !== old.plan.locations[i][key]))) {
+      return ok({ error: "Change addresses, units and municipality codes in Owner Settings > Tax Settings, then prepare an updated draft." }, { status: 400 });
     }
     const readiness = scReadiness({ ...old.plan, locations: body.locations }, body.reviewed);
     if (body.reviewed && readiness.blockers.length) return ok({ error: "Resolve the location checks before confirming review." }, { status: 400 });

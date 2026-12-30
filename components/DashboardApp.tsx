@@ -1,6 +1,8 @@
 "use client";
 
 import { AchConfirmation } from "./AchConfirmation";
+import { propertyTaxLocation } from "@/lib/property-tax-settings";
+import { scLocationCodes } from "@/lib/tax-forms/sc-location-codes";
 
 import { styleReportTables } from "@/lib/reporting/sanitize";
 import { ManageStaffUsers } from "@/components/ManageStaffUsers";
@@ -129,6 +131,10 @@ type Property = {
   name: string;
   reportAddress?: string;
   street?: string;
+  street2?: string;
+  unitType?: string;
+  unit?: string;
+  municipalityCode?: string;
   city?: string;
   state?: string;
   postalCode?: string;
@@ -317,6 +323,10 @@ const emptyPropertyForm = {
   name: "",
   reportAddress: "",
   street: "",
+  street2: "",
+  unitType: "",
+  unit: "",
+  municipalityCode: "",
   city: "",
   state: "",
   postalCode: "",
@@ -1841,12 +1851,16 @@ export function DashboardApp({ user }: { user: SessionUser }) {
     setBusy("property");
     try {
       const flags = Object.fromEntries(Array.from(new Set([...propertyForm.taxFlags, "SC"])).map((flag) => [flag, true]));
-      await api(propertyEditingId ? `/api/properties/${propertyEditingId}` : "/api/properties", {
+      const { property: savedProperty } = await api<{ property: Property }>(propertyEditingId ? `/api/properties/${propertyEditingId}` : "/api/properties", {
         method: propertyEditingId ? "PATCH" : "POST",
         body: JSON.stringify({
           name: propertyForm.name,
           reportAddress: propertyForm.reportAddress,
           street: propertyForm.street,
+          street2: propertyForm.street2,
+          unitType: propertyForm.unitType,
+          unit: propertyForm.unit,
+          municipalityCode: propertyForm.municipalityCode,
           city: propertyForm.city,
           state: propertyForm.state,
           postalCode: propertyForm.postalCode,
@@ -1858,8 +1872,7 @@ export function DashboardApp({ user }: { user: SessionUser }) {
           taxFlags: flags
         })
       });
-      setPropertyEditingId("");
-      setPropertyForm(emptyPropertyForm);
+      setPropertyEditingId(savedProperty._id);
       await loadData();
       flash(propertyEditingId ? "Property updated." : "Property saved.");
     } catch (err) {
@@ -1872,14 +1885,19 @@ export function DashboardApp({ user }: { user: SessionUser }) {
   function loadPropertySettings(propertyName: string) {
     const property = taxProperties.find((item) => sameProperty(item.name, propertyName));
     if (!property) return;
+    const location = propertyTaxLocation(property);
     setPropertyEditingId(property._id);
     setPropertyForm({
       name: property.name,
       reportAddress: property.reportAddress || "",
-      street: property.street || "",
-      city: property.city || "",
-      state: property.state || "",
-      postalCode: property.postalCode || "",
+      street: location.street,
+      street2: location.street2,
+      unitType: location.unitType,
+      unit: location.unit,
+      municipalityCode: location.municipalityCode,
+      city: location.city,
+      state: location.state,
+      postalCode: location.postalCode,
       managedFrom: property.managedFrom || "",
       managedTo: property.managedTo || "",
       jurisdictionId: property.jurisdictionId || "",
@@ -3197,7 +3215,7 @@ export function DashboardApp({ user }: { user: SessionUser }) {
               </div>
             </form>
             {!creatingOwner && selectedOwner?.type === "payout" && (
-              <details className="editor-panel" onToggle={(event) => {
+              <details key={selectedOwnerId} className="editor-panel" onToggle={(event) => {
                 if (event.currentTarget.open && taxProperties.length === 1 && !sameProperty(propertyForm.name, taxProperties[0].name)) {
                   loadPropertySettings(taxProperties[0].name);
                 }
@@ -3214,10 +3232,13 @@ export function DashboardApp({ user }: { user: SessionUser }) {
                   </label>
                 ) : taxProperties.length === 1 ? <h2>{taxProperties[0].name}</h2> : <p>No properties are assigned to this owner.</p>}
                 {taxProperties.some((property) => sameProperty(property.name, propertyForm.name)) && <>
-                <label>
-                  Property report address
-                  <input value={propertyForm.reportAddress} onChange={(event) => setPropertyForm({ ...propertyForm, reportAddress: event.target.value })} />
-                </label>
+                <div className="tax-location-fields">
+                  {([["street", "Street address"], ["street2", "Address line 2"], ["city", "City"], ["state", "State"], ["postalCode", "ZIP"]] as const).map(([key, label]) => <label key={key}>{label}<input value={propertyForm[key]} maxLength={key === "state" ? 2 : key === "postalCode" ? 10 : 200} onChange={event => setPropertyForm({ ...propertyForm, [key]: key === "state" ? event.target.value.toUpperCase() : event.target.value })} /></label>)}
+                  <label>Unit type<select value={propertyForm.unitType} onChange={event => setPropertyForm({ ...propertyForm, unitType: event.target.value })}><option value="">None</option><option value="UNIT">Unit</option><option value="APT">Apartment</option><option value="STE">Suite</option></select></label>
+                  <label>Unit number<input value={propertyForm.unit} maxLength={40} onChange={event => setPropertyForm({ ...propertyForm, unit: event.target.value })} /></label>
+                  <label>Municipality / county code<select value={propertyForm.municipalityCode} onChange={event => setPropertyForm({ ...propertyForm, municipalityCode: event.target.value })}><option value="">Not confirmed</option>{scLocationCodes.map(([code, label]) => <option key={code} value={code}>{label} ({code})</option>)}</select></label>
+                </div>
+                {(!propertyForm.street || !propertyForm.city || !propertyForm.state || !propertyForm.postalCode || !propertyForm.municipalityCode) && <p role="status">Tax location details incomplete.</p>}
                 <div className="flag-row">
                   {Object.entries({ SC: "South Carolina", MB: "Myrtle Beach", NMB: "North Myrtle Beach", SSB: "Surfside Beach", HC: "Horry County", GTC: "Georgetown County" }).map(([flag, label]) => (
                     <label key={flag}>

@@ -5,6 +5,9 @@ import { PDFDocument, StandardFonts } from "pdf-lib";
 import type { PropertyTaxReport } from "@/lib/reporting/report-taxes";
 import { parseSingleLineAddress, streetAndUnit } from "@/lib/reporting/property-address";
 import { scLocationCodes } from "@/lib/tax-forms/sc-location-codes";
+import { propertyTaxLocation } from "@/lib/property-tax-settings";
+import { sameProperty } from "@/lib/reporting/report-options";
+import type { PropertyLike } from "@/lib/types";
 
 export const SC_TEMPLATE_URL = "https://dor.sc.gov/sites/dor/files/Documents/MyDORWAY-templates/LocationsTemplate.xls";
 export const SC_CODES_URL = "https://dor.sc.gov/sites/dor/files/forms/ST-604.pdf";
@@ -46,11 +49,18 @@ export function validateLocations(locations: ScLocation[], expected: number) {
   return errors;
 }
 
-export function buildScPlan(report: PropertyTaxReport, month: number, year: number): ScPlan {
+export function buildScPlan(report: PropertyTaxReport, month: number, year: number, properties?: PropertyLike[]): ScPlan {
   const locations = report.groups.flatMap(group => group.rows.map(row => {
+    const property = properties?.find(property => sameProperty(property.name, row.property));
+    if (property) {
+      const location = propertyTaxLocation(property);
+      return normalizedScLocation({ property: row.property, street1: location.street, street2: location.street2,
+        unitType: location.unitType, unit: location.unit, city: location.city, zip: location.postalCode,
+        municipalityCode: location.state === "SC" ? location.municipalityCode : "", amount: row.amountToReport });
+    }
     const address = parseSingleLineAddress(row.address || "");
     return normalizedScLocation({ property: row.property, street1: address.street, street2: "", unitType: "", unit: "", city: address.city,
-      zip: address.postalCode, municipalityCode: address.state === "SC" ? codeByGroup[group.destination] || "" : "", amount: row.amountToReport });
+      zip: address.postalCode, municipalityCode: !properties && address.state === "SC" ? codeByGroup[group.destination] || "" : "", amount: row.amountToReport });
   }));
   return { year, month, periodLabel: report.periodLabel, reportAmount: report.amountToReport, locations,
     blockers: validateLocations(locations, report.amountToReport) };

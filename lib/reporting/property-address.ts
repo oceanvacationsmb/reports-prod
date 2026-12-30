@@ -25,19 +25,24 @@ export function synchronizedAddressFields<T extends { reportAddress?: string }>(
   return { ...value, reportAddress: value.reportAddress.trim(), ...address };
 }
 
-export function postalAddressFromProperty(property?: Pick<PropertyLike, "reportAddress" | "street" | "city" | "state" | "postalCode"> | null): PostalAddress {
+export function postalAddressFromProperty(property?: Pick<PropertyLike, "reportAddress" | "street" | "street2" | "unitType" | "unit" | "city" | "state" | "postalCode"> | null): PostalAddress {
   const street = property?.street?.trim() || "";
   const city = property?.city?.trim() || "";
   const state = property?.state?.trim() || "";
   const postalCode = property?.postalCode?.trim() || "";
-  if (street || city || state || postalCode) return { street, city, state, postalCode };
-  return parseSingleLineAddress(property?.reportAddress || "");
+  const address = street || city || state || postalCode ? { street, city, state, postalCode } : parseSingleLineAddress(property?.reportAddress || "");
+  if (property?.unit === undefined && !property?.street2) return address;
+  const parts = streetAndUnit(address.street);
+  const unit = property?.unit ?? parts.unit;
+  return { ...address, street: [parts.street, property?.street2, unit ? `${property?.unitType || parts.unitType || "UNIT"} ${unit}` : ""].filter(Boolean).join(", ") };
 }
 
 export function parseSingleLineAddress(value: string): PostalAddress {
   const text = value.trim().replace(/\s+/g, " ");
   if (!text) return { street: "", city: "", state: "", postalCode: "" };
   const parts = text.split(",").map((part) => part.trim()).filter(Boolean);
+  const cityStateZip = parts.length >= 2 ? parts[parts.length - 1].match(/^(.+?)\s+([A-Za-z]{2})\s+(\d{5}(?:-\d{4})?)$/) : null;
+  if (cityStateZip) return { street: parts.slice(0, -1).join(", "), city: cityStateZip[1].trim(), state: cityStateZip[2].toUpperCase(), postalCode: cityStateZip[3] };
   if (parts.length >= 3) {
     const stateZip = parts[parts.length - 1].match(/^([A-Za-z]{2})\s+(\d{5}(?:-\d{4})?)$/);
     if (stateZip) {

@@ -1058,6 +1058,15 @@ select:disabled {
   align-self: start;
 }
 
+.tax-location-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr));
+  gap: 12px;
+}
+
+.tax-location-fields label { min-width: 0; }
+.tax-location-fields :is(input, select) { width: 100%; min-width: 0; }
+
 .panel-heading {
   display: flex;
   align-items: center;

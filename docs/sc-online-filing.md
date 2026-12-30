@@ -13,6 +13,15 @@ administrator audit entries live in MongoDB (scOnlineDrafts), never public Git o
 ephemeral Render disk. All endpoints and downloads require administrator access.
 Preparing again creates another draft without overwriting the previous one.
 
+Property addresses, address line 2, physical unit type/number and ST-604 code
+are permanent Property records in MongoDB, edited only in Owner Settings >
+Tax Settings. Assigned properties receive a record automatically without a
+reservation. Existing missing fields are backfilled server-side without replacing
+saved choices. Unconfirmed new locations stay incomplete; no code is inferred
+from a mailing city or internal listing nickname. Each assigned physical unit
+has its own settings. No localStorage or local address-data file is used.
+SC preparation snapshots those records; the draft location table is read-only.
+
 Template source:
 https://dor.sc.gov/sites/dor/files/Documents/MyDORWAY-templates/LocationsTemplate.xls
 
@@ -31,7 +40,8 @@ Suggested instruction: "Prepare December 2026 SC filing for supervised testing.
 Check all properties and amounts. Do not submit a return or payment."
 
 1. Select December 2026 under Taxes, FILE SC ONLINE, then Prepare draft.
-2. Resolve missing addresses/codes. Review the complete list, including zero-sales
+2. Resolve missing addresses/codes in Owner Settings > Tax Settings, then prepare
+   an updated draft. Review the complete list, including zero-sales
    locations, and reconcile its total with the monthly report.
 3. Save and review the XLS/PDF. Confirm the actual SC taxable-sales amount.
 4. Confirm the review checkbox and save. This marks supervised-test readiness

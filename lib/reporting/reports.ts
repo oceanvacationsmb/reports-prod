@@ -1356,6 +1356,9 @@ function griReportDocument(property: string, propertyAddress: string, rows: Calc
   const reportDate = new Date().toLocaleDateString("en-US");
   const postal = postalAddressFromProperty({
     street: storedProperty?.street,
+    street2: storedProperty?.street2,
+    unitType: storedProperty?.unitType,
+    unit: storedProperty?.unit,
     city: storedProperty?.city,
     state: storedProperty?.state,
     postalCode: storedProperty?.postalCode,

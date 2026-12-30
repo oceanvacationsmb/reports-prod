@@ -6,6 +6,7 @@ import { Owner, User } from "@/lib/models";
 import { asPlain, fail, ok } from "@/lib/http";
 import { normalizeOwnerRateInput } from "@/lib/reporting/rates";
 import { ownerTinUpdate, ownerW9Fields, readOwnerTin } from "@/lib/owner-w9";
+import { ensurePropertyTaxSettings } from "@/lib/ensure-property-tax-settings";
 
 const taxFlags = z.object({
   SC: z.boolean().optional(),
@@ -91,6 +92,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     const owner = await Owner.findByIdAndUpdate(id, { $set: { ...updates, ...taxUpdate } }, { new: true })
       .select("+w9TinType +w9TinLast4").lean();
     if (!owner) throw Object.assign(new Error("Owner not found."), { status: 404 });
+    await ensurePropertyTaxSettings(owner.properties || []);
     if ((updates.w9LegalName !== undefined && (owner.w9LegalName || "") !== updates.w9LegalName) ||
         (updates.w9BusinessName !== undefined && (owner.w9BusinessName || "") !== updates.w9BusinessName) ||
         (w9Tin && (owner.w9TinLast4 !== taxUpdate.w9TinLast4 || owner.w9TinType !== w9TinType))) {

@@ -96,6 +96,10 @@ export type PropertyLike = {
   name: string;
   reportAddress?: string;
   street?: string;
+  street2?: string;
+  unitType?: string;
+  unit?: string;
+  municipalityCode?: string;
   city?: string;
   state?: string;
   postalCode?: string;

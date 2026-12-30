@@ -11,6 +11,19 @@ const report: PropertyTaxReport = { periodLabel: "December 2026", amountToReport
   groups: [{ destination: "SC, SSB, HORRY", amountToReport: 125.24, totalTax: 10, rows: [{ property: "120-14", address: "120B 14th Ave South, Surfside Beach SC 29575", amountToReport: 125.24, totalTax: 10 }] }] };
 
 describe("SC online filing preparation", () => {
+  it("uses permanent tax settings over stale report addresses and group defaults", () => {
+    const plan = buildScPlan(report, 12, 2026, [{ name: "120-14", street: "10 Example Road", street2: "Building B", unitType: "UNIT", unit: "6", city: "Sample City", state: "SC", postalCode: "29575", municipalityCode: "1026" }]);
+    assert.equal(plan.locations[0].street1, "10 Example Road");
+    assert.equal(plan.locations[0].street2, "Building B");
+    assert.equal(plan.locations[0].unit, "6");
+    assert.equal(plan.locations[0].municipalityCode, "1026");
+    assert.equal(plan.reportAmount, report.amountToReport);
+    assert.deepEqual(plan.blockers, []);
+  });
+  it("blocks missing permanent codes rather than guessing from the report group", () => {
+    const plan = buildScPlan(report, 12, 2026, [{ name: "120-14", reportAddress: report.groups[0].rows[0].address, municipalityCode: "" }]);
+    assert.match(plan.blockers.join(" "), /ST-604/);
+  });
   it("uses report values, period and verified Surfside code without filing", () => {
     const plan = buildScPlan(report, 12, 2026);
     assert.deepEqual(plan.locations, [location]); assert.deepEqual(plan.blockers, []);

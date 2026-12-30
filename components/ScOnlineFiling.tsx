@@ -55,13 +55,9 @@ export function ScOnlineFiling({ month, year }: { month: number; year: number })
       {busy && <p role="status">Preparing SC files...</p>}
       {draft && <>
         <p>{draft.plan.periodLabel} · Monthly report amount <strong>{money(draft.plan.reportAmount)}</strong> · {draft.plan.locations.length} locations</p>
-        <small>Prepared {new Date(draft.updatedAt).toLocaleString()}</small>
+        <small>Prepared {new Date(draft.updatedAt).toLocaleString()} · Location source: Owner Settings / Tax Settings</small>
         <div className="sc-location-table"><table><thead><tr><th>Property</th>{columns.map(([key, name]) => <th key={key}>{name}</th>)}<th>Net taxable sales</th></tr></thead><tbody>
-          {draft.plan.locations.map((row, index) => <tr key={row.property}><th scope="row">{row.property}</th>{columns.map(([key, name]) => <td key={key}>{key === "municipalityCode" ? <select aria-label={`${row.property} ${name}`} disabled={busy} value={row[key]} onChange={e => {
-            setDraft({ ...draft, status: "draft", plan: { ...draft.plan, locations: draft.plan.locations.map((location, i) => i === index ? { ...location, municipalityCode: e.target.value } : location) } }); setDirty(true); setReviewed(false);
-          }}><option value="">Select municipality/county</option>{scLocationCodes.map(([code, label]) => <option key={code} value={code}>{label} ({code})</option>)}</select> : <input aria-label={`${row.property} ${name}`} disabled={busy} value={row[key]} maxLength={key === "zip" ? 10 : key === "unitType" ? 30 : key === "unit" ? 40 : key === "city" ? 100 : 200} onChange={e => {
-            setDraft({ ...draft, status: "draft", plan: { ...draft.plan, locations: draft.plan.locations.map((location, i) => i === index ? { ...location, [key]: e.target.value } : location) } }); setDirty(true); setReviewed(false);
-          }} />}</td>)}<td>{money(row.amount)}</td></tr>)}
+          {draft.plan.locations.map(row => <tr key={row.property}><th scope="row">{row.property}</th>{columns.map(([key]) => <td key={key}>{key === "municipalityCode" ? [scLocationCodes.find(([code]) => code === row[key])?.[1], row[key]].filter(Boolean).join(" · ") || "Not confirmed" : row[key] || "-"}</td>)}<td>{money(row.amount)}</td></tr>)}
         </tbody></table></div>
         {!!draft.plan.blockers.length && <ul className="sc-filing-blockers">{draft.plan.blockers.map((item, i) => <li key={i}>{item}</li>)}</ul>}
         <a href="https://dor.sc.gov/sites/dor/files/forms/ST-604.pdf" target="_blank" rel="noopener noreferrer">ST-604 municipality and county codes</a>
