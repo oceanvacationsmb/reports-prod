@@ -6,10 +6,13 @@ type OwnerSchedule = {
   dateRangeRecurringCharges?: DateRangeCharge[];
 };
 
+export function isLora12014(name: string) {
+  return /^120-14\s*-\s*lora sullins$/i.test(name.trim());
+}
+
 export function ownerSchedule(owner: OwnerSchedule) {
   const ranges = owner.dateRangeRecurringCharges || [];
-  const legacy = owner.managementStartMonth === undefined &&
-    /^120-14\s*-\s*lora sullins$/i.test(owner.name.trim());
+  const legacy = owner.managementStartMonth === undefined && isLora12014(owner.name);
   if (!legacy) return { startMonth: owner.managementStartMonth || "", ranges };
 
   return {

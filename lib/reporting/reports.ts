@@ -1,7 +1,7 @@
 import { explainNetAccommodation, inlineSavedNetExplanation, stripStatementOverview } from "@/lib/reporting/sanitize";
 import { hasFullYearPropertyProgress, ownerGrossSummaryVisible, ownerReservationGrossVisible } from "@/lib/owner-report-visibility";
 import crypto from "crypto";
-import { isMike20427, isMikePestRange, ownerSchedule } from "@/lib/reporting/owner-schedule";
+import { isLora12014, isMike20427, isMikePestRange, ownerSchedule } from "@/lib/reporting/owner-schedule";
 import type { AppSettings, CalculatedReservation, ExpenseLike, NormalizedReservation, OwnerLike, PropertyLike, ReportKey } from "@/lib/types";
 import { calculateReservation, pmcPercent, pmcRateLabel } from "@/lib/reporting/formulas";
 import { datedCleaningCost } from "@/lib/reporting/cleaning-costs";
@@ -2255,12 +2255,19 @@ export function buildOwnerReport(
         ...frozen.flatMap(lock => lock.reservationLines ?? [])].sort((a, b) => a.checkIn.localeCompare(b.checkIn));
     }
   }
-  let filteredExpenses = filterExpenses(rawExpenses, request, startDate, endDate);
+  // Include December setup purchases on 120-14 statements only. Reservations,
+  // scheduled charges and tax reports still use the January management start.
+  const includeSetup = request.reportKey === "statement" && yearKey === 2026 &&
+    managed?.startDate === "2027-01-01" && isLora12014(owner.name);
+  const expenseStart = includeSetup && period.startDate < "2026-12-01" ? "2026-12-01"
+    : includeSetup ? period.startDate : startDate;
+  const firstStatementMonth = includeSetup ? 12 : managed?.firstMonth ?? 1;
+  let filteredExpenses = filterExpenses(rawExpenses, request, expenseStart, endDate);
   let recurring = wholeStatement || startDate > endDate ? [] : Array.isArray(request.recurringOverride)
     ? overrideRecurring(owner, request, request.recurringOverride)
     : recurringExpenses(owner, startDate, endDate, true);
   const statementMonths = wholeStatement && managed
-    ? Array.from({ length: Math.max(0, managed.lastMonth - managed.firstMonth + 1) }, (_, i) => managed.firstMonth + i)
+    ? Array.from({ length: Math.max(0, managed.lastMonth - firstStatementMonth + 1) }, (_, i) => firstStatementMonth + i)
     : [];
   if (wholeStatement) {
     filteredExpenses = statementMonths.flatMap(month => statementExpenseLedger(yearKey, month,
@@ -2694,7 +2701,7 @@ export function buildOwnerReport(
       (request.statementYearOverview === "admin" || request.ownerDetailedStatement);
     const selectedMonth = request.month;
     const throughMonth = Math.min(overviewCutoff ?? (request.statementYearOverview ? 12 : selectedMonth ?? 12), management.lastMonth);
-    const months = Array.from({ length: Math.max(0, throughMonth - management.firstMonth + 1) }, (_, index) => management.firstMonth + index);
+    const months = Array.from({ length: Math.max(0, throughMonth - firstStatementMonth + 1) }, (_, index) => firstStatementMonth + index);
     const locks = locksByMonth;
     if (request.statementYearOverview === "owner") {
       const expenses: ExpenseLike[] = [];
@@ -2702,7 +2709,7 @@ export function buildOwnerReport(
       for (const month of months) {
         const locked = locks.get(month);
         const monthPeriod = periodFromRequest({ reportKey: "statement", year, month });
-        const monthStart = monthPeriod.startDate < management.startDate ? management.startDate : monthPeriod.startDate;
+        const monthStart = !includeSetup && monthPeriod.startDate < management.startDate ? management.startDate : monthPeriod.startDate;
         const monthEnd = monthPeriod.endDate > management.endDate ? management.endDate : monthPeriod.endDate;
         const currentExpenses = filterExpenses(rawExpenses, request, monthStart, monthEnd);
         expenses.push(...statementExpenseLedger(year, month, currentExpenses, locked));
@@ -2825,7 +2832,7 @@ export function buildOwnerReport(
       const totals = rollup(months.map(monthlyResult));
       const draft = owner.type === "draft";
       const achSummary = {
-        firstStatementMonth: management.firstMonth, lastStatementMonth: throughMonth,
+        firstStatementMonth, lastStatementMonth: throughMonth,
         ownerPayout: draft ? -totals.draftDue : totals.ownerPayout,
         ...(totals.annualAdjustment ? { agreedAnnualPayout: 1 } : {}),
         ...(throughMonth === 12 ? { statementMonth12: (draft ? -1 : 1) *

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { recurringExpenses } from "@/lib/reporting/reports";
+import { buildOwnerReport, recurringExpenses } from "@/lib/reporting/reports";
 import type { OwnerLike } from "@/lib/types";
 
 const owner: OwnerLike = {
@@ -105,4 +105,20 @@ test("keeps other owners, different services and the only active pest rule intac
   const monthly = october(mike).find(row => row.notes === "Monthly recurring charge")!;
   const overrides = { [monthly._id!.slice("recurring:".length)]: { deleted: true } };
   assert.equal(october({ ...mike, recurringStatementOverrides: overrides }).filter(line => line.type === "Pest Control").length, 1);
+});
+
+test("120-14 December setup expenses appear once without starting recurring charges early", () => {
+  const property = "GCSSB - 120B-14";
+  const account: OwnerLike = { name: "120-14-LORA SULLINS", type: "draft", properties: [property],
+    recurringCharges: [{ label: "Pest Control", amount: 50 }] };
+  const purchase = { ownerId: "example", property, type: "Purchase", month: 12, year: 2026, amount: 123.45 };
+  const settings = { guestyCacheTtlMinutes: 30, defaultCleaningCaps: [] };
+  for (const month of [12, undefined]) {
+    const report = buildOwnerReport(account, [], [purchase, { ...purchase, month: 11 }], settings,
+      { reportKey: "statement", year: 2026, month, lockedMonths: [] });
+    assert.equal(report.summary.expenses, 123.45);
+    assert.equal(report.summary.draftDue, 123.45);
+    assert.equal(report.summary.recurringCharges, 0);
+    assert.match(report.html, /Purchase/);
+  }
 });
