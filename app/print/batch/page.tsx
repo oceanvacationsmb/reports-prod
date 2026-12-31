@@ -15,7 +15,7 @@ export default async function PrintBatchPage({
   if (!Number.isInteger(month) || month < 1 || month > 12 || !Number.isInteger(year)) redirect("/dashboard");
   let html: string;
   try {
-    html = await buildOwnerBatchPrint(month, year, false, params.section !== "statements");
+    html = await buildOwnerBatchPrint(month, year, params.section === "statements" ? "statements" : "batch");
   } catch (error) {
     if (!(error instanceof Error) || !("status" in error) || error.status !== 409) throw error;
     return <main className="print-report-screen">

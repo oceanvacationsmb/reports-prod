@@ -1,3 +1,6 @@
+import { PDFDocument } from "pdf-lib";
+import { combineCloseout, readCloseoutPdf } from "./closeout-pdf";
+
 import { accountantEmail, annualDestination, greetOwner, testEmail } from "./report-email";
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
@@ -130,4 +133,26 @@ it("restricts annual send to the accountant in production or a one-time company 
   assert.equal(annualDestination(accountantEmail, false), accountantEmail);
   assert.equal(annualDestination("owner@example.com", false), null);
   assert.equal(annualDestination(testEmail + ", owner@example.com", false), null);
+});
+
+describe("closeout printing", () => {
+  async function pdf(...widths: number[]) {
+    const doc = await PDFDocument.create();
+    for (const width of widths) doc.addPage([width, 792]);
+    return new Blob([new Uint8Array(await doc.save({ addDefaultPage: false }))], { type: "application/pdf" });
+  }
+
+  it("keeps all tax pages before statements and ACH, including draft status", async () => {
+    const owners = await readCloseoutPdf(new Response(await pdf(610, 611, 612)));
+    const result = await combineCloseout(await pdf(608, 609), owners, "December - Draft Taxes");
+    const doc = await PDFDocument.load(await result.arrayBuffer());
+    assert.equal(doc.getTitle(), "December - Draft Taxes");
+    assert.deepEqual(doc.getPages().map(page => page.getWidth()), [608, 609, 610, 611, 612]);
+  });
+
+  it("shows holds and rejects login pages and empty sections", async () => {
+    await assert.rejects(readCloseoutPdf(Response.json({ error: "Statement on hold" }, { status: 409 })), /Statement on hold/);
+    await assert.rejects(readCloseoutPdf(new Response("<html>Sign in</html>")), /did not return a PDF/);
+    await assert.rejects(combineCloseout(await pdf(612), await pdf(), "Test"), /no pages/);
+  });
 });

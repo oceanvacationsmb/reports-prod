@@ -104,7 +104,8 @@ export function TaxesPage({ testMode = false, closeoutPeriod, onPacket }: {
   const [packetUrl, setPacketUrl] = useState("");
   const [packetStatus, setPacketStatus] = useState("");
 
-  async function buildPacket(report: PropertyTaxReport, files: GeneratedTaxPdf[]) {
+  const autoPrint = testMode && !closeoutPeriod;
+  const buildPacket = useCallback(async (report: PropertyTaxReport, files: GeneratedTaxPdf[]) => {
       const { PDFDocument, StandardFonts } = await import("pdf-lib");
       const packet = await PDFDocument.create();
       const font = await packet.embedFont(StandardFonts.Helvetica);
@@ -147,9 +148,9 @@ export function TaxesPage({ testMode = false, closeoutPeriod, onPacket }: {
         const pages = await packet.copyPages(pdf, pdf.getPageIndices());
         pages.forEach((formPage) => packet.addPage(formPage));
       }
-      if (testMode) packet.addJavaScript("PrintTaxReports", "this.print({bUI: true, bSilent: false});");
+      if (autoPrint) packet.addJavaScript("PrintTaxReports", "this.print({bUI: true, bSilent: false});");
       return new Blob([new Uint8Array(await packet.save())], { type: "application/pdf" });
-  }
+  }, [autoPrint]);
 
   useEffect(() => {
     if (!testMode || !report || !files.some((file) => file.pdf)) return;
@@ -190,7 +191,7 @@ export function TaxesPage({ testMode = false, closeoutPeriod, onPacket }: {
       onPacket?.(null);
       if (url) URL.revokeObjectURL(url);
     };
-  }, [testMode, report, files, year, month, onPacket]);
+  }, [testMode, report, files, year, month, onPacket, buildPacket]);
 
   async function printPacket() {
     if (!report) return;

@@ -31,7 +31,7 @@ export async function loadBatchOwners() {
   return owners;
 }
 
-export async function buildOwnerBatchPrint(month: number, year: number, closeout = false, includeSummary = true) {
+export async function buildOwnerBatchPrint(month: number, year: number, section: "batch" | "statements" | "ach" | "owners" = "batch") {
   await connectDb();
   const owners = await loadBatchOwners();
   const settings = await getSettings();
@@ -40,20 +40,15 @@ export async function buildOwnerBatchPrint(month: number, year: number, closeout
   const reservationsByOwner = new Map<string, NormalizedReservation[]>();
   const expensesByOwner = new Map<string, ExpenseLike[]>();
 
-  await mapWithConcurrency(owners, 4, async (owner) => {
+  const statementAmounts = new Map<string, number>();
+  const statementSnapshots = new Map<string, string>();
+  const results = await mapWithConcurrency(owners, 4, async (owner) => {
     const ownerId = String(owner._id || owner.id || "");
     expensesByOwner.set(ownerId, expenses.filter((expense) => String(expense.ownerId) === ownerId));
     const rows = owner.guestyReportUrl || owner.guestyAllPropertiesUrl
       ? await getGuestyReservations(owner, ownerReportReservationQuery(year))
       : [];
     reservationsByOwner.set(ownerId, rows);
-  });
-
-  const statementAmounts = new Map<string, number>();
-  const statementSnapshots = new Map<string, string>();
-  const sections: Array<{ title: string; html: string }> = [];
-  for (const owner of owners) {
-    const ownerId = String(owner._id || owner.id || "");
     const availability = await statementAvailability(ownerId, year, month);
     const finalStatement = availability.locked ? availability.statement : undefined;
     if (finalStatement) {
@@ -61,6 +56,7 @@ export async function buildOwnerBatchPrint(month: number, year: number, closeout
       statementAmounts.set(ownerId, finalStatement.totals.ownerPayout);
       statementSnapshots.set(ownerId, finalStatement.htmlSnapshot);
     }
+    if (section === "ach") return null;
     const presentation = buildOwnerReport(
           owner,
           reservationsByOwner.get(ownerId) || [],
@@ -73,10 +69,16 @@ export async function buildOwnerBatchPrint(month: number, year: number, closeout
     const html = monthlyOwnerCopy(report.html, owner);
     const issue = checkStatementCopy(html, report.summary, owner.type === "draft", [], year, month);
     if (issue) throw Object.assign(new Error(owner.name + " - " + issue), { status: 409 });
-    sections.push({ title: owner.name, html });
+    return { title: owner.name, html };
+  });
+
+  const sections = results.filter(item => item !== null);
+  if (section !== "ach" && !sections.length) {
+    throw Object.assign(new Error("No owner statements are available for this month."), { status: 409 });
   }
 
-  if (includeSummary) {
+  if (section !== "statements") {
+    const closeout = section !== "batch";
     const summary = buildSummaryReport(owners, reservationsByOwner, expensesByOwner, settings, { reportKey: "summary", month, year, ...(closeout ? { summaryView: "ach", statementAmounts, statementSnapshots } : {}) }, properties);
     sections.push({ title: closeout ? "ACH instructions" : "Owner summary", html: summary.html });
   }

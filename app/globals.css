@@ -6730,3 +6730,19 @@ table[data-report-table] :is(tfoot tr, tr[data-report-total]) > :is(th, td) {
   [data-admin-layout="compact"] .modal-backdrop { padding: 8px; overflow-y: auto; }
   [data-admin-layout="compact"] .modal-backdrop > :is(.editor-panel, .panel, dialog) { width: 100%; max-width: calc(100vw - 16px); max-height: calc(100dvh - 16px); overflow: auto; }
 }
+
+.closeout-print-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
+}
+
+.closeout-print-frame {
+  position: fixed;
+  width: 1px;
+  height: 1px;
+  border: 0;
+  opacity: 0;
+  pointer-events: none;
+}
