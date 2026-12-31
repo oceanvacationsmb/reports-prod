@@ -1376,6 +1376,9 @@ function griReportDocument(property: string, propertyAddress: string, rows: Calc
   const locality = localityLine(postal);
   const savedAddress = propertyAddress.trim();
   const displayAddress = singleLineAddress(postal) || savedAddress || property;
+  const printAddress = street && locality
+    ? `${escapeHtml(street)}, <span class="gri-address-locality">${escapeHtml(locality).replace(/ /g, "&#160;")}</span>`
+    : escapeHtml(displayAddress);
   const hasAddress = Boolean(savedAddress || (street && street !== property));
 
   const title = street || displayAddress || property;
@@ -1392,7 +1395,7 @@ function griReportDocument(property: string, propertyAddress: string, rows: Calc
         <dl>
           <div><dt>Report date</dt><dd>${escapeHtml(reportDate)}</dd></div>
           <div><dt>Report period</dt><dd>${escapeHtml(formatShortDate(period.startDate).replaceAll("-", "/"))} - ${escapeHtml(formatShortDate(period.endDate).replaceAll("-", "/"))}</dd></div>
-          <div><dt>Property address</dt><dd>${escapeHtml(displayAddress)}</dd></div>
+          <div><dt>Property address</dt><dd>${printAddress}</dd></div>
           <div><dt>Gross Revenue</dt><dd>${formatMoney(grossPayout)}</dd></div>
         </dl>
       </header>

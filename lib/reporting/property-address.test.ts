@@ -75,6 +75,14 @@ describe("stored property address", () => {
     assert.deepEqual(address, { street: "10 Sample Street", city: "Sample City", state: "SC", postalCode: "29500" });
   });
 
+  it("keeps the city, state, and ZIP together in the printed property address", () => {
+    const owner: OwnerLike = { name: "Sample Owner", type: "draft", percent: 0.1, properties: ["Sample Unit"] };
+    const report = buildOwnerReport(owner, [], [], { guestyCacheTtlMinutes: 30, defaultCleaningCaps: [] },
+      { reportKey: "gri", property: "Sample Unit", year: 2027 },
+      [{ name: "Sample Unit", street: "10 Sample Street", city: "Sample City", state: "SC", postalCode: "29500" }]);
+    assert.match(report.html, /Property address<\/dt><dd>10 Sample Street, <span class="gri-address-locality">Sample&#160;City,&#160;SC&#160;29500<\/span>/);
+  });
+
   it("shows the stored parts on the GRI report", () => {
     const settings: AppSettings = { guestyCacheTtlMinutes: 30, defaultCleaningCaps: [] };
     const owner: OwnerLike = { _id: "owner", name: "Sample Owner", type: "payout", percent: 0.1, properties: ["Cottage"] };
