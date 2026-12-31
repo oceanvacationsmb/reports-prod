@@ -4,6 +4,7 @@ import crypto from "crypto";
 import { isMike20427, isMikePestRange, ownerSchedule } from "@/lib/reporting/owner-schedule";
 import type { AppSettings, CalculatedReservation, ExpenseLike, NormalizedReservation, OwnerLike, PropertyLike, ReportKey } from "@/lib/types";
 import { calculateReservation, pmcPercent, pmcRateLabel } from "@/lib/reporting/formulas";
+import { datedCleaningCost } from "@/lib/reporting/cleaning-costs";
 import { griAssignedProperties, ownerPortalProperties, ownerStatementAssignedProperties, reportPropertyChoices, sameProperty } from "@/lib/reporting/report-options";
 import { creditedLock, creditedRecurring } from "./approved-closeouts";
 import { type FinalMonthInput, type StatementProperty } from "@/lib/locked-statements";
@@ -118,6 +119,7 @@ export type AdminIncomePropertyRow = AdminIncomeTotals & {
   owner: string;
   ownerLabel?: string;
   cleaningCost?: number;
+  previousCleaningCost?: number;
   property: string;
   address: string;
   area: string;
@@ -1789,7 +1791,7 @@ function current1099Receipt(owner: OwnerLike, rows: CalculatedReservation[], exp
     <small>Original fees ${formatMoney(previousBookingFeeCents / 100)} · PAF added ${formatMoney(bookingFeeDifference / 100)} · Displayed fees ${formatMoney(groupedBookingFeeCents / 100)}</small></div><!-- annual-admin-paf-end -->` : ""}</section>
   `;
   const ledgers = annualExpenseLedger("Expenses/Adjustments/credits", repairsAndExpenses, recipientCopy) + annualExpenseLedger("Recurring Charges", recurringItems, recipientCopy);
-  return { body, ledgers, directVrboDeposit, internalPaf: usesGroupedBookingFees ? bookingFeeDifference / 100 : undefined, summary: { ownerPayout, pmc, grossPayout: total.grossPayout, combinedGrossPayout,
+  return { body, ledgers, directVrboDeposit, internalPaf: guests.length > 0 && eligibleForAnnual1099(owner.name) ? bookingFeeDifference / 100 : undefined, summary: { ownerPayout, pmc, grossPayout: total.grossPayout, combinedGrossPayout,
     ...(directVrboOwnerNet === null ? {} : { directVrboCleaning }) } };
 }
 
@@ -2888,16 +2890,8 @@ function emptyAdminIncomeTotals(): AdminIncomeTotals {
   };
 }
 
-function propertyCleaningCost(owner: OwnerLike, property: string, properties: PropertyLike[]) {
-  const saved = properties.find((entry) => samePerformanceProperty(entry.name, property))?.cleaningCost;
-  if (typeof saved === "number") return saved;
-  if (/^eran maron$/i.test(owner.name.trim())) return 400;
-  const code = owner.name.match(/^(115c|827b|[\d]+(?:-\d+)?)(?=\s|-|$)/i)?.[1]?.replaceAll("-", "").toLowerCase();
-  const costs: Record<string, number> = {
-    "3104": 325, "1463": 400, "827": 400, "827b": 400, "11313": 400,
-    "115c": 400, "20427": 400, "1552": 200, "2131": 250
-  };
-  return code ? costs[code] : undefined;
+function propertyCleaningCost(owner: OwnerLike, property: string, properties: PropertyLike[], date: string) {
+  return datedCleaningCost(owner, properties.find((entry) => samePerformanceProperty(entry.name, property)), date);
 }
 
 function adminIncomeTotals(owner: OwnerLike, rows: CalculatedReservation[], expenses: ExpenseLike[], recurring: ExpenseLike[] = [], properties: PropertyLike[] = []): AdminIncomeTotals {
@@ -2907,10 +2901,11 @@ function adminIncomeTotals(owner: OwnerLike, rows: CalculatedReservation[], expe
     (row) => [row.grossPayout, row.netAccommodation, row.ownerPayoutBeforeExpenses].some((value) => Math.abs(value) >= 0.005)
   );
   const cleaning = guestRows.reduce((result, row) => {
-    if (row.cleaningFare <= 0) return result;
-    const cost = propertyCleaningCost(owner, row.property, properties);
+    const charge = /^eran maron$/i.test(owner.name.trim()) && row.checkIn >= "2027-01-01" ? row.cleaning : row.cleaningFare;
+    if (charge <= 0) return result;
+    const cost = propertyCleaningCost(owner, row.property, properties, row.checkIn);
     if (cost === undefined) result.missing++;
-    else result.gain += Math.round(row.cleaningFare * 100) - Math.round(cost * 100);
+    else result.gain += Math.round(charge * 100) - Math.round(cost * 100);
     return result;
   }, { gain: 0, missing: 0 });
   return {
@@ -3081,7 +3076,8 @@ function incomeRowsForPeriod(
         property,
         address: propertyOfficialAddress(property, properties),
         area: propertyArea(property),
-        cleaningCost: propertyCleaningCost(owner, property, properties),
+        cleaningCost: propertyCleaningCost(owner, property, properties, period.endDate),
+        previousCleaningCost: propertyCleaningCost(owner, property, properties, `${year - 1}-12-31`),
         ...adminIncomeTotals(owner, propertyCalculatedRows, propertyExpenses, [], properties)
       });
     }

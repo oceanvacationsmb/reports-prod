@@ -184,6 +184,7 @@ const invoiceFileSchema = new Schema(
 const propertySchema = new Schema(
   {
     cleaningCost: { type: Number, min: 0 },
+    cleaningCostHistory: { type: [{ effectiveFrom: { type: String, required: true }, amount: { type: Number, min: 0, required: true }, _id: false }], default: [] },
     excludeFromTaxReport: { type: Boolean, default: false },
     name: { type: String, required: true, unique: true, trim: true },
     reportAddress: { type: String, default: "", trim: true },

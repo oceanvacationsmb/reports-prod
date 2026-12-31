@@ -28,6 +28,7 @@ function findCleaningCap(row: NormalizedReservation, owner: OwnerLike, settings:
 export function cleaningFee(row: NormalizedReservation, owner: OwnerLike, settings: AppSettings) {
   if (row.manualCleaningFare != null) return row.manualCleaningFare;
   if (lower(row.status).includes("cancel")) return 0;
+  if (/^eran maron$/i.test(owner.name.trim()) && row.checkIn >= "2027-01-01") return 600;
   let cleaning = row.cleaningFare;
   const cap = findCleaningCap(row, owner, settings);
   if (cap) cleaning = Math.min(cleaning, cap.maxAmount);

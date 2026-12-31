@@ -86,7 +86,7 @@ describe("Eran's 2027 PMC agreement across reports", () => {
       for (const [year, month, pmc, label] of [[2026, 12, 120, "12%"], [2027, 1, 100, "10%"], [2028, 1, 100, "10%"]] as const) {
         const report = buildOwnerReport(eran, rows, [], settings, { reportKey: "statement", year, month, calculationSource });
         assert.equal(report.summary.pmc, pmc);
-        assert.equal(report.summary.draftDue, pmc);
+        assert.equal(report.summary.draftDue, pmc + (year >= 2027 ? 600 : 0));
         assert.ok(report.html.includes(`Property Management Commission (PMC) ${label}`));
       }
     }
@@ -775,6 +775,37 @@ it("uses the guest cleaning charge and property cost for PMC cleaning gain", () 
   assert.equal(data.summary.cleaningGain, 100);
   assert.equal(data.summary.cleaningCostMissing, 1);
   assert.equal(data.monthly[6].cleaningGain, 100);
+});
+
+it("shows PAF for 2027 and later without changing owner receipt structure or leaking admin PAF", () => {
+  const owner: OwnerLike = { name: "827 - Example", type: "payout", percent: 0.12, properties: ["GC - 827B"] };
+  for (const year of [2027, 2028]) {
+    const rows = [{ ...reservation("GC - 827B", 700, `${year}-07-01`, 0), totalPayout: 1000, cleaningFare: 100, rowTaxTotal: 20 }];
+    const report = buildOwnerReport(owner, rows, [], settings, { reportKey: "1099", current1099: true, year });
+    assert.equal(report.internalPaf, 180);
+    assert.match(report.html, /Accommodation taxes/);
+    assert.doesNotMatch(report.html, /Booking fees, taxes, linens|annual-admin-paf/);
+    assert.doesNotMatch(ownerAnnualReportHtml(report.html, true, true) || "", /annual-admin-paf/);
+  }
+});
+
+it("keeps Eran's historic cleaning cost and uses dated future costs without changing guest charges", () => {
+  const owner: OwnerLike = { _id: "eran", name: "ERAN MARON", type: "draft", percent: 0.12, properties: ["NMB - 304B"] };
+  const rows = [2026, 2027, 2028].map((year, index) => ({ ...reservation("NMB - 304B", 1000, `${year}-07-01`, index), cleaningFare: 500 }));
+  const properties: PropertyLike[] = [{ name: "NMB - 304B", cleaningCost: 400,
+    cleaningCostHistory: [{ effectiveFrom: "2028-01-01", amount: 450 }] }];
+  for (const [year, charged, cost, previous, gain] of [[2026, 500, 325, 325, 175], [2027, 600, 400, 325, 200], [2028, 600, 450, 400, 150]]) {
+    const income = buildAdminIncomeData([owner], new Map([["eran", rows]]), new Map(), settings, { year }, properties);
+    assert.equal(income.properties[0].cleaningCost, cost);
+    assert.equal(income.properties[0].previousCleaningCost, previous);
+    assert.equal(income.summary.cleaning, charged);
+    assert.equal(income.summary.cleaningGain, gain);
+    const admin = buildOwnerReport(owner, rows, [], settings, { reportKey: "statement", year, month: 7 });
+    const portal = buildOwnerReport(owner, rows, [], settings, { reportKey: "statement", year, month: 7, calculationSource: "portal", readOnly: true });
+    assert.equal(admin.summary.cleaning, charged);
+    assert.deepEqual(admin.summary, portal.summary);
+    assert.doesNotMatch(monthlyOwnerCopy(portal.html, owner), /PREV CF|cleaning cost per stay|Cleaning gain/i);
+  }
 });
 
 it("applies Yen's agreed 2026 terms without changing the December expense", () => {

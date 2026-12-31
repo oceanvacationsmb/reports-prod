@@ -49,11 +49,15 @@ const propertyFields = [
   ["Owner net", (row: AdminIncomeTotals) => row.ownerPayout]
 ] as const;
 
-function PropertyRows({ rows, edits, editCost, saving }: {
+type CostEdit = { property: string; year: number; value: string };
+const costKey = (property: string, year: number) => JSON.stringify([property, year]);
+
+function PropertyRows({ rows, edits, editCost, saving, year }: {
   rows: AdminIncomePropertyRow[];
-  edits: Record<string, string>;
-  editCost: (property: string, value: string, current?: number) => void;
+  edits: Record<string, CostEdit>;
+  editCost: (property: string, value: string, current: number | undefined, year: number) => void;
   saving: boolean;
+  year: number;
 }) {
   const rankedRows = rows.filter((row) => row.pmc > 0).sort((a, b) => b.pmc - a.pmc).slice(0, 5);
   const remainingRows = rows.filter((row) => !rankedRows.includes(row))
@@ -66,7 +70,8 @@ function PropertyRows({ rows, edits, editCost, saving }: {
         <tr>
           <th scope="col">Property</th>
           {propertyFields.map(([label]) => <th scope="col" key={label}>{label}</th>)}
-          <th scope="col">Cleaning cost per stay</th><th scope="col">Cleaning gain</th>
+          <th scope="col" title={`Cleaning cost for ${year - 1}`}>PREV CF</th>
+          <th scope="col">Cleaning cost per stay ({year})</th><th scope="col">Cleaning gain</th>
         </tr>
       </thead>
         <tbody>
@@ -81,10 +86,14 @@ function PropertyRows({ rows, edits, editCost, saving }: {
                   </div>
                 </td>
                 {propertyFields.map(([label, amount]) => <td key={label}>{formatMoney(amount(row))}</td>)}
-                <td><input aria-label={`Cleaning cost for ${row.property}`} type="number" min="0" step="0.01"
-                  max="100000" value={edits[row.property] ?? row.cleaningCost ?? ""} placeholder="Enter cost"
+                <td><input aria-label={`Previous cleaning cost for ${row.property} (${year - 1})`} type="number" min="0" step="0.01"
+                  max="100000" value={edits[costKey(row.property, year - 1)]?.value ?? row.previousCleaningCost ?? ""} placeholder="Enter cost"
                   disabled={saving}
-                  onChange={(event) => editCost(row.property, event.currentTarget.value, row.cleaningCost)} /></td>
+                  onChange={(event) => editCost(row.property, event.currentTarget.value, row.previousCleaningCost, year - 1)} /></td>
+                <td><input aria-label={`Cleaning cost for ${row.property} (${year})`} type="number" min="0" step="0.01"
+                  max="100000" value={edits[costKey(row.property, year)]?.value ?? row.cleaningCost ?? ""} placeholder="Enter cost"
+                  disabled={saving}
+                  onChange={(event) => editCost(row.property, event.currentTarget.value, row.cleaningCost, year)} /></td>
                 <td>{row.cleaningCostMissing ? "Cost needed" : formatMoney(row.cleaningGain)}</td>
               </tr>
             );
@@ -104,7 +113,7 @@ export function AdminIncome() {
   const [data, setData] = useState<AdminIncomeData | null>(null);
   const [pafByOwner, setPafByOwner] = useState<IncomeResponse["pafByOwner"]>([]);
   const [revision, setRevision] = useState(0);
-  const [edits, setEdits] = useState<Record<string, string>>({});
+  const [edits, setEdits] = useState<Record<string, CostEdit>>({});
   const [saving, setSaving] = useState(false);
   const [saveMessage, setSaveMessage] = useState("");
   const previousQuery = useRef("");
@@ -151,17 +160,18 @@ export function AdminIncome() {
     return () => controller.abort();
   }, [ownerId, period, year, includeArchived, revision]);
 
-  function editCost(property: string, value: string, current?: number) {
+  function editCost(property: string, value: string, current: number | undefined, year: number) {
     setSaveMessage("");
     setEdits((draft) => {
       const next = { ...draft };
-      if (value === String(current ?? "")) delete next[property];
-      else next[property] = value;
+      const key = costKey(property, year);
+      if (value === String(current ?? "")) delete next[key];
+      else next[key] = { property, value, year };
       return next;
     });
   }
 
-  const pendingCosts = Object.entries(edits).map(([property, value]) => ({ property, value, cleaningCost: Number(value) }));
+  const pendingCosts = Object.values(edits).map(edit => ({ ...edit, cleaningCost: Number(edit.value) }));
   const costsValid = pendingCosts.every(({ value, cleaningCost }) =>
     /^\d+(?:\.\d{1,2})?$/.test(value) && cleaningCost <= 100000);
 
@@ -171,17 +181,10 @@ export function AdminIncome() {
     setError("");
     setSaveMessage("");
     try {
-      const changes = pendingCosts.map(({ property, cleaningCost }) => ({ property, cleaningCost }));
+      const changes = pendingCosts.map(({ property, year, cleaningCost }) => ({ property, year, cleaningCost }));
       const response = await fetch("/api/admin-income", { method: "PATCH", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ changes }) });
       if (!response.ok) throw new Error("Could not save the cleaning costs. Your edits are still here.");
-      setData((current) => current && ({
-        ...current,
-        properties: current.properties.map((row) => {
-          const change = changes.find(({ property }) => property === row.property);
-          return change ? { ...row, cleaningCost: change.cleaningCost } : row;
-        })
-      }));
       setEdits({});
       setSaveMessage("Cleaning costs saved.");
       setRevision((current) => current + 1);
@@ -247,7 +250,7 @@ export function AdminIncome() {
                   <dd>{formatMoney(amount(data.summary))}</dd>
                 </div>
               ))}
-              {period === "full-year" && year === "2026" && <div><dt>PAF</dt>
+              {period === "full-year" && <div><dt>PAF</dt>
                 <dd>{formatMoney(pafByOwner.reduce((sum, row) => sum + Math.round(row.amount * 100), 0) / 100)}</dd></div>}
               <div><dt>Cleaning Gain</dt><dd>{formatMoney(data.summary.cleaningGain)}</dd></div>
             </dl>
@@ -265,7 +268,7 @@ export function AdminIncome() {
             {saveMessage && <p role="status">{saveMessage}</p>}
             {pendingCosts.length > 0 && !costsValid && <p role="status">Enter a valid cleaning cost with up to two decimal places.</p>}
             <div className="income-table-wrap">
-              <PropertyRows rows={data.properties} edits={edits} editCost={editCost} saving={saving} />
+              <PropertyRows rows={data.properties} edits={edits} editCost={editCost} saving={saving} year={Number(year)} />
             </div>
           </section>}
         </>

@@ -139,7 +139,7 @@ export async function loadOwnerPortal(ownerId: string, year: number, month?: num
   const fullYear = ownerPortalPeriod(year);
   const [settings, properties, expenses, fetchedRows, lockedMonths, annualAch] = await Promise.all([
     getSettings(),
-    Property.find().select("-cleaningCost").lean(),
+    Property.find().select("-cleaningCost -cleaningCostHistory").lean(),
     Expense.find({ ownerId }).lean(),
     owner.guestyReportUrl || owner.guestyAllPropertiesUrl
       ? getGuestyReservations(owner, reservationQueryForPeriod(fullYear.startDate, fullYear.endDate))

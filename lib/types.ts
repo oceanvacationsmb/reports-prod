@@ -90,6 +90,7 @@ export type ExpenseLike = {
 
 export type PropertyLike = {
   cleaningCost?: number;
+  cleaningCostHistory?: { effectiveFrom: string; amount: number }[];
   excludeFromTaxReport?: boolean;
   _id?: string;
   id?: string;

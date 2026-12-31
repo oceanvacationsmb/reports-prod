@@ -11,6 +11,7 @@ import { ownerReportReservationQuery } from "@/lib/reporting/reservation-query";
 import { listFinalMonths } from "@/lib/locked-statement-store";
 import { buildAdminIncomeData, buildOwnerReport } from "@/lib/reporting/reports";
 import { getSettings } from "@/lib/settings";
+import { cleaningCostUpdate } from "@/lib/reporting/cleaning-costs";
 import type { ExpenseLike, NormalizedReservation, OwnerLike, PropertyLike } from "@/lib/types";
 
 export const runtime = "nodejs";
@@ -108,7 +109,7 @@ export async function GET(req: NextRequest) {
       try {
         const rows = await loadIncomeReservations(owner, query.year);
         reservationsByOwner.set(ownerId, rows.filter((row) => isAssigned(row.property)));
-        if (!query.month && query.year === 2026) {
+        if (!query.month) {
           const lockedMonths = await listFinalMonths(ownerId, query.year);
           const report = buildOwnerReport(owner, rows, expenses.filter((expense) => String(expense.ownerId) === ownerId),
             settings, { reportKey: "1099", current1099: true, year: query.year, lockedMonths }, properties);
@@ -134,14 +135,16 @@ export async function PATCH(req: NextRequest) {
     const { changes } = z.object({
       changes: z.array(z.object({
         property: z.string().trim().min(1).max(200),
+        year: z.number().int().min(2000).max(2100),
         cleaningCost: z.number().finite().min(0).max(100000)
       })).min(1).max(500)
     }).parse(await req.json());
-    await Property.bulkWrite(changes.map(({ property, cleaningCost }) => ({
-      updateOne: { filter: { name: property }, update: { $set: { cleaningCost } }, upsert: true }
-    })));
+    await Property.bulkWrite(changes.map(({ property, year, cleaningCost }) => cleaningCostUpdate(property, year, cleaningCost)));
     return ok({ saved: true });
   } catch (error) {
+    if (error instanceof z.ZodError) {
+      return ok({ error: "Provide a property, a valid year, and a nonnegative cleaning cost for each change." }, { status: 400 });
+    }
     return fail(error);
   }
 }

@@ -3405,6 +3405,9 @@ tr:last-child td {
 
 .income-table-wrap {
   min-width: 0;
+  max-width: 100%;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
   border: 1px solid var(--line);
   border-radius: var(--radius);
   background: var(--panel);
@@ -3412,6 +3415,7 @@ tr:last-child td {
 
 .income-table {
   width: 100%;
+  min-width: 1050px;
   table-layout: fixed;
   border-collapse: separate;
   border-spacing: 0;

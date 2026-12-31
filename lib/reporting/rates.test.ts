@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { calculateReservation, pmcPercent, pmcRateLabel } from "@/lib/reporting/formulas";
+import { datedCleaningCost, cleaningCostUpdate } from "@/lib/reporting/cleaning-costs";
 import {
   RateInputError,
   normalizeOwnerRateInput,
@@ -131,5 +132,34 @@ describe("Eran's effective PMC schedule", () => {
     assert.equal(pmcRateLabel(eran, "2026-12-01", "2027-01-31"), "12% / 10%");
     assert.equal(pmcRateLabel(eran, "2027-01-01", "2027-12-31", 2), "10.00%");
     assert.equal(eran.percent, 0.12);
+  });
+});
+
+describe("dated cleaning charges and private costs", () => {
+  const eran: OwnerLike = { name: "ERAN MARON", type: "draft", cleaningFee: 500 };
+  it("charges 600 from 2027, preserves historical charges, manual overrides and owner stays", () => {
+    const row = { ...stay(1000), cleaningFare: 500 };
+    assert.equal(calculateReservation(row, eran, settings).cleaning, 500);
+    assert.equal(calculateReservation({ ...row, checkIn: "2027-01-01" }, eran, settings).cleaning, 600);
+    assert.equal(calculateReservation({ ...row, checkIn: "2028-01-01" }, eran, settings).cleaning, 600);
+    assert.equal(calculateReservation({ ...row, checkIn: "2027-01-01", manualCleaningFare: 525 }, eran, settings).cleaning, 525);
+    assert.equal(calculateReservation({ ...row, checkIn: "2027-01-01", guestName: "OWNER STAY" }, eran, settings).cleaning, 500);
+    assert.equal(calculateReservation({ ...row, checkIn: "2027-01-01", status: "canceled" }, eran, settings).cleaning, 0);
+    assert.equal(calculateReservation({ ...row, checkIn: "2027-01-01" }, { ...eran, name: "Other" }, settings).cleaning, 500);
+  });
+  it("uses 325 before 2027, 400 afterwards and retains later dated increases", () => {
+    const property = { name: "Example", cleaningCost: 400, cleaningCostHistory: [{ effectiveFrom: "2028-01-01", amount: 450 }] };
+    assert.equal(datedCleaningCost(eran, property, "2026-12-31"), 325);
+    assert.equal(datedCleaningCost(eran, property, "2027-01-01"), 400);
+    assert.equal(datedCleaningCost(eran, property, "2028-01-01"), 450);
+    assert.equal(datedCleaningCost({ name: "Other" }, { ...property, cleaningCost: 200 }, "2027-01-01"), 200);
+    assert.equal(datedCleaningCost(eran, { ...property, cleaningCostHistory: [{ effectiveFrom: "2027-01-01", amount: 0 }] }, "2027-01-01"), 0);
+  });
+  it("writes one effective year atomically without replacing older or future rates", () => {
+    const update = cleaningCostUpdate("Example", 2027, 400).updateOne;
+    assert.equal(update.upsert, true);
+    assert.deepEqual(update.update[0].$set.cleaningCostHistory.$concatArrays[0].$filter.cond, { $ne: ["$$rate.effectiveFrom", "2027-01-01"] });
+    assert.deepEqual(update.update[0].$set.cleaningCostHistory.$concatArrays[1], { $literal: [{ effectiveFrom: "2027-01-01", amount: 400 }] });
+    assert.equal("cleaningCost" in update.update[0].$set, false);
   });
 });
