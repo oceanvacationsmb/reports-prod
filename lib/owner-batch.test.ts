@@ -156,3 +156,16 @@ describe("closeout printing", () => {
     await assert.rejects(combineCloseout(await pdf(612), await pdf(), "Test"), /no pages/);
   });
 });
+
+import { easternInstant, easternLabel, queueDelay } from "./statement-time";
+
+it("schedules in Myrtle Beach time across year boundaries and daylight saving", () => {
+  const winter = easternInstant("2026-12-31T21:15")!;
+  assert.equal(winter.toISOString(), "2027-01-01T02:15:00.000Z");
+  assert.match(easternLabel(winter), /9:15 PM ET/);
+  assert.equal(easternInstant("2027-07-01T21:15")?.toISOString(), "2027-07-02T01:15:00.000Z");
+  assert.equal(easternInstant("2027-03-14T02:30"), undefined);
+  assert.equal(easternInstant("2027-11-07T01:30"), undefined);
+  assert.equal(queueDelay(winter, winter.getTime() - 1234), 2);
+  assert.equal(queueDelay(winter, 0), 5 * 86400);
+});

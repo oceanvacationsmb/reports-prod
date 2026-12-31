@@ -15,6 +15,7 @@
   "dependencies": {
     "@neslinesli93/qpdf-wasm": "^0.3.1",
     "@sparticuz/chromium": "^149.0.0",
+    "@vercel/queue": "^0.12.1",
     "bcryptjs": "^2.4.3",
     "cloudinary": "^2.5.1",
     "csv-parse": "^6.2.1",

@@ -11,6 +11,7 @@ const nextConfig = {
     "/api/annual-documents": pdfAssets,
     "/api/reports/pdf/*": pdfAssets,
     "/api/statement-delivery": pdfAssets,
+    "/api/queue/statements": pdfAssets,
     "/api/tax-forms": ["./node_modules/@neslinesli93/qpdf-wasm/dist/**/*", "./GTC.pdf", "./ssb.pdf"],
     "/api/tax-forms/pdf": ["./node_modules/@neslinesli93/qpdf-wasm/dist/**/*", "./GTC.pdf", "./ssb.pdf"],
     "/api/tax-jurisdictions/*/template": ["./node_modules/@neslinesli93/qpdf-wasm/dist/**/*"]

@@ -1,11 +1,12 @@
 "use client";
 
+import { easternInput, easternInstant, easternLabel } from "@/lib/statement-time";
 import { greetOwner } from "@/lib/report-email";
 import { useEffect, useState } from "react";
 
 type Template = { subject: string; message: string };
 type Recipient = {
-  greetingName?: string; digest?: string; ownerId: string; name: string; email: string; version: number; status: string; sentAt?: string; previouslyPrepared: boolean;
+  scheduledAt?: string; greetingName?: string; digest?: string; ownerId: string; name: string; email: string; version: number; status: string; sentAt?: string; previouslyPrepared: boolean;
   attempts: { status: string; at: string; to: string; error?: string }[];
 };
 type Preview = { testInbox: string; configured: boolean; live: boolean; template: Template; recipients: Recipient[] };
@@ -24,6 +25,10 @@ export function StatementDelivery({ year, month, ownerId, onClose }: {
   const [template, setTemplate] = useState<Template>({ subject: "", message: "" });
   const [selected, setSelected] = useState<string[]>(ownerId ? [ownerId] : []);
   const [confirmation, setConfirmation] = useState<{ recipients: Recipient[]; resend: boolean }>();
+  const [scheduling, setScheduling] = useState(false);
+  const [date, setDate] = useState("");
+  const [time, setTime] = useState("");
+  const instant = easternInstant(date + "T" + time);
   const [busy, setBusy] = useState(false);
   const [history, setHistory] = useState(false);
   const [message, setMessage] = useState("");
@@ -71,7 +76,7 @@ export function StatementDelivery({ year, month, ownerId, onClose }: {
     }
   }
 
-  async function review(batch: Recipient[], resend = false, auditOnly = false) {
+  async function review(batch: Recipient[], resend = false, auditOnly = false, scheduleAt?: Date) {
     if (busy || !batch.length) return;
     setBusy(true);
     const checked: Recipient[] = [];
@@ -87,7 +92,34 @@ export function StatementDelivery({ year, month, ownerId, onClose }: {
         }
       }
       setMessage(issues.length ? "Delivery on hold. " + issues.join(" | ") : checked.length + " monthly copies checked.");
-      if (!auditOnly && !issues.length) setConfirmation({ recipients: checked, resend });
+      if (auditOnly || issues.length) return;
+      if (!scheduleAt) {
+        setConfirmation({ recipients: checked, resend });
+        return;
+      }
+      setMessage("Saving schedule…");
+      const result = await deliveryRequest<{ scheduled: number }>(url, {
+        action: "schedule", year, month, template, at: scheduleAt.toISOString(),
+        selected: checked.map(({ ownerId, version, digest, email }) => ({ ownerId, version, digest, email }))
+      });
+      setScheduling(false);
+      setSelected([]);
+      setMessage(`${result.scheduled} scheduled for ${easternLabel(scheduleAt)}. You can close this window.`);
+      setPreview(await deliveryRequest<Preview>(url));
+    } catch (error) {
+      setMessage((error as Error).message + " Reopen email history to verify the schedule before retrying.");
+    } finally { setBusy(false); }
+  }
+
+  async function cancelScheduled(recipient: Recipient) {
+    if (busy || !window.confirm(`Cancel the scheduled statement for ${recipient.name}?`)) return;
+    setBusy(true);
+    try {
+      await deliveryRequest(url, { action: "cancel", year, month, ownerId: recipient.ownerId, version: recipient.version });
+      setPreview(await deliveryRequest<Preview>(url));
+      setMessage(`Cancelled the scheduled email for ${recipient.name}.`);
+    } catch (error) {
+      setMessage((error as Error).message);
     } finally { setBusy(false); }
   }
 
@@ -152,6 +184,26 @@ export function StatementDelivery({ year, month, ownerId, onClose }: {
       {preview && <>
         {!preview.configured && <p>Gmail OAuth is not configured. Preview and template editing are available.</p>}
         {preview.configured && !preview.live && <p>Gmail connected. Owner sending is disabled in this preview.</p>}
+        {scheduling ? <section aria-label="Schedule automated email">
+          <h3>Schedule Automated Email · {period}</h3>
+          <p><strong>{selectedEligible.length} selected</strong> · {selectedEligible.map(row => row.name).join(", ")}</p>
+          <div className="inline-actions">
+            <label>Date<input type="date" disabled={busy} min={easternInput(new Date()).slice(0, 10)}
+              value={date} onChange={event => setDate(event.target.value)} /></label>
+            <label>Time (Eastern)<input type="time" disabled={busy} value={time} onChange={event => setTime(event.target.value)} /></label>
+          </div>
+          <p>{instant ? `Delivery starts ${easternLabel(instant)}.` : "Choose a date and time in Myrtle Beach, SC."}
+            {" "}You can close the browser once scheduling is confirmed.</p>
+          <p>If a statement or email address changes, that delivery will be held for review.</p>
+          <div className="inline-actions">
+            <button type="button" className="secondary-action" disabled={busy} onClick={() => setScheduling(false)}>Cancel</button>
+            <button type="button" className="primary-action" disabled={!sendingEnabled || !selectedEligible.length || !instant}
+              onClick={() => {
+                if (!instant || instant.getTime() < Date.now() + 60000) return setMessage("Choose a time at least one minute from now.");
+                void review(selectedEligible, false, false, instant);
+              }}>Schedule Now</button>
+          </div>
+        </section> : <>
         <fieldset disabled={busy || Boolean(confirmation)}>
           <legend>Email template</legend>
           <label>Subject<input value={template.subject} maxLength={160} onChange={(event) => setTemplate({ ...template, subject: event.target.value })} /></label>
@@ -195,6 +247,13 @@ export function StatementDelivery({ year, month, ownerId, onClose }: {
               onClick={() => review(selectedEligible)}>
               {ownerId ? "Email Individual Statement" : `Email Selected Statements (${selectedEligible.length})`}
             </button>
+            <button type="button" className="secondary-action" disabled={!sendingEnabled || !selectedEligible.length}
+              onClick={() => {
+                setMessage("");
+                setDate(easternInput(new Date()).slice(0, 10));
+                setTime("");
+                setScheduling(true);
+              }}>Schedule Automated Email</button>
             {failed.length > 0 && <button type="button" className="secondary-action" disabled={!sendingEnabled}
               onClick={() => review(failed)}>Retry Selected Failed Emails ({failed.length})</button>}
           </div>
@@ -204,17 +263,20 @@ export function StatementDelivery({ year, month, ownerId, onClose }: {
               {!ownerId && <td><input type="checkbox" aria-label={`Select ${recipient.name}`} disabled={busy || !eligible.includes(recipient)}
                 checked={eligible.includes(recipient) && selected.includes(recipient.ownerId)} onChange={(event) => setSelected(event.target.checked ? [...selected, recipient.ownerId] : selected.filter((id) => id !== recipient.ownerId))} /></td>}
               <td>{recipient.name}</td><td>{recipient.email}</td><td>{recipient.status}
+                {recipient.scheduledAt && <div>{easternLabel(recipient.scheduledAt)}</div>}
                 {recipient.sentAt && <div>{new Date(recipient.sentAt).toLocaleString()}</div>}
                 {history && recipient.attempts.map((attempt, index) => <div key={index}>
                   {new Date(attempt.at).toLocaleString()} · {attempt.status} · {attempt.to} {attempt.error || ""}
                 </div>)}</td>
-              <td>{(eligible.includes(recipient) || (excluded.includes(recipient) && !["Missing Email Address", "Needs verification", "Sending"].includes(recipient.status))) &&
+              <td>{recipient.status === "Scheduled" ? <button type="button" className="secondary-action" disabled={busy}
+                onClick={() => void cancelScheduled(recipient)}>Cancel Schedule</button> : (eligible.includes(recipient) || (excluded.includes(recipient) && !["Missing Email Address", "Needs verification", "Sending"].includes(recipient.status))) &&
                 <button type="button" className="secondary-action" disabled={!sendingEnabled}
                   onClick={() => review([recipient], !eligible.includes(recipient))}>
                   {eligible.includes(recipient) ? "Email" : "Resend"}
                 </button>}</td>
             </tr>)}</tbody>
           </table></div>
+        </>}
         </>}
       </>}
     </section>

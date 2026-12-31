@@ -1,0 +1,7 @@
+{
+  "functions": {
+    "app/api/queue/statements/route.ts": {
+      "experimentalTriggers": [{ "type": "queue/v2beta", "topic": "owner-statements" }]
+    }
+  }
+}
