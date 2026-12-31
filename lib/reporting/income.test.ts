@@ -1083,9 +1083,9 @@ it("shows bookings through the selected statement month and keeps the full-year 
     settings, { ...request, month: 7, readOnly: true });
   const grouped = charged.html.split("<!-- statement-property-breakdown-start -->")[1].split("<!-- statement-property-breakdown-end -->")[0];
   assert.doesNotMatch(grouped, /Service|Pest Control|Pool/);
-  assert.match(grouped, /Cottage A[^]*?-\$400\.00<\/td><td>-\$527\.73<\/td><td>\u2014<\/td><td>\$3,072\.27/);
-  assert.match(grouped, /Owner Level Charges[^]*?-\$135\.00<\/td><td>-\$135\.00/);
-  assert.match(grouped, /Total[^]*?-\$400\.00<\/td><td>-\$527\.73<\/td><td>-\$135\.00<\/td><td>\$2,937\.27/);
+  assert.match(grouped, /Cottage A[^]*?-\$400\.00<\/td><td>\$527\.73<\/td><td>\u2014<\/td><td>\$3,072\.27/);
+  assert.match(grouped, /Owner Level Charges[^]*?\$135\.00<\/td><td>-\$135\.00/);
+  assert.match(grouped, /Total[^]*?-\$400\.00<\/td><td>\$527\.73<\/td><td>\$135\.00<\/td><td>\$2,937\.27/);
   assert.equal(charged.html.match(/<td>Service<\/td>/g)?.length, 6);
   const eranJuly = buildOwnerReport({ ...owner, name: "Eran Maron", type: "draft" }, rows, [], settings, { ...request, month: 7, statementYearOverview: "owner" });
   assert.match(eranJuly.html, /July Property Breakdown[\s\S]*?<th>Gross Payout<\/th><th>Net Acc\.<\/th><th>PMC<\/th><th>Cleaning Fee<\/th><th>VRBO\/Website Fee<\/th><th>Expenses<\/th><th>Amount Due<\/th>/);
@@ -1301,7 +1301,7 @@ it("shows a negative owner payout and keeps both reservation tables in an expens
     { ownerId: "", property: "Owner", type: "Repairs", amount: 2071.98, year: 2026, month: 11 }
   ], settings, { reportKey: "statement", year: 2026, month: 11 });
   assert.equal(report.summary.ownerPayout, -2071.98);
-  assert.match(report.html, /<tfoot><tr><th scope="row">Total<\/th><td>\$0\.00<\/td><td>\$0\.00<\/td><td>-\$2,071\.98<\/td><td>\$0\.00<\/td><td>-\$2,071\.98<\/td>/);
+  assert.match(report.html, /<tfoot><tr><th scope="row">Total<\/th><td>\$0\.00<\/td><td>\$0\.00<\/td><td>\$2,071\.98<\/td><td>\$0\.00<\/td><td>-\$2,071\.98<\/td>/);
   assert.equal((report.html.match(/No reservations found\./g) || []).length, 2);
 });
 
