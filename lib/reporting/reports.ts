@@ -865,7 +865,7 @@ export function layoutSavedStatement(html: string, month: number, performance?: 
   const savedProperties = [...arranged.matchAll(/<header class="property-header">[^]*?<h2>([^<]+)<\/h2>/g)].map(([, property]) => property);
   const currentBreakdown = currentStatementHtml?.match(breakdown)?.[0] ||
     (eran && savedProperties.length > 1 && !breakdown.test(arranged)
-      ? eranPropertyBreakdown(month, savedProperties, [], statementSnapshotExpenses(arranged, 0, month), arranged) : "");
+      ? eranPropertyBreakdown(0, month, savedProperties, [], statementSnapshotExpenses(arranged, 0, month), arranged) : "");
   if (currentStatementHtml && !currentStatementHtml.includes("statement-property-breakdown-start")) return arranged.replace(breakdown, "");
   if (!currentBreakdown) {
     return savedProperties.length === 1 ? arranged.replace(breakdown, "") : arranged;
@@ -1920,7 +1920,7 @@ export function restoreArchivedStatementInvoices(html: string, expenses: Expense
 }
 
 function statementPropertyBreakdown(title: string, columns: string[],
-  rows: { property: string; address?: string; values: (number | string | null)[] }[], total: (number | string | null)[]) {
+  rows: { property: string; address?: string; values: (number | string | null)[] }[], total: (number | string | null)[], note = "") {
   if (!rows.length) return "";
   const cells = (values: (number | string | null)[]) => values.map((value) =>
     `<td>${value === null ? "—" : typeof value === "number" ? formatMoney(value) : escapeHtml(value)}</td>`).join("");
@@ -1929,7 +1929,7 @@ function statementPropertyBreakdown(title: string, columns: string[],
     <tbody>${rows.map(({ property, address, values }) => `<tr><th scope="row">${escapeHtml(property)}
       ${address && address !== property ? `<small class="annual-property-address">${escapeHtml(address)}</small>` : ""}</th>${cells(values)}</tr>`).join("")}</tbody>
     <tfoot><tr><th scope="row">Total</th>${cells(total)}</tr></tfoot></table></div>
-    </section><!-- statement-property-breakdown-end -->`;
+    ${note ? `<small>${escapeHtml(note)}</small>` : ""}</section><!-- statement-property-breakdown-end -->`;
 }
 
 export function layoutPublishedAnnualPropertyBreakdown(html: string, locks: FinalMonthInput[] = []) {
@@ -2020,7 +2020,7 @@ function monthlyCommissionRows(rows: CalculatedReservation[], commission: number
   return rows.map((row, index) => ({ ...row, pmc: shares[index].cents / 100 }));
 }
 
-function eranPropertyBreakdown(month: number, propertyNames: string[], rows: CalculatedReservation[],
+function eranPropertyBreakdown(year: number, month: number, propertyNames: string[], rows: CalculatedReservation[],
   expenses: { property?: string; amount: number; type?: string; notes?: string; vendor?: string }[] = [], snapshot?: string, locked?: FinalMonthInput["totals"], draftDue?: number, cleaningPayment = 0, livePmc?: number) {
   const sum = (amounts: number[]) => amounts.reduce((total, amount) => total + Math.round(amount * 100), 0) / 100;
   const guests = rows.filter((row) => !row.isOwnerStay);
@@ -2058,11 +2058,11 @@ function eranPropertyBreakdown(month: number, propertyNames: string[], rows: Cal
     values.splice(5, 0, -charges);
     return { property, values };
   });
-  for (const line of expenses.filter((line) => !propertyNames.some((property) => samePerformanceProperty(line.property || "", property)))) {
-    if (!line.amount) continue;
-    propertyRows.push({ property: ["Owner-level expenses", line.type, line.vendor, line.notes].filter(Boolean).join(" · "),
-      values: [null, null, null, null, null, -line.amount, line.amount] });
-  }
+  const ownerCharges = sum(expenses
+    .filter(line => !propertyNames.some(property => samePerformanceProperty(line.property || "", property)))
+    .map(line => line.amount));
+  if (ownerCharges) propertyRows.push({ property: "Owner Level Charges",
+    values: [null, null, null, null, null, -ownerCharges, ownerCharges] });
   if (cleaningPayment && draftDue !== undefined) propertyRows.push({ property: "Cleaning payment already processed",
     values: [null, null, null, null, null, null, -cleaningPayment] });
   const columnSums = eranBreakdownColumns.map((_, column) => sum(propertyRows.map(({ values }) => values[column] ?? 0)));
@@ -2080,7 +2080,10 @@ function eranPropertyBreakdown(month: number, propertyNames: string[], rows: Cal
     propertyRows.push({ property: roundingOnly ? "Rounding adjustment" : snapshot ? "Unallocated statement amounts" : "Other statement charges",
       values: remainder });
   }
-  return statementPropertyBreakdown(`${monthLabels[month - 1]} Property Breakdown`, eranBreakdownColumns, propertyRows, totals);
+  const note = year === 2026 && month === 12
+    ? "The former Tuscan C and 400A listings are inactive. After January 5, 2027, only the current listings will appear on new statements."
+    : "";
+  return statementPropertyBreakdown(`${monthLabels[month - 1]} Property Breakdown`, eranBreakdownColumns, propertyRows, totals, note);
 }
 
 function lockedPropertyNetCents(lock: FinalMonthInput, assigned: string[], property: string,
@@ -2652,7 +2655,7 @@ export function buildOwnerReport(
   const unassigned = (listing?: string) => !propertyNames.some((property) => samePerformanceProperty(property, listing || ""));
   const ownerExpenses = chargeTotal(expenseLines, unassigned);
   const ownerRecurring = chargeTotal(recurringLines, unassigned);
-  if (ownerExpenses || ownerRecurring) propertyRows.push({ property: "Owner-level",
+  if (ownerExpenses || ownerRecurring) propertyRows.push({ property: "Owner Level Charges",
     values: [null, null, ownerExpenses ? -ownerExpenses : null, ownerRecurring ? -ownerRecurring : null,
       -(ownerExpenses + ownerRecurring), null] });
   const figures = lock?.totals ?? total;
@@ -2661,7 +2664,7 @@ export function buildOwnerReport(
   const displayRows = request.reportKey === "statement" && statementMonth && !lock && usesPayoutNet(owner, period.startDate)
     ? monthlyCommissionRows(reportRows, total.pmc) : reportRows;
   const monthlyBreakdown = !statementMonth || propertyNames.length < 2 ? "" : gross
-    ? eranPropertyBreakdown(statementMonth, propertyNames, displayRows, expenseLines, lock ? lock.htmlSnapshot || "" : undefined, lock?.totals, lock ? undefined : total.draftDue - cleaningPayment, cleaningPayment, !lock && usesPayoutNet(owner, period.startDate) ? total.pmc : undefined)
+    ? eranPropertyBreakdown(statementYear, statementMonth, propertyNames, displayRows, expenseLines, lock ? lock.htmlSnapshot || "" : undefined, lock?.totals, lock ? undefined : total.draftDue - cleaningPayment, cleaningPayment, !lock && usesPayoutNet(owner, period.startDate) ? total.pmc : undefined)
     : owner.type === "payout" ? statementPropertyBreakdown(`${monthLabels[statementMonth - 1]} Property Breakdown`, categories, propertyRows,
       [figures.netAccommodation, -figures.pmc, -figures.expenses, -figures.recurringCharges, figures.ownerPayout,
         null]) : "";

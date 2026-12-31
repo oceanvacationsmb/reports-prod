@@ -148,8 +148,8 @@ export function netAccommodationPayout(
   return Math.max(0, payoutRegular);
 }
 
-export function expectedPayoutDate(checkOut: string) {
-  const date = new Date(checkOut);
+export function expectedPayoutDate(checkIn: string) {
+  const date = new Date(checkIn);
   if (Number.isNaN(date.getTime())) return "";
   return new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + 1, 5)).toISOString().slice(0, 10);
 }
@@ -213,7 +213,7 @@ export function calculateReservation(
     pmc,
     ownerPayoutBeforeExpenses,
     ownerPayout,
-    expectedPayoutDate: row.manualExpectedPayoutDate || expectedPayoutDate(row.checkOut),
+    expectedPayoutDate: row.manualExpectedPayoutDate || expectedPayoutDate(row.checkIn),
     isOwnerStay
   };
 }

@@ -1084,7 +1084,7 @@ it("shows bookings through the selected statement month and keeps the full-year 
   const grouped = charged.html.split("<!-- statement-property-breakdown-start -->")[1].split("<!-- statement-property-breakdown-end -->")[0];
   assert.doesNotMatch(grouped, /Service|Pest Control|Pool/);
   assert.match(grouped, /Cottage A[^]*?-\$400\.00<\/td><td>-\$527\.73<\/td><td>\u2014<\/td><td>\$3,072\.27/);
-  assert.match(grouped, /Owner-level[^]*?-\$135\.00<\/td><td>-\$135\.00/);
+  assert.match(grouped, /Owner Level Charges[^]*?-\$135\.00<\/td><td>-\$135\.00/);
   assert.match(grouped, /Total[^]*?-\$400\.00<\/td><td>-\$527\.73<\/td><td>-\$135\.00<\/td><td>\$2,937\.27/);
   assert.equal(charged.html.match(/<td>Service<\/td>/g)?.length, 6);
   const eranJuly = buildOwnerReport({ ...owner, name: "Eran Maron", type: "draft" }, rows, [], settings, { ...request, month: 7, statementYearOverview: "owner" });
@@ -1315,17 +1315,20 @@ it("uses a saved zero website fee for manual draft bookings", () => {
   assert.equal(report.summary.draftDue, 6000);
 });
 
-it("reconciles Eran's locked draft totals and itemizes owner-level expenses", () => {
+it("reconciles Eran's locked draft totals and groups owner-level expenses", () => {
   const owner: OwnerLike = { name: "Eran Maron", type: "draft", percent: 0.12, properties: ["Cottage A", "Cottage B"] };
   const htmlSnapshot = '<dl class="payout-statement-lines payout-monthly-lines"><div><dt>Net Accommodation</dt><dd>$11,626.23</dd></div><div><dt>Cleaning fees</dt><dd>$2,500.00</dd></div><div><dt>VRBO/Website Fee</dt><dd>$31.09</dd></div><div><dt>Draft Due</dt><dd>$6,961.42</dd></div></dl>';
   const report = buildOwnerReport(owner, [], [], settings, {
     reportKey: "statement", year: 2026, month: 11, lockedMonths: [{
       year: 2026, month: 11, shareId: "november", depositRecorded: true, htmlSnapshot,
       totals: { netAccommodation: 11626.23, pmc: 1395.15, expenses: 3035.18, recurringCharges: 0, ownerPayout: 0 },
-      expenses: [{ type: "Repair", property: "Owner", notes: "Shared charge", amount: 666.47 }]
+      expenses: [{ type: "Repair", property: "Owner", notes: "Shared charge", amount: 516.47 },
+        { type: "Repair", property: "Owner", amount: 75 }, { type: "Service", property: "Owner", amount: 75 }]
     }]
   });
-  assert.match(report.html, /Owner-level expenses · Repair · Shared charge[^]*?<td>-\$666\.47<\/td><td>\$666\.47<\/td>/);
+  assert.equal(report.html.match(/Owner Level Charges/g)?.length, 1);
+  assert.doesNotMatch(report.html.split("November Property Breakdown").at(-1)!.split("</table>")[0], /Shared charge|Repair|Service/);
+  assert.match(report.html, /Owner Level Charges[^]*?<td>-\$666\.47<\/td><td>\$666\.47<\/td>/);
   assert.match(report.html, /<tfoot><tr><th scope="row">Total<\/th><td>—<\/td><td>\$11,626\.23<\/td><td>\$1,395\.15<\/td><td>\$2,500\.00<\/td><td>\$31\.09<\/td><td>-\$3,035\.18<\/td><td>\$6,961\.42<\/td>/);
 });
 
@@ -1715,4 +1718,32 @@ it("distributes Eran's monthly PMC cents consistently across reservation and pro
     assert.equal(copy.split("<td>$148.20").length - 1, 3);
     assert.match(copy, /Draft Due<\/dt><dd>\$1,325\.43/);
   }
+});
+
+it("pays December arrivals on January 5 even with a January checkout, respecting explicit dates", () => {
+  const owner: OwnerLike = { name: "Nicole", type: "payout", percent: 0.12, properties: ["1463"] };
+  const stay = { ...reservation("1463", 3197.55, "2026-12-20", 1), checkOut: "2027-01-24" };
+  const statement = (manualExpectedPayoutDate?: string) => buildOwnerReport(owner,
+    [{ ...stay, manualExpectedPayoutDate }], [], settings, { reportKey: "statement", year: 2026, month: 12 });
+  const december = statement();
+  assert.match(december.html, /01-05-2027/);
+  assert.doesNotMatch(december.html, /02-05-2027/);
+  assert.match(statement("2027-01-08").html, /01-08-2027/);
+});
+
+it("keeps purchase details outside Eran's December breakdown and explains retired listings", () => {
+  const owner = { name: "ERAN MARON", type: "draft" as const, properties: ["MB - Tuscan C", "NMB - 400ANEW"], percent: 0.12 };
+  const expenses = [164.11, 139.08, 129.54].map(amount => ({
+    ownerId: "eran", property: "OWNER", year: 2026, month: 12, type: "Purchase", vendor: "Amazon", notes: "Supplies", amount
+  }));
+  const copy = (year: number, month: number) => monthlyOwnerCopy(buildOwnerReport(owner,
+    [reservation("NMB - 400A", 1941.31, "2026-12-03", 1)], expenses, settings, { reportKey: "statement", year, month }).html, owner);
+  const december = copy(2026, 12);
+  const table = december.split("December Property Breakdown")[1].split("</section>")[0];
+  assert.equal(table.match(/Owner Level Charges/g)?.length, 1);
+  assert.match(table, /-\$432\.73/);
+  assert.doesNotMatch(table, /Amazon|Supplies|Purchase/);
+  assert.match(table, /former Tuscan C and 400A listings are inactive.+January 5, 2027/);
+  assert.equal(december.match(/Amazon/g)?.length, 3);
+  assert.doesNotMatch(copy(2027, 1), /former Tuscan C|NMB - 400A</);
 });
