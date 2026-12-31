@@ -235,10 +235,15 @@ export function addTableDataLabels(html: string) {
 
 const deductionLabel = /^(?:pmc(?:\s|$)|property management commission|expenses?\b|property expenses\b|management reimbursements?\b|recurring (?:monthly )?charges?\b|owner[- ]stays?\b|(?:guest )?cleaning fees?\b|vrbo(?:\s*\/\s*(?:website|homeaway))? (?:fees?|commission|cleaning)\b|website fees?\b|booking fees\b)/i;
 
+export const statementChargesHeading = '<div class="statement-charges-heading"><dt>Charges</dt><dd></dd></div>';
+
 // Give saved monthly copies the same deduction labels and signs as new statements.
 function formatSavedDeductions(html: string) {
   return html.replace(/<dl class="payout-statement-lines payout-monthly-lines"[^>]*>[\s\S]*?<\/dl>/g, lines => {
     if (!lines.includes("<dt>Cleaning Deduction")) return lines;
+    if (!lines.includes('class="statement-charges-heading"')) {
+      lines = lines.replace("<div><dt>Property Management Commission (PMC)", match => statementChargesHeading + match);
+    }
     return lines.replace("Cleaning Deduction ($500 cap per stay)", "Cleaning Deduction")
       .replace(/(<dt>(?:Cleaning Deduction|Accommodation Taxes|Vrbo \/ Direct Booking Fees|Credit Card Processing Fees|Property Management Commission[^<]*|Cleaning Charged to Owner|Vrbo \/ Direct Fees Charged to Owner|Management Reimbursements|Recurring Charges|Owner Stay Cleaning)<\/dt>\s*<dd[^>]*>)\$0\.00<\/dd>/g,
         (_, prefix) => prefix + "-$0.00</dd>");

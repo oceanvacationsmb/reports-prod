@@ -6792,3 +6792,19 @@ table[data-report-table] :is(tfoot tr, tr[data-report-total]) > :is(th, td) {
     overflow-wrap: normal;
   }
 }
+
+.payout-monthly-lines:has(.statement-charges-heading) > .statement-monthly-total {
+  background: #dcebe7;
+  border-top: 1px solid #a9c1b9;
+  font-weight: 700;
+}
+.payout-statement .payout-monthly-lines > div.statement-charges-heading {
+  justify-content: center;
+  border-block: 1px solid var(--line);
+  background: white;
+  padding: 0.65rem;
+  font-weight: 800;
+  font-size: 1.08em;
+  break-after: avoid-page;
+}
+.statement-charges-heading > dd { display: none; }

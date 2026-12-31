@@ -1647,6 +1647,8 @@ it("reconciles Eran's post-refund payout separately from capped cleaning and the
     assert.equal(ach.instructions?.[0].amount, 197315);
     const copy = monthlyOwnerCopy(report.html, owner);
     assert.doesNotMatch(copy, /Reservation adjustments to accommodation|Draft adjustments/);
+    assert.equal(copy.split("<dt>Charges</dt>").length - 1, 1);
+    assert.match(copy, /Credit Card Processing Fees<\/dt>.*?Net Accommodation<\/dt>.*?<dt>Charges<\/dt>.*?Property Management Commission.*?Cleaning Charged to Owner.*?Draft Due/s);
     assert.match(copy, /Gross Payout<\/dt><dd>\$5,176.29.*Cleaning Deduction<\/dt><dd>-\$1,500.00.*Accommodation Taxes<\/dt><dd>-\$90.00.*Direct Booking Fees<\/dt><dd>-\$50.00.*Processing Fees<\/dt><dd>-\$10.00.*Net Accommodation<\/dt><dd>\$3,526.29.*Cleaning Charged to Owner<\/dt><dd>-\$1,500.00/s);
     assert.equal(checkStatementCopy(copy, report.summary, true, [], 2026, 12), undefined);
   }
@@ -1695,5 +1697,22 @@ it("combines Tuscan C activity and omits empty listings only on monthly recipien
     assert.match(copy, /<h2>NMB - 304B<\/h2>[\s\S]*?Owner Stays/);
     assert.equal((copy.match(/example.org\/invoice/g) || []).length, 2);
     assert.equal(monthlyOwnerCopy(copy, owner), copy);
+  }
+});
+
+it("distributes Eran's monthly PMC cents consistently across reservation and property rows", () => {
+  const owner = { name: "ERAN MARON", type: "draft" as const, properties: ["MB - Tuscan C", "NMB - 304B"], percent: 0.12 };
+  const rows = [1976.97, 1734.98].map((gross, i) => ({
+    ...reservation(owner.properties[i], gross, "2026-12-23", i), cleaningFare: 500, manualAccommodation: undefined
+  }));
+  for (const order of [rows, [...rows].reverse()]) {
+    const report = buildOwnerReport(owner, order, [], settings, { reportKey: "statement", year: 2026, month: 12 });
+    close(report.summary.pmc, 325.434);
+    close(report.summary.draftDue, 1325.434);
+    const copy = monthlyOwnerCopy(report.html, owner);
+    assert.doesNotMatch(copy, /rounding adjustment/i);
+    assert.equal(copy.split("<td>$177.23").length - 1, 3);
+    assert.equal(copy.split("<td>$148.20").length - 1, 3);
+    assert.match(copy, /Draft Due<\/dt><dd>\$1,325\.43/);
   }
 });

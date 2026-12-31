@@ -1,4 +1,4 @@
-import { explainNetAccommodation, inlineSavedNetExplanation, stripStatementOverview } from "@/lib/reporting/sanitize";
+import { statementChargesHeading, explainNetAccommodation, inlineSavedNetExplanation, stripStatementOverview } from "@/lib/reporting/sanitize";
 import { hasFullYearPropertyProgress, ownerGrossSummaryVisible, ownerReservationGrossVisible } from "@/lib/owner-report-visibility";
 import crypto from "crypto";
 import { isLora12014, isMike20427, isMikePestRange, ownerSchedule } from "@/lib/reporting/owner-schedule";
@@ -1174,6 +1174,7 @@ function eranMonthlyLines(rows: CalculatedReservation[], summary: Record<string,
     line("Vrbo / Direct Booking Fees", -booking) +
     line("Credit Card Processing Fees", -cards) +
     line("Net Accommodation", net, true) +
+    statementChargesHeading +
     line(`Property Management Commission (PMC) ${rate}`, -pmc) +
     line("Cleaning Charged to Owner", -cleaning) +
     (booking ? line("Vrbo / Direct Fees Charged to Owner", -booking) : "") +
@@ -2001,6 +2002,24 @@ function sumSavedReservationColumn(table: NonNullable<ReturnType<typeof savedPro
   return amounts.reduce((sum, amount) => sum + Math.round(Number(amount.replace(/[$,]/g, "")) * 100), 0) / 100;
 }
 
+// Allocate the monthly commission in whole cents by largest remainder. Only
+// the displayed copies change, never the underlying reservations or ACH total.
+function monthlyCommissionRows(rows: CalculatedReservation[], commission: number) {
+  const target = Number(formatMoney(commission).replace(/[$,.]/g, ""));
+  const shares = rows.map((row, index) => {
+    // A cent of accommodation times a whole percentage has four decimal places.
+    const units = Math.round(row.pmc * 10000);
+    const cents = Math.floor(units / 100);
+    return { index, cents, fraction: units - cents * 100 };
+  });
+  const remaining = target - shares.reduce((sum, share) => sum + share.cents, 0);
+  const ranked = shares.filter(share => share.fraction > 0)
+    .sort((a, b) => b.fraction - a.fraction || rows[a.index].id.localeCompare(rows[b.index].id));
+  if (remaining < 0 || remaining > ranked.length) return rows;
+  for (const share of ranked.slice(0, remaining)) share.cents++;
+  return rows.map((row, index) => ({ ...row, pmc: shares[index].cents / 100 }));
+}
+
 function eranPropertyBreakdown(month: number, propertyNames: string[], rows: CalculatedReservation[],
   expenses: { property?: string; amount: number; type?: string; notes?: string; vendor?: string }[] = [], snapshot?: string, locked?: FinalMonthInput["totals"], draftDue?: number, cleaningPayment = 0, livePmc?: number) {
   const sum = (amounts: number[]) => amounts.reduce((total, amount) => total + Math.round(amount * 100), 0) / 100;
@@ -2639,12 +2658,14 @@ export function buildOwnerReport(
   const figures = lock?.totals ?? total;
   const statementYear = Number(period.startDate.slice(0, 4));
   const cleaningPayment = request.reportKey === "statement" ? confirmedCleaningPayment(owner, statementYear, request.month) : 0;
+  const displayRows = request.reportKey === "statement" && statementMonth && !lock && usesPayoutNet(owner, period.startDate)
+    ? monthlyCommissionRows(reportRows, total.pmc) : reportRows;
   const monthlyBreakdown = !statementMonth || propertyNames.length < 2 ? "" : gross
-    ? eranPropertyBreakdown(statementMonth, propertyNames, reportRows, expenseLines, lock ? lock.htmlSnapshot || "" : undefined, lock?.totals, lock ? undefined : total.draftDue - cleaningPayment, cleaningPayment, !lock && usesPayoutNet(owner, period.startDate) ? total.pmc : undefined)
+    ? eranPropertyBreakdown(statementMonth, propertyNames, displayRows, expenseLines, lock ? lock.htmlSnapshot || "" : undefined, lock?.totals, lock ? undefined : total.draftDue - cleaningPayment, cleaningPayment, !lock && usesPayoutNet(owner, period.startDate) ? total.pmc : undefined)
     : owner.type === "payout" ? statementPropertyBreakdown(`${monthLabels[statementMonth - 1]} Property Breakdown`, categories, propertyRows,
       [figures.netAccommodation, -figures.pmc, -figures.expenses, -figures.recurringCharges, figures.ownerPayout,
         null]) : "";
-  const body = `${recoveredReservations ? "<!-- reconciled-saved-reservations -->" : ""}${byProperty(reportRows, owner, filteredExpenses, properties, Boolean(request.readOnly), statementProperties, request.statementYearOverview === "admin" || request.ownerDetailedStatement)}${ownerLevelExpenses.length ? statementDetails("Owner Expenses", expensesTable(ownerLevelExpenses, "Owner Expenses", { readOnly: request.readOnly, hideHeading: true })) : ""}${recurring.length ? statementDetails("Recurring Charges", expensesTable(recurring, "Recurring Charges", { readOnly: request.readOnly, hideHeading: true, hideInvoice: true })) : ""}`;
+  const body = `${recoveredReservations ? "<!-- reconciled-saved-reservations -->" : ""}${byProperty(displayRows, owner, filteredExpenses, properties, Boolean(request.readOnly), statementProperties, request.statementYearOverview === "admin" || request.ownerDetailedStatement)}${ownerLevelExpenses.length ? statementDetails("Owner Expenses", expensesTable(ownerLevelExpenses, "Owner Expenses", { readOnly: request.readOnly, hideHeading: true })) : ""}${recurring.length ? statementDetails("Recurring Charges", expensesTable(recurring, "Recurring Charges", { readOnly: request.readOnly, hideHeading: true, hideInvoice: true })) : ""}`;
   const baseSummary: Record<string, string | number> = owner.type === "draft"
     ? {
         grossPayout: total.grossPayout,
