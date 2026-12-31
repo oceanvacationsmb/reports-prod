@@ -1650,3 +1650,16 @@ it("reconciles Eran's post-refund payout separately from capped cleaning and the
     assert.equal(checkStatementCopy(copy, report.summary, true, [], 2026, 12), undefined);
   }
 });
+
+it("uses Eran's cleaning agreement by check-in year for both the net and draft", () => {
+  const owner: OwnerLike = { name: "ERAN MARON", type: "draft", percent: 0.12, properties: ["NMB - 304B"] };
+  for (const [year, month, raw, charged, pmc] of [[2026, 1, 600, 500, 120], [2026, 12, 600, 500, 120], [2027, 1, 500, 600, 90]]) {
+    const row = { ...reservation("NMB - 304B", 1500, year + "-" + String(month).padStart(2, "0") + "-01", 0),
+      manualAccommodation: undefined, cleaningFare: raw };
+    const report = buildOwnerReport(owner, [row], [], settings, { reportKey: "statement", year, month });
+    close(report.summary.cleaning, charged);
+    close(report.summary.netAccommodation, 1500 - charged);
+    close(report.summary.pmc, pmc);
+    close(report.summary.draftDue, charged + pmc);
+  }
+});

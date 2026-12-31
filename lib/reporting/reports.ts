@@ -3,7 +3,7 @@ import { hasFullYearPropertyProgress, ownerGrossSummaryVisible, ownerReservation
 import crypto from "crypto";
 import { isLora12014, isMike20427, isMikePestRange, ownerSchedule } from "@/lib/reporting/owner-schedule";
 import type { AppSettings, CalculatedReservation, ExpenseLike, NormalizedReservation, OwnerLike, PropertyLike, ReportKey } from "@/lib/types";
-import { calculateReservation, cleaningDeduction, usesPayoutNet, pmcPercent, pmcRateLabel } from "@/lib/reporting/formulas";
+import { calculateReservation, usesPayoutNet, pmcPercent, pmcRateLabel } from "@/lib/reporting/formulas";
 import { datedCleaningCost } from "@/lib/reporting/cleaning-costs";
 import { griAssignedProperties, ownerPortalProperties, ownerStatementAssignedProperties, reportPropertyChoices, sameProperty } from "@/lib/reporting/report-options";
 import { creditedLock, creditedRecurring } from "./approved-closeouts";
@@ -1154,19 +1154,18 @@ function eranMonthlyLines(rows: CalculatedReservation[], summary: Record<string,
   const line = (label: string, amount: number, subtotal = false) =>
     `<div${subtotal ? ' class="statement-monthly-total"' : ""}><dt>${label}</dt><dd>${formatMoney(amount / 100)}</dd></div>`;
   const gross = sum(row => row.grossPayout);
-  const cleaning = sum(row => cleaningDeduction(row, row.cleaning));
+  const cleaning = sum(row => row.cleaning);
   const taxes = sum(row => row.taxes);
   const booking = sum(row => row.websiteVrboFee);
   const cards = sum(row => row.feeCreditCard);
   const net = cents(Number(summary.netAccommodation));
   const adjustment = net - (gross - cleaning - taxes - booking - cards);
-  const billed = sum(row => row.cleaning);
   const pmc = cents(Number(summary.pmc));
   const expenses = cents(Number(summary.expenses));
   const recurring = cents(Number(summary.recurringCharges));
   const stays = cents(Number(summary.ownerStay));
   const draft = cents(Number(summary.draftDue));
-  const difference = draft - (pmc + billed + booking + expenses + recurring + stays - cents(paid));
+  const difference = draft - (pmc + cleaning + booking + expenses + recurring + stays - cents(paid));
   const adjustmentLine = (label: string, value: number) => value
     ? line(Math.abs(value) === 1 ? "Rounding adjustment" : label, value) : "";
   return '<dl class="payout-statement-lines">' +
@@ -1178,7 +1177,7 @@ function eranMonthlyLines(rows: CalculatedReservation[], summary: Record<string,
     adjustmentLine("Reservation adjustments to accommodation", adjustment) +
     line("Net Accommodation", net, true) +
     line(`Property Management Commission (PMC) ${rate}`, -pmc) +
-    line("Cleaning Charged to Owner", -billed) +
+    line("Cleaning Charged to Owner", -cleaning) +
     (booking ? line("Vrbo / Direct Fees Charged to Owner", -booking) : "") +
     line("Management Reimbursements", -expenses) +
     (recurring ? line("Recurring Charges", -recurring) : "") +

@@ -26,11 +26,6 @@ function findCleaningCap(row: NormalizedReservation, owner: OwnerLike, settings:
   return caps.find((cap) => !cap.property || cap.property.toLowerCase() === row.property.toLowerCase());
 }
 
-// In 2026 Eran uses the same capped cleaning for net accommodation and billing.
-export function cleaningDeduction(row: NormalizedReservation, billed: number) {
-  if (row.checkIn.startsWith("2026-")) return billed;
-  return lower(row.status).includes("cancel") ? 0 : Math.max(0, row.cleaningFare);
-}
 
 export function usesPayoutNet(owner: OwnerLike, checkIn: string) {
   return ownerReservationGrossVisible(owner) && checkIn >= "2026-12-01";
@@ -112,7 +107,7 @@ export function netAccommodationDraft(
 
   // Payout already includes refunds and discounts. Do not reverse them.
   if (usesPayoutNet(owner, row.checkIn)) {
-    return Math.max(0, grossPayout(row) - cleaningDeduction(row, cleaningFee(row, owner, settings)) - taxes(row) - websiteFee - row.feeCreditCard);
+    return Math.max(0, grossPayout(row) - cleaningFee(row, owner, settings) - taxes(row) - websiteFee - row.feeCreditCard);
   }
 
   const net =
