@@ -1,6 +1,6 @@
 import { isPrimaryAdmin, userFromCookies } from "@/lib/auth";
 import { sharedReportHtml } from "@/lib/shared-report-visibility";
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { asPlain } from "@/lib/http";
 import { connectDb } from "@/lib/db";
 import { SavedReport } from "@/lib/models";
@@ -16,6 +16,10 @@ export default async function PrintReportPage({
 }) {
   const { shareId } = await params;
   const { print, ownerCopy } = await searchParams;
+  // Print the generated document so browser headers and footers stay outside the statement.
+  if (print === "1" && ownerCopy === "1") {
+    redirect(`/api/reports/pdf/${encodeURIComponent(shareId)}?ownerCopy=1&inline=1`);
+  }
   await connectDb();
   const savedReport = asPlain(await SavedReport.findOne({ shareId }).lean());
   if (!savedReport) notFound();

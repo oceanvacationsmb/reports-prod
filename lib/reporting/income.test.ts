@@ -30,7 +30,7 @@ import { ownerReportReservationQuery, reservationQueryForPeriod } from "@/lib/re
 import { ownerPortalProperties, ownerStatementAssignedProperties } from "@/lib/reporting/report-options";
 import { traceReservations } from "@/lib/reporting/reservation-trace";
 import { accountantOwnerIncluded, buildOwnerPaymentCheck, dateValue } from "@/lib/reporting/annual-source-import";
-import { monthlyOwnerCopy, ownerAnnualReportHtml, ownerStatementHtml, stripReportEditControls } from "@/lib/reporting/sanitize";
+import { monthlyOwnerCopy, prepareSharedReportHtml, ownerAnnualReportHtml, ownerStatementHtml, stripReportEditControls } from "@/lib/reporting/sanitize";
 import { cleaningAccount, eranCleaningReminderPeriod } from "@/lib/eran-cleaning";
 import type { AppSettings, NormalizedReservation, OwnerLike, PropertyLike } from "@/lib/types";
 
@@ -1662,5 +1662,32 @@ it("uses Eran's cleaning agreement by check-in year for both the net and draft",
     close(report.summary.netAccommodation, 1500 - charged);
     close(report.summary.pmc, pmc);
     close(report.summary.draftDue, charged + pmc);
+  }
+});
+
+it("combines Tuscan C activity and omits empty listings only on monthly recipient copies", () => {
+  const owner: OwnerLike = { name: "ERAN MARON", type: "draft", percent: 0.12,
+    properties: ["MB - Tuscan C", "NMB - 400ANEW", "NMB - 400B", "NMB - 304B"] };
+  const rows = [
+    { ...reservation("MB-TUS-CR", 1976.97, "2026-12-30", 1), cleaningFare: 500 },
+    { ...reservation("NMB - 304B", 0, "2026-12-23", 2), guestName: "OWNER STAY", manualCleaningFare: 100 }
+  ];
+  const expenses = ["MB - Tuscan C", "NMB - 400B"].map((property, i) => ({
+    ownerId: "eran", property, year: 2026, month: 12, type: "Service", amount: i ? 75 : 39.42, invoiceUrl: "https://example.org/invoice/" + i
+  }));
+  const report = buildOwnerReport(owner, rows, expenses, settings, { reportKey: "statement", year: 2026, month: 12 });
+  assert.match(report.html, /<h2>NMB - 400ANEW<\/h2>/);
+  const saved = layoutSavedMonthlyReport(prepareSharedReportHtml(report.html, "sample"), report.periodLabel);
+  for (const html of [report.html, saved]) {
+    const copy = monthlyOwnerCopy(html, owner);
+    assert.doesNotMatch(copy, /400ANEW|MB-TUS-CR|No reservations found/);
+    const sections = copy.match(/<section class="property-section">[\s\S]*?<\/section>/g) || [];
+    assert.equal(sections.length, 3);
+    const tuscan = sections.find(section => section.includes("<h2>MB - Tuscan C</h2>"))!;
+    assert.match(tuscan, /T1[\s\S]*?\$1,476\.97[\s\S]*?\$39\.42[\s\S]*?example.org\/invoice\/0/);
+    assert.match(copy, /<h2>NMB - 400B<\/h2>[\s\S]*?example.org\/invoice\/1/);
+    assert.match(copy, /<h2>NMB - 304B<\/h2>[\s\S]*?Owner Stays/);
+    assert.equal((copy.match(/example.org\/invoice/g) || []).length, 2);
+    assert.equal(monthlyOwnerCopy(copy, owner), copy);
   }
 });

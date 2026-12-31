@@ -33,10 +33,11 @@ export async function GET(req: Request, { params }: { params: Promise<{ shareId:
     const pdf = await renderPdf(stripReportEditControls(savedReport.reportKey === "statement" ? stripStatementOverview(html) : html), savedReport.reportTitle, false, new URL(req.url).origin);
     const filename = `${String(savedReport.reportTitle || "ocean-vacations-report").replace(/[^a-z0-9]+/gi, "-").replace(/^-|-$/g, "")}.pdf`;
 
+    const disposition = new URL(req.url).searchParams.get("inline") === "1" ? "inline" : "attachment";
     return new Response(pdf, {
       headers: {
         "Content-Type": "application/pdf",
-        "Content-Disposition": `attachment; filename="${filename}"`,
+        "Content-Disposition": `${disposition}; filename="${filename}"`,
         "Cache-Control": "no-store"
       }
     });

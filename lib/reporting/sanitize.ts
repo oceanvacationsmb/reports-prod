@@ -8,7 +8,54 @@ export function monthlyOwnerCopy(html: string, owner: { name?: string; type?: st
   if (!eran && /(?:^|>)[\s]*(?:projected gross|gross rental|gross payout|gross revenue|full.year gross|property performance)\b/i.test(copy)) {
     throw new Error("This statement contains an unsupported gross revenue section. Review the owner copy before delivery.");
   }
-  return copy;
+  return compactMonthlyProperties(copy);
+}
+
+// Apply to the recipient copy only, including existing saved statements.
+// Preserve rows and invoice links verbatim. Unknown layouts are left intact.
+function compactMonthlyProperties(html: string) {
+  if (!html.includes("statement-month-summary") || html.includes(">Full Year Summary<")) return html;
+  const key = (label: string) => cellText(label).toLowerCase().replace(/^mb-tus-cr$/, "mb - tuscan c");
+  const sectionPattern = /<section class="property-section">[\s\S]*?<\/section>/g;
+  const detailPattern = /<details class="statement-details"[^>]*>[\s\S]*?<\/details>/g;
+  const recognized = new Set<string>();
+  const groups = new Map<string, { header: string; details: string[]; canonical: boolean }>();
+  const propertyKey = (section: string) => key(section.match(/<h2>([^<]+)<\/h2>/)?.[1] ?? "");
+  for (const [section] of html.matchAll(sectionPattern)) {
+    const name = propertyKey(section);
+    const details = section.match(detailPattern);
+    if (!name || !details || !section.includes("<summary>Reservations</summary>")) continue;
+    // Only reassemble standard sections made up entirely of detail tables after the header.
+    if (section.slice(section.indexOf(details[0])).replace(detailPattern, "").trim() !== "</section>") continue;
+    const canonical = !/mb-tus-cr/i.test(section.match(/<h2>[^<]+<\/h2>/)?.[0] ?? "");
+    const header = section.slice(0, section.indexOf(details[0]));
+    const group = groups.get(name) ?? { header, details: [], canonical };
+    if (canonical && !group.canonical) Object.assign(group, { header, canonical });
+    for (const detail of details) {
+      if (/<tbody>\s*<tr><td\b[^>]*\bcolspan="\d+"[^>]*>(?:No reservations found\.|&nbsp;)<\/td><\/tr>\s*<\/tbody>/i.test(detail)) continue;
+      group.details.push(detail);
+    }
+    recognized.add(section);
+    groups.set(name, group);
+  }
+  const seen = new Set<string>();
+  const compact = html.replace(sectionPattern, section => {
+    const name = propertyKey(section);
+    const group = groups.get(name);
+    if (!group || !recognized.has(section)) return section;
+    if (seen.has(name)) return "";
+    seen.add(name);
+    if (!group.details.length) return "";
+    const order = (detail: string) => detail.includes("<summary>Reservations</summary>") ? 0 : detail.includes("<summary>Owner Stays</summary>") ? 1 : 2;
+    return group.header + group.details.sort((a, b) => order(a) - order(b)).join("") + "</section>";
+  });
+  return compact.replace(/<section class="statement-property-breakdown">[\s\S]*?<\/section>/g, table =>
+    table.replace(/<tr\b[^>]*>\s*<th scope="row">([\s\S]*?)<\/th>([\s\S]*?)<\/tr>/g, (row, label, cells) => {
+      const group = groups.get(key(label.split("<small")[0]));
+      if (!group || group.details.length) return row;
+      const values = [...cells.matchAll(/<td\b[^>]*>([\s\S]*?)<\/td>/g)];
+      return values.length && values.every(([, value]) => /^(?:\$0\.00|—|)$/.test(cellText(value))) ? "" : row;
+    }));
 }
 
 const exclusions = '<small class="net-accommodation-exclusions" style="font-size:0.78em;color:#596362;font-weight:400;white-space:normal">(Excludes cleaning, taxes, channel fees, processing fees, damage insurance &amp; booking fees)</small>';

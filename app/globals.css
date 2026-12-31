@@ -6757,3 +6757,38 @@ table[data-report-table] :is(tfoot tr, tr[data-report-total]) > :is(th, td) {
 .ach-files input[type="checkbox"] { width: auto; }
 .ach-files .table-wrap { max-height: 34vh; overflow: auto; margin-top: 12px; }
 .ach-files td { white-space: normal; }
+
+/* Give statement amounts their full width, leaving wrapping to descriptions. */
+.statement-property-breakdown table td {
+  white-space: nowrap;
+  overflow-wrap: normal;
+  font-variant-numeric: tabular-nums;
+}
+@media print {
+  .report-document .statement-property-breakdown table {
+    table-layout: auto;
+    width: 100%;
+    min-width: 0;
+  }
+  .report-document .statement-property-breakdown table :is(th, td) {
+    padding: 4px 3px;
+    font-size: 7.4pt;
+    text-align: right;
+    overflow-wrap: normal;
+    word-break: normal;
+  }
+  .report-document .statement-property-breakdown table th:first-child {
+    text-align: left;
+    width: 28%;
+    overflow-wrap: anywhere;
+  }
+  .report-document .statement-property-breakdown table thead th { font-size: 6.5pt; }
+  .report-document .statement-property-breakdown table td { white-space: nowrap; }
+  .report-document .pdf-statement-detail table td { font-size: 8pt; }
+  .report-document .pdf-statement-detail table th { font-size: 6.8pt; }
+  .report-document .pdf-statement-detail table td[data-label="Amount"],
+  .report-document .pdf-statement-detail table:has(th:nth-child(9)) td:not(:first-child) {
+    white-space: nowrap;
+    overflow-wrap: normal;
+  }
+}
