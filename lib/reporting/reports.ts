@@ -1152,7 +1152,7 @@ function eranMonthlyLines(rows: CalculatedReservation[], summary: Record<string,
   const sum = (field: (row: CalculatedReservation) => number) =>
     cents(guests.reduce((total, row) => total + field(row), 0));
   const line = (label: string, amount: number, subtotal = false) =>
-    `<div${subtotal ? ' class="statement-monthly-total"' : ""}><dt>${label}</dt><dd>${formatMoney(amount / 100)}</dd></div>`;
+    `<div${subtotal ? ' class="statement-monthly-total"' : ""}><dt>${label}</dt><dd>${Object.is(amount, -0) ? "-$0.00" : formatMoney(amount / 100)}</dd></div>`;
   const gross = sum(row => row.grossPayout);
   const cleaning = sum(row => row.cleaning);
   const taxes = sum(row => row.taxes);
@@ -1169,7 +1169,7 @@ function eranMonthlyLines(rows: CalculatedReservation[], summary: Record<string,
     ? line(Math.abs(value) === 1 ? "Rounding adjustment" : label, value) : "";
   return '<dl class="payout-statement-lines">' +
     line("Gross Payout", gross) +
-    line(guests.some(row => row.checkIn.startsWith("2026-")) ? "Cleaning Deduction ($500 cap per stay)" : "Cleaning Deduction", -cleaning) +
+    line("Cleaning Deduction", -cleaning) +
     line("Accommodation Taxes", -taxes) +
     line("Vrbo / Direct Booking Fees", -booking) +
     line("Credit Card Processing Fees", -cards) +

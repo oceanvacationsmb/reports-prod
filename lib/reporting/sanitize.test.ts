@@ -96,3 +96,18 @@ it("styles recurring monthly charges as deductions in the breakdown header, rows
   assert.equal(html.split("<td data-report-deduction>-$410.00</td>").length - 1, 2);
   assert.ok(html.includes("<td>$13,736.87</td>"));
 });
+
+it("styles negative amounts and signs zero deductions on saved monthly statements", () => {
+  const source = '<dl class="payout-statement-lines payout-monthly-lines">' +
+    '<dt>Gross Payout</dt><dd>$0.00</dd><dt>Cleaning Deduction ($500 cap per stay)</dt><dd>-$500.00</dd>' +
+    '<dt>Accommodation Taxes</dt><dd>$0.00</dd><dt>Net Accommodation</dt><dd>-$500.00</dd>' +
+    '<dt>Draft Due</dt><dd>$0.00</dd></dl><table><tr><td>-$0.01</td></tr></table>';
+  const styled = styleReportTables(source);
+  assert.match(styled, /Cleaning Deduction<\/dt><dd data-report-deduction>-\$500\.00/);
+  assert.match(styled, /Accommodation Taxes<\/dt><dd data-report-deduction>-\$0\.00/);
+  assert.match(styled, /Net Accommodation<\/dt><dd data-report-deduction>-\$500\.00/);
+  assert.match(styled, /<td data-report-deduction>-\$0\.01/);
+  assert.match(styled, /Draft Due<\/dt><dd>\$0\.00/);
+  assert.match(styled, /Gross Payout<\/dt><dd>\$0\.00/);
+  assert.equal(styleReportTables(styled), styled);
+});

@@ -1647,7 +1647,7 @@ it("reconciles Eran's post-refund payout separately from capped cleaning and the
     assert.equal(ach.instructions?.[0].amount, 197315);
     const copy = monthlyOwnerCopy(report.html, owner);
     assert.doesNotMatch(copy, /Reservation adjustments to accommodation|Draft adjustments/);
-    assert.match(copy, /Gross Payout<\/dt><dd>\$5,176.29.*Cleaning Deduction \(\$500 cap per stay\)<\/dt><dd>-\$1,500.00.*Accommodation Taxes<\/dt><dd>-\$90.00.*Direct Booking Fees<\/dt><dd>-\$50.00.*Processing Fees<\/dt><dd>-\$10.00.*Net Accommodation<\/dt><dd>\$3,526.29.*Cleaning Charged to Owner<\/dt><dd>-\$1,500.00/s);
+    assert.match(copy, /Gross Payout<\/dt><dd>\$5,176.29.*Cleaning Deduction<\/dt><dd>-\$1,500.00.*Accommodation Taxes<\/dt><dd>-\$90.00.*Direct Booking Fees<\/dt><dd>-\$50.00.*Processing Fees<\/dt><dd>-\$10.00.*Net Accommodation<\/dt><dd>\$3,526.29.*Cleaning Charged to Owner<\/dt><dd>-\$1,500.00/s);
     assert.equal(checkStatementCopy(copy, report.summary, true, [], 2026, 12), undefined);
   }
 });
@@ -1658,6 +1658,12 @@ it("uses Eran's cleaning agreement by check-in year for both the net and draft",
     const row = { ...reservation("NMB - 304B", 1500, year + "-" + String(month).padStart(2, "0") + "-01", 0),
       manualAccommodation: undefined, cleaningFare: raw };
     const report = buildOwnerReport(owner, [row], [], settings, { reportKey: "statement", year, month });
+    if (month === 12 || year === 2027) {
+      assert.doesNotMatch(report.html, /cap per stay/i);
+      for (const label of ["Accommodation Taxes", "Vrbo / Direct Booking Fees", "Credit Card Processing Fees", "Owner Stay Cleaning"]) {
+        assert.ok(report.html.includes(`<dt>${label}</dt><dd>-$0.00</dd>`));
+      }
+    }
     close(report.summary.cleaning, charged);
     close(report.summary.netAccommodation, 1500 - charged);
     close(report.summary.pmc, pmc);

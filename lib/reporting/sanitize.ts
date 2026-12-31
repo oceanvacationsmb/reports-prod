@@ -8,7 +8,7 @@ export function monthlyOwnerCopy(html: string, owner: { name?: string; type?: st
   if (!eran && /(?:^|>)[\s]*(?:projected gross|gross rental|gross payout|gross revenue|full.year gross|property performance)\b/i.test(copy)) {
     throw new Error("This statement contains an unsupported gross revenue section. Review the owner copy before delivery.");
   }
-  return compactMonthlyProperties(copy);
+  return compactMonthlyProperties(formatSavedDeductions(copy));
 }
 
 // Apply to the recipient copy only, including existing saved statements.
@@ -235,7 +235,18 @@ export function addTableDataLabels(html: string) {
 
 const deductionLabel = /^(?:pmc(?:\s|$)|property management commission|expenses?\b|property expenses\b|management reimbursements?\b|recurring (?:monthly )?charges?\b|owner[- ]stays?\b|(?:guest )?cleaning fees?\b|vrbo(?:\s*\/\s*(?:website|homeaway))? (?:fees?|commission|cleaning)\b|website fees?\b|booking fees\b)/i;
 
+// Give saved monthly copies the same deduction labels and signs as new statements.
+function formatSavedDeductions(html: string) {
+  return html.replace(/<dl class="payout-statement-lines payout-monthly-lines"[^>]*>[\s\S]*?<\/dl>/g, lines => {
+    if (!lines.includes("<dt>Cleaning Deduction")) return lines;
+    return lines.replace("Cleaning Deduction ($500 cap per stay)", "Cleaning Deduction")
+      .replace(/(<dt>(?:Cleaning Deduction|Accommodation Taxes|Vrbo \/ Direct Booking Fees|Credit Card Processing Fees|Property Management Commission[^<]*|Cleaning Charged to Owner|Vrbo \/ Direct Fees Charged to Owner|Management Reimbursements|Recurring Charges|Owner Stay Cleaning)<\/dt>\s*<dd[^>]*>)\$0\.00<\/dd>/g,
+        (_, prefix) => prefix + "-$0.00</dd>");
+  });
+}
+
 export function styleReportTables(html: string) {
+  html = formatSavedDeductions(html);
   return html.replace(/<table\b([^>]*)>([\s\S]*?)<\/table>/gi, (table, attrs: string, content: string) => {
     if (/\bdata-report-table\b/i.test(attrs)) return table;
     const head = content.match(/<thead\b[^>]*>[\s\S]*?<\/thead>/i)?.[0] || "";
@@ -255,7 +266,9 @@ export function styleReportTables(html: string) {
     return `<table${attrs} data-report-table>${rows}</table>`;
   }).replace(/<dt>([\s\S]*?)<\/dt>\s*<dd(\s[^>]*)?>/gi, (pair, label: string, attrs = "") =>
     deductionLabel.test(cellText(label)) && !/data-report-deduction/.test(attrs)
-      ? pair.replace(/<dd(?=[\s>])/, "<dd data-report-deduction") : pair);
+      ? pair.replace(/<dd(?=[\s>])/, "<dd data-report-deduction") : pair)
+    .replace(/<(dd|td)\b([^>]*)>(?=\s*-\$[\d,]+\.\d\d\s*<\/\1>)/gi, (tag, name, attrs) =>
+      /\bdata-report-deduction\b/.test(attrs) ? tag : `<${name}${attrs} data-report-deduction>`);
 }
 
 export function prepareSharedReportHtml(html: string, shareId: string) {
