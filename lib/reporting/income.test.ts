@@ -77,9 +77,9 @@ describe("Eran's 2027 PMC agreement across reports", () => {
   const eran: OwnerLike = { _id: "eran", name: "ERAN MARON", type: "draft", percent: 0.12, properties: ["NMB - 304B"] };
   const rows = [
     { ...reservation("NMB - 304B", 1000, "2026-12-31", 0), checkOut: "2027-01-03" },
-    reservation("NMB - 304B", 1000, "2027-01-01", 1),
-    reservation("NMB - 304B", 2000, "2027-12-15", 2),
-    reservation("NMB - 304B", 1000, "2028-01-01", 3)
+    reservation("NMB - 304B", 1600, "2027-01-01", 1),
+    reservation("NMB - 304B", 2600, "2027-12-15", 2),
+    reservation("NMB - 304B", 1600, "2028-01-01", 3)
   ];
   it("uses the same dated amounts in admin statements and the owner portal", () => {
     for (const calculationSource of ["reports", "portal"] as const) {
@@ -578,8 +578,8 @@ it("records Eran's mid-month ACH against the same statement and keeps the final 
   const owner = { _id: "eran", name: "ERAN MARON", type: "draft" as const, percent: 0, properties: ["NMB - 304B"],
     cleaningPaymentConfirmations: { "2027-02": { amountCents: 45000, processed: "2027-02-15", confirmedAt: "2027-02-18" } } };
   const rows = [
-    { ...reservation("NMB - 304B", 1000, "2027-02-10", 0), manualCleaningFare: 500 },
-    { ...reservation("NMB - 304B", 1000, "2027-02-16", 1), manualCleaningFare: 400 }
+    { ...reservation("NMB - 304B", 1500, "2027-02-10", 0), manualCleaningFare: 500 },
+    { ...reservation("NMB - 304B", 1400, "2027-02-16", 1), manualCleaningFare: 400 }
   ];
   const split = { ownerId: "eran", name: owner.name, account: cleaningAccount, kind: "draft" as const,
     amount: 45000, processed: "2027-02-15", recordedAt: new Date("2027-02-18"), by: "admin" };
@@ -1308,7 +1308,7 @@ it("shows a negative owner payout and keeps both reservation tables in an expens
 it("uses a saved zero website fee for manual draft bookings", () => {
   const owner: OwnerLike = { name: "Eran Maron", type: "draft", percent: 0.12, properties: ["Cottage A", "Cottage B"] };
   const row = { ...reservation("Cottage A", 62100, "2027-05-15", 0), source: "Manual", platform: "Manual",
-    manualAccommodation: 55000, manualCleaningFare: 500, manualWebsiteFee: 0 };
+    manualAccommodation: 55000, rowTaxTotal: 6600, manualCleaningFare: 500, manualWebsiteFee: 0 };
   const report = buildOwnerReport(owner, [row], [], settings, { reportKey: "statement", year: 2027, month: 5 });
   assert.equal(report.summary.websiteVrboFee, 0);
   assert.equal(report.summary.pmc, 5500);
@@ -1633,7 +1633,7 @@ it("reconciles Eran's post-refund payout separately from capped cleaning and the
   const owner: OwnerLike = { _id: "eran", name: "ERAN MARON", type: "draft", percent: 0.12, properties: ["NMB - 304B", "NMB - 400A"] };
   const rows = [
     { ...reservation("NMB - 304B", 1734.98, "2026-12-23", 0), manualAccommodation: undefined, cleaningFare: 500, airbnbResolutionCenter: -250 },
-    { ...reservation("NMB - 400A", 1941.31, "2026-12-23", 1), manualAccommodation: undefined, cleaningFare: 600 },
+    { ...reservation("NMB - 400A", 1941.31, "2026-12-23", 1), manualAccommodation: 1341.31, manualPmc: 160.96, manualAmountDue: 660.96, cleaningFare: 600 },
     { ...reservation("NMB - 304B", 1500, "2026-12-29", 2), manualAccommodation: undefined, cleaningFare: 500,
       platform: "homeaway", source: "vrbo", channelCommission: 50, rowTaxTotal: 90, feeCreditCard: 10 }
   ];
@@ -1646,6 +1646,7 @@ it("reconciles Eran's post-refund payout separately from capped cleaning and the
       { reportKey: "summary", summaryView: "ach", year: 2026, month: 12, calculationSource });
     assert.equal(ach.instructions?.[0].amount, 197315);
     const copy = monthlyOwnerCopy(report.html, owner);
+    assert.doesNotMatch(copy, /Reservation adjustments to accommodation|Draft adjustments/);
     assert.match(copy, /Gross Payout<\/dt><dd>\$5,176.29.*Cleaning Deduction \(\$500 cap per stay\)<\/dt><dd>-\$1,500.00.*Accommodation Taxes<\/dt><dd>-\$90.00.*Direct Booking Fees<\/dt><dd>-\$50.00.*Processing Fees<\/dt><dd>-\$10.00.*Net Accommodation<\/dt><dd>\$3,526.29.*Cleaning Charged to Owner<\/dt><dd>-\$1,500.00/s);
     assert.equal(checkStatementCopy(copy, report.summary, true, [], 2026, 12), undefined);
   }

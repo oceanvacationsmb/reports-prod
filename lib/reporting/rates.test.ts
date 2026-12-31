@@ -113,7 +113,7 @@ describe("Eran's effective PMC schedule", () => {
   });
   it("uses check-in date for December stays checking out in January", () => {
     const december = calculateReservation({ ...stay(1000), checkIn: "2026-12-31", checkOut: "2027-01-03" }, eran, settings);
-    const january = calculateReservation({ ...stay(1000), checkIn: "2027-01-01", checkOut: "2027-01-03" }, eran, settings);
+    const january = calculateReservation({ ...stay(1000), totalPayout: 1600, checkIn: "2027-01-01", checkOut: "2027-01-03" }, eran, settings);
     assert.equal(december.pmc, 120); assert.equal(december.pmcPercent, 0.12);
     assert.equal(january.pmc, 100); assert.equal(january.pmcPercent, 0.1);
     assert.equal(january.ownerPayout, 900);

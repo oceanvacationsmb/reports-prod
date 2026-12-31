@@ -101,13 +101,15 @@ export function netAccommodationDraft(
   calculationSource: "reports" | "portal" = "reports"
 ) {
   const websiteFee = websiteVrboFee(row, owner, calculationSource);
+  // Eran's saved net can still reflect the platform cleaning fee. Derive
+  // the commission base from the agreed deductions, including refund credits.
+  if (usesPayoutNet(owner, row.checkIn)) {
+    const cents = (value: number) => Math.round(value * 100);
+    return (cents(grossPayout(row)) - cents(cleaningFee(row, owner, settings)) -
+      cents(taxes(row)) - cents(websiteFee) - cents(row.feeCreditCard)) / 100;
+  }
   if (row.manualAccommodation != null) {
     return Math.max(0, row.manualAccommodation);
-  }
-
-  // Payout already includes refunds and discounts. Do not reverse them.
-  if (usesPayoutNet(owner, row.checkIn)) {
-    return Math.max(0, grossPayout(row) - cleaningFee(row, owner, settings) - taxes(row) - websiteFee - row.feeCreditCard);
   }
 
   const net =
@@ -181,7 +183,12 @@ export function calculateReservation(
       : netAccommodationDraft(row, owner, settings, calculationSource);
   const percent = pmcPercent(owner, row.checkIn);
   const calculatedPmc = netAccommodation * percent;
-  const pmc = row.manualPmc != null ? row.manualPmc : calculatedPmc;
+  const deriveFromGross = !isOwnerStay && usesPayoutNet(owner, row.checkIn);
+  // Recalculate values saved from the old net, preserving independent PMC overrides.
+  const staleNet = deriveFromGross && row.manualAccommodation != null && row.manualAccommodation !== netAccommodation;
+  const stalePmc = staleNet && row.manualPmc != null &&
+    Math.round(row.manualPmc * 100) === Math.round(row.manualAccommodation! * percent * 100);
+  const pmc = stalePmc ? calculatedPmc : row.manualPmc ?? calculatedPmc;
   const calculatedOwnerPayoutBeforeExpenses = isOwnerStay
     ? -cleaning
     : owner.type === "split"
@@ -196,9 +203,10 @@ export function calculateReservation(
 
   return {
     ...row,
+    ...(staleNet ? { manualAmountDue: undefined } : {}),
     grossPayout: isOwnerStay ? 0 : grossPayout(row),
     cleaning,
-    websiteVrboFee: websiteFee,
+    websiteVrboFee: deriveFromGross ? Math.round(websiteFee * 100) / 100 : websiteFee,
     taxes: taxes(row),
     netAccommodation,
     pmcPercent: percent,

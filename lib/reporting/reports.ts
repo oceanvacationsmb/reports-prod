@@ -1158,8 +1158,7 @@ function eranMonthlyLines(rows: CalculatedReservation[], summary: Record<string,
   const taxes = sum(row => row.taxes);
   const booking = sum(row => row.websiteVrboFee);
   const cards = sum(row => row.feeCreditCard);
-  const net = cents(Number(summary.netAccommodation));
-  const adjustment = net - (gross - cleaning - taxes - booking - cards);
+  const net = gross - cleaning - taxes - booking - cards;
   const pmc = cents(Number(summary.pmc));
   const expenses = cents(Number(summary.expenses));
   const recurring = cents(Number(summary.recurringCharges));
@@ -1174,7 +1173,6 @@ function eranMonthlyLines(rows: CalculatedReservation[], summary: Record<string,
     line("Accommodation Taxes", -taxes) +
     line("Vrbo / Direct Booking Fees", -booking) +
     line("Credit Card Processing Fees", -cards) +
-    adjustmentLine("Reservation adjustments to accommodation", adjustment) +
     line("Net Accommodation", net, true) +
     line(`Property Management Commission (PMC) ${rate}`, -pmc) +
     line("Cleaning Charged to Owner", -cleaning) +
