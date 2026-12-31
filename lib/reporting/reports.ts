@@ -3,7 +3,7 @@ import { hasFullYearPropertyProgress, ownerGrossSummaryVisible, ownerReservation
 import crypto from "crypto";
 import { isLora12014, isMike20427, isMikePestRange, ownerSchedule } from "@/lib/reporting/owner-schedule";
 import type { AppSettings, CalculatedReservation, ExpenseLike, NormalizedReservation, OwnerLike, PropertyLike, ReportKey } from "@/lib/types";
-import { calculateReservation, pmcPercent, pmcRateLabel } from "@/lib/reporting/formulas";
+import { calculateReservation, guestCleaningFare, usesPayoutNet, pmcPercent, pmcRateLabel } from "@/lib/reporting/formulas";
 import { datedCleaningCost } from "@/lib/reporting/cleaning-costs";
 import { griAssignedProperties, ownerPortalProperties, ownerStatementAssignedProperties, reportPropertyChoices, sameProperty } from "@/lib/reporting/report-options";
 import { creditedLock, creditedRecurring } from "./approved-closeouts";
@@ -1145,6 +1145,49 @@ function statementGrossSummaryHtml(year: number, figures: PropertyPerformance[],
     </dl><div class="net-accommodation-note"><strong>Note:</strong> Gross Revenue includes cleaning fees, taxes, channel fees, credit card processing fees, damage insurance, and booking fees.</div></section><!-- owner-statement-gross-end -->`;
 }
 
+function eranMonthlyLines(rows: CalculatedReservation[], summary: Record<string, string | number>, rate: string, paid: number) {
+  const guests = rows.filter(row => !row.isOwnerStay);
+  // Use displayed cents so the owner can reproduce both subtotals by hand.
+  const cents = (amount: number) => Number(formatMoney(amount).replace(/[$,.]/g, ""));
+  const sum = (field: (row: CalculatedReservation) => number) =>
+    cents(guests.reduce((total, row) => total + field(row), 0));
+  const line = (label: string, amount: number, subtotal = false) =>
+    `<div${subtotal ? ' class="statement-monthly-total"' : ""}><dt>${label}</dt><dd>${formatMoney(amount / 100)}</dd></div>`;
+  const gross = sum(row => row.grossPayout);
+  const cleaning = sum(guestCleaningFare);
+  const taxes = sum(row => row.taxes);
+  const booking = sum(row => row.websiteVrboFee);
+  const cards = sum(row => row.feeCreditCard);
+  const net = cents(Number(summary.netAccommodation));
+  const adjustment = net - (gross - cleaning - taxes - booking - cards);
+  const billed = sum(row => row.cleaning);
+  const pmc = cents(Number(summary.pmc));
+  const expenses = cents(Number(summary.expenses));
+  const recurring = cents(Number(summary.recurringCharges));
+  const stays = cents(Number(summary.ownerStay));
+  const draft = cents(Number(summary.draftDue));
+  const difference = draft - (pmc + billed + booking + expenses + recurring + stays - cents(paid));
+  const adjustmentLine = (label: string, value: number) => value
+    ? line(Math.abs(value) === 1 ? "Rounding adjustment" : label, value) : "";
+  return '<dl class="payout-statement-lines">' +
+    line("Gross Payout", gross) +
+    line("Guest Cleaning Fees", -cleaning) +
+    line("Accommodation Taxes", -taxes) +
+    line("Vrbo / Direct Booking Fees", -booking) +
+    line("Credit Card Processing Fees", -cards) +
+    adjustmentLine("Reservation adjustments to accommodation", adjustment) +
+    line("Net Accommodation", net, true) +
+    line(`Property Management Commission (PMC) ${rate}`, -pmc) +
+    line("Cleaning Charged to Owner", -billed) +
+    (booking ? line("Vrbo / Direct Fees Charged to Owner", -booking) : "") +
+    line("Management Reimbursements", -expenses) +
+    (recurring ? line("Recurring Charges", -recurring) : "") +
+    line("Owner Stay Cleaning", -stays) +
+    (paid ? line("Cleaning Payment Already Received", cents(paid)) : "") +
+    adjustmentLine("Draft adjustments", -difference) +
+    line("Draft Due", draft, true) + "</dl>";
+}
+
 function payoutStatementLines(summary: Record<string, number | string>, percent: number, rateLabel?: string) {
   const rate = rateLabel || new Intl.NumberFormat("en-US", { style: "percent", maximumFractionDigits: 4 }).format(percent);
   const labels = {
@@ -1962,7 +2005,7 @@ function sumSavedReservationColumn(table: NonNullable<ReturnType<typeof savedPro
 }
 
 function eranPropertyBreakdown(month: number, propertyNames: string[], rows: CalculatedReservation[],
-  expenses: { property?: string; amount: number; type?: string; notes?: string; vendor?: string }[] = [], snapshot?: string, locked?: FinalMonthInput["totals"], draftDue?: number, cleaningPayment = 0) {
+  expenses: { property?: string; amount: number; type?: string; notes?: string; vendor?: string }[] = [], snapshot?: string, locked?: FinalMonthInput["totals"], draftDue?: number, cleaningPayment = 0, livePmc?: number) {
   const sum = (amounts: number[]) => amounts.reduce((total, amount) => total + Math.round(amount * 100), 0) / 100;
   const guests = rows.filter((row) => !row.isOwnerStay);
   const liveValues = (property: string) => {
@@ -1985,7 +2028,7 @@ function eranPropertyBreakdown(month: number, propertyNames: string[], rows: Cal
     return value === undefined ? null : Number(value.replace(/[$,]/g, ""));
   };
   const savedTotals = [savedSummary(/^gross payout$/i), locked?.netAccommodation ?? savedSummary(/^net accommodation$/i),
-    locked?.pmc ?? savedSummary(/^pmc$|^property management commission/i), savedSummary(/^cleaning(?: fees?)?$/i),
+    locked?.pmc ?? livePmc ?? savedSummary(/^pmc$|^property management commission/i), savedSummary(/^cleaning(?: fees?)?$/i),
     savedSummary(/^website vrbo fee$|^vrbo\/website fee$/i), locked ? -locked.expenses : null, savedSummary(/^draft due$/i)];
   const liveMatches = reconciled && [0, 3, 4].every((column) => savedTotals[column] == null ||
     sum(live.map((values) => values[column])) === savedTotals[column]);
@@ -2600,7 +2643,7 @@ export function buildOwnerReport(
   const statementYear = Number(period.startDate.slice(0, 4));
   const cleaningPayment = request.reportKey === "statement" ? confirmedCleaningPayment(owner, statementYear, request.month) : 0;
   const monthlyBreakdown = !statementMonth || propertyNames.length < 2 ? "" : gross
-    ? eranPropertyBreakdown(statementMonth, propertyNames, reportRows, expenseLines, lock ? lock.htmlSnapshot || "" : undefined, lock?.totals, lock ? undefined : total.draftDue - cleaningPayment, cleaningPayment)
+    ? eranPropertyBreakdown(statementMonth, propertyNames, reportRows, expenseLines, lock ? lock.htmlSnapshot || "" : undefined, lock?.totals, lock ? undefined : total.draftDue - cleaningPayment, cleaningPayment, !lock && usesPayoutNet(owner, period.startDate) ? total.pmc : undefined)
     : owner.type === "payout" ? statementPropertyBreakdown(`${monthLabels[statementMonth - 1]} Property Breakdown`, categories, propertyRows,
       [figures.netAccommodation, -figures.pmc, -figures.expenses, -figures.recurringCharges, figures.ownerPayout,
         null]) : "";
@@ -2863,6 +2906,12 @@ export function buildOwnerReport(
     ${ownerMailingAddressHtml(owner)}
   </div>`;
 
+  const monthlyLines = request.reportKey === "statement" && statementMonth && !lock && usesPayoutNet(owner, period.startDate)
+    ? eranMonthlyLines(reportRows, summary, rate, cleaningPayment)
+    : owner.type === "payout" || gross
+      ? payoutStatementLines(gross ? { ...summary, recurringCharges: "" } : summary, pmcPercent(owner), rate)
+      : undefined;
+
   return {
     title: `${legalName} Statement`,
     periodLabel: period.label,
@@ -2873,9 +2922,8 @@ export function buildOwnerReport(
     cleaningSplit,
     html: reportShell(`${legalName} Statement`, period.label, monthlyBreakdown + cleaningSplitHtml + body, displaySummary(summary), statementHeader, "Statement",
       performance + statementSummaryHeading(request.month),
-      owner.type === "payout" || /^eran maron$/i.test(owner.name.trim()) ? payoutStatementLines(/^eran maron$/i.test(owner.name.trim()) ? { ...summary, recurringCharges: "" } : summary, pmcPercent(owner), rate)
-        .replace('class="payout-statement-lines"', 'class="payout-statement-lines payout-monthly-lines"')
-        .replace(/<\/dl>$/, () => statementAdjustments + "</dl>") : undefined,
+      monthlyLines?.replace('class="payout-statement-lines"', 'class="payout-statement-lines payout-monthly-lines"')
+        .replace(/<\/dl>$/, () => statementAdjustments + "</dl>"),
       "", owner.type === "payout" && !/^eran maron$/i.test(owner.name.trim()))
   };
 }

@@ -5958,6 +5958,7 @@ a.closeout-document {
   padding-top: 0.65rem;
 }
 
+.payout-statement .payout-monthly-lines > .statement-monthly-total,
 .payout-statement .annual-report-hero .statement-vrbo-total {
   border-top: 1px solid var(--line-strong);
   font-weight: 700;

@@ -1,4 +1,5 @@
 import type { AppSettings, CalculatedReservation, CleaningCap, NormalizedReservation, OwnerLike } from "@/lib/types";
+import { ownerReservationGrossVisible } from "@/lib/owner-report-visibility";
 import { storedPmcFraction } from "@/lib/reporting/rates";
 
 function lower(value: string | undefined) {
@@ -25,6 +26,16 @@ function findCleaningCap(row: NormalizedReservation, owner: OwnerLike, settings:
   return caps.find((cap) => !cap.property || cap.property.toLowerCase() === row.property.toLowerCase());
 }
 
+// Guest cleaning is part of the platform payout. The owner's cleaning price
+// is a separate draft charge and can be capped or manually negotiated.
+export function guestCleaningFare(row: NormalizedReservation) {
+  return lower(row.status).includes("cancel") ? 0 : Math.max(0, row.cleaningFare);
+}
+
+export function usesPayoutNet(owner: OwnerLike, checkIn: string) {
+  return ownerReservationGrossVisible(owner) && checkIn >= "2026-12-01";
+}
+
 export function cleaningFee(row: NormalizedReservation, owner: OwnerLike, settings: AppSettings) {
   if (row.manualCleaningFare != null) return row.manualCleaningFare;
   if (lower(row.status).includes("cancel")) return 0;
@@ -32,6 +43,7 @@ export function cleaningFee(row: NormalizedReservation, owner: OwnerLike, settin
   let cleaning = row.cleaningFare;
   const cap = findCleaningCap(row, owner, settings);
   if (cap) cleaning = Math.min(cleaning, cap.maxAmount);
+  if (usesPayoutNet(owner, row.checkIn)) cleaning = Math.min(cleaning, 500);
   return Math.max(0, cleaning);
 }
 
@@ -45,7 +57,7 @@ export function websiteVrboFee(
   const source = lower(row.source);
   const platform = lower(row.platform);
 
-  if (calculationSource === "portal") {
+  if (calculationSource === "portal" && !usesPayoutNet(owner, row.checkIn)) {
     if (isManualFeeExcludedSource(row)) return 0;
     if (hasManualSource(row)) {
       const base = row.preCancellationHostPayout > 0 ? row.preCancellationHostPayout : gross;
@@ -96,6 +108,11 @@ export function netAccommodationDraft(
   const websiteFee = websiteVrboFee(row, owner, calculationSource);
   if (row.manualAccommodation != null) {
     return Math.max(0, row.manualAccommodation);
+  }
+
+  // Payout already includes refunds and discounts. Do not reverse them.
+  if (usesPayoutNet(owner, row.checkIn)) {
+    return Math.max(0, grossPayout(row) - guestCleaningFare(row) - taxes(row) - websiteFee - row.feeCreditCard);
   }
 
   const net =

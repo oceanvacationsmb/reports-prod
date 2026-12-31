@@ -1628,3 +1628,25 @@ it("checks Mike’s signed cents against processed ACH and ignores pending, retu
   assert.equal(checkMikeReconciliation(1342.84, [draft, { ...draft, statementPeriod: "2026-11", pending: true },
     { ...draft, statementPeriod: "2026-11", returned: "returned" }], 11), undefined);
 });
+
+it("reconciles Eran's post-refund payout separately from capped cleaning and the ACH draft", () => {
+  const owner: OwnerLike = { _id: "eran", name: "ERAN MARON", type: "draft", percent: 0.12, properties: ["NMB - 304B", "NMB - 400A"] };
+  const rows = [
+    { ...reservation("NMB - 304B", 1734.98, "2026-12-23", 0), manualAccommodation: undefined, cleaningFare: 500, airbnbResolutionCenter: -250 },
+    { ...reservation("NMB - 400A", 1941.31, "2026-12-23", 1), manualAccommodation: undefined, cleaningFare: 600 },
+    { ...reservation("NMB - 304B", 1500, "2026-12-29", 2), manualAccommodation: undefined, cleaningFare: 500,
+      platform: "homeaway", source: "vrbo", channelCommission: 50, rowTaxTotal: 90, feeCreditCard: 10 }
+  ];
+  for (const calculationSource of ["reports", "portal"] as const) {
+    const report = buildOwnerReport(owner, rows, [], settings, { reportKey: "statement", month: 12, year: 2026, calculationSource, lockedMonths: [] });
+    close(report.summary.netAccommodation, 3426.29);
+    close(report.summary.pmc, 411.1548);
+    close(report.summary.draftDue, 1961.1548);
+    const ach = buildSummaryReport([owner], new Map([["eran", rows]]), new Map(), settings,
+      { reportKey: "summary", summaryView: "ach", year: 2026, month: 12, calculationSource });
+    assert.equal(ach.instructions?.[0].amount, 196115);
+    const copy = monthlyOwnerCopy(report.html, owner);
+    assert.match(copy, /Gross Payout<\/dt><dd>\$5,176.29.*Guest Cleaning Fees<\/dt><dd>-\$1,600.00.*Accommodation Taxes<\/dt><dd>-\$90.00.*Direct Booking Fees<\/dt><dd>-\$50.00.*Processing Fees<\/dt><dd>-\$10.00.*Net Accommodation<\/dt><dd>\$3,426.29.*Cleaning Charged to Owner<\/dt><dd>-\$1,500.00/s);
+    assert.equal(checkStatementCopy(copy, report.summary, true, [], 2026, 12), undefined);
+  }
+});
