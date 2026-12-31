@@ -43,7 +43,7 @@ function buildGuestyUrl(owner: OwnerLike, query: GuestyQuery) {
   return { url, apiKey };
 }
 
-function cacheKey(query: GuestyQuery) {
+export function guestyCacheKey(query: GuestyQuery) {
   return crypto.createHash("sha256").update(JSON.stringify({
     limit: query.limit || 1000,
     skip: query.skip || 0,
@@ -118,7 +118,7 @@ async function applyReservationOverrides(id: string, rows: NormalizedReservation
 export async function getGuestyReservations(owner: OwnerLike, query: GuestyQuery = {}) {
   await connectDb();
   const settings = await getSettings();
-  const key = cacheKey(query);
+  const key = guestyCacheKey(query);
   const id = ownerId(owner);
   const now = new Date();
   const cached = await GuestyCache.findOne({ ownerId: id, cacheKey: key, expiresAt: { $gt: now } }).lean();

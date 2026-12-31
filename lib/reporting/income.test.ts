@@ -28,12 +28,24 @@ it("shows saved statement deductions as negatives and expense credits as positiv
 });
 import { ownerReportReservationQuery, reservationQueryForPeriod } from "@/lib/reporting/reservation-query";
 import { ownerPortalProperties, ownerStatementAssignedProperties } from "@/lib/reporting/report-options";
+import { traceReservations } from "@/lib/reporting/reservation-trace";
 import { accountantOwnerIncluded, buildOwnerPaymentCheck, dateValue } from "@/lib/reporting/annual-source-import";
 import { monthlyOwnerCopy, ownerAnnualReportHtml, ownerStatementHtml, stripReportEditControls } from "@/lib/reporting/sanitize";
 import { cleaningAccount, eranCleaningReminderPeriod } from "@/lib/eran-cleaning";
 import type { AppSettings, NormalizedReservation, OwnerLike, PropertyLike } from "@/lib/types";
 
 const settings: AppSettings = { guestyCacheTtlMinutes: 30, defaultCleaningCaps: [] };
+
+it("traces the old 400A independently of its replacement and identifies deleted overrides", () => {
+  const owner: OwnerLike = { name: "ERAN MARON", type: "draft", percent: 0.12, properties: ["NMB - 400ANEW"] };
+  const rows = [reservation("NMB - 400A", 1000, "2026-12-23", 1), reservation("NMB - 400ANEW", 2000, "2026-12-24", 2)];
+  const trace = traceReservations(owner, rows, [], settings, "NMB - 400A", 2026);
+  assert.equal(trace.sourceRows, 2); assert.equal(trace.propertyMatches, 1);
+  assert.equal(trace.months[11].sourceCount, 1); assert.equal(trace.months[11].liveStatementCount, 1);
+  assert.equal(trace.reservations.length, 1); assert.equal(trace.reservations[0].property, "NMB - 400A");
+  assert.equal(traceReservations(owner, rows, [{ reservationId: rows[0].id, deleted: true }], settings, "NMB - 400A", 2026).months[11].afterOverrides, 0);
+  assert.equal(traceReservations(owner, rows, [], settings, "NMB - 400A", 2025).propertyMatches, 0);
+});
 
 it("keeps Eran's retired 400A reservations separate from 400ANEW after removing its active assignment", () => {
   const owner: OwnerLike = { name: "ERAN MARON", type: "draft", percent: 0.12, properties: ["NMB - 400ANEW"] };
