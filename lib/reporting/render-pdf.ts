@@ -63,9 +63,8 @@ export async function renderPdf(html: string, title: string, overviewOnly = fals
         }
         .report-document:has(.statement-month-summary) :is(h2, h3) { break-after: avoid-page; }
         .report-document:has(.statement-month-summary) thead { display: table-header-group; }
-        .pdf-statement-detail-start { break-before: page; }
-        .report-document:has(.statement-month-summary) .pdf-statement-property-fits { break-inside: avoid-page; }
-        .pdf-statement-property-fits > .property-header { break-after: avoid-page; }
+        .report-document:has(.statement-month-summary) .pdf-statement-block-fits { break-inside: avoid-page; }
+        .report-document:has(.statement-month-summary) .property-section > .property-header { break-after: avoid-page; }
         .pdf-statement-detail { margin-top: 0.8rem; }
         .pdf-statement-detail > h3 { break-after: avoid-page; margin: 0 0 0.4rem; }
         .pdf-statement-detail thead { break-inside: avoid-page; break-after: avoid-page; }
@@ -268,7 +267,6 @@ export async function renderPdf(html: string, title: string, overviewOnly = fals
         if (!firstDetail) continue;
         let detailStart: Element = firstDetail;
         while (detailStart.parentElement && detailStart.parentElement !== report) detailStart = detailStart.parentElement;
-        detailStart.classList.add("pdf-statement-detail-start");
 
         const cover = document.createElement("div");
         cover.className = "pdf-statement-cover";
@@ -283,7 +281,6 @@ export async function renderPdf(html: string, title: string, overviewOnly = fals
         for (const details of report.querySelectorAll("details.statement-details")) {
           const section = document.createElement("section");
           section.className = "pdf-statement-detail";
-          if (details === detailStart) section.classList.add("pdf-statement-detail-start");
           const summary = details.querySelector(":scope > summary");
           if (summary) {
             const heading = document.createElement("h3");
@@ -294,10 +291,10 @@ export async function renderPdf(html: string, title: string, overviewOnly = fals
           section.append(...details.childNodes);
           details.replaceWith(section);
         }
-        for (const property of report.querySelectorAll<HTMLElement>(".property-section")) {
+        for (const property of report.querySelectorAll<HTMLElement>(".property-section, .pdf-statement-detail")) {
           const styles = getComputedStyle(property);
           const height = property.getBoundingClientRect().height + parseFloat(styles.marginTop) + parseFloat(styles.marginBottom);
-          if (height <= availableHeight) property.classList.add("pdf-statement-property-fits");
+          if (height <= availableHeight) property.classList.add("pdf-statement-block-fits");
         }
       }
     });
