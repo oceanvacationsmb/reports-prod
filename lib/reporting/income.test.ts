@@ -12,7 +12,7 @@ function close(actual: unknown, expected: number) {
   assert.equal(typeof actual, "number");
   assert.ok(Math.abs(Number(actual) - expected) < 0.001, `${actual} is not within 0.001 of ${expected}`);
 }
-import { buildAdminIncomeData, buildOwnerReport, buildSummaryReport, layoutSavedStatement, layoutSavedMonthlyReport, restoreArchivedStatementInvoices } from "@/lib/reporting/reports";
+import { buildAdminIncomeData, buildOwnerReport, buildSummaryReport, layoutSavedStatement, layoutSavedMonthlyReport, restoreArchivedStatementInvoices, samePerformanceProperty, ownerStatementPropertyVisible } from "@/lib/reporting/reports";
 
 it("shows saved statement deductions as negatives and expense credits as positive", () => {
   const fields = [["Gross Payout", "$1,960.00"], ["Cleaning", "$500.00"], ["Website Vrbo Fee", "$30.00"],
@@ -27,12 +27,39 @@ it("shows saved statement deductions as negatives and expense credits as positiv
   assert.match(html, /Net To Owner<\/dt><dd>\$829\.80/);
 });
 import { ownerReportReservationQuery, reservationQueryForPeriod } from "@/lib/reporting/reservation-query";
+import { ownerPortalProperties, ownerStatementAssignedProperties } from "@/lib/reporting/report-options";
 import { accountantOwnerIncluded, buildOwnerPaymentCheck, dateValue } from "@/lib/reporting/annual-source-import";
 import { monthlyOwnerCopy, ownerAnnualReportHtml, ownerStatementHtml, stripReportEditControls } from "@/lib/reporting/sanitize";
 import { cleaningAccount, eranCleaningReminderPeriod } from "@/lib/eran-cleaning";
 import type { AppSettings, NormalizedReservation, OwnerLike, PropertyLike } from "@/lib/types";
 
 const settings: AppSettings = { guestyCacheTtlMinutes: 30, defaultCleaningCaps: [] };
+
+it("keeps Eran's retired 400A reservations separate from 400ANEW after removing its active assignment", () => {
+  const owner: OwnerLike = { name: "ERAN MARON", type: "draft", percent: 0.12, properties: ["NMB - 400ANEW"] };
+  assert.equal(ownerStatementPropertyVisible(owner, "NMB - 400A"), true);
+  assert.equal(samePerformanceProperty("NMB - 400A", "NMB - 400ANEW"), false);
+  assert.equal(ownerStatementPropertyVisible(owner, "NMB - 400B"), false);
+  assert.deepEqual(ownerPortalProperties(owner), ["NMB - 400ANEW"]);
+  assert.deepEqual(ownerStatementAssignedProperties({ ...owner, name: "Another Owner" }), ["NMB - 400ANEW"]);
+  for (const month of [10, 11, 12]) {
+    const rows = [reservation("NMB - 400A", 1000, `2026-${month}-23`, 1), reservation("NMB - 400ANEW", 2000, `2026-${month}-24`, 2)];
+    rows[0].confirmationCode = "OLD-400A";
+    rows[1].confirmationCode = "NEW-400A";
+    const report = buildOwnerReport(owner, rows, [], settings, { reportKey: "statement", month, year: 2026, hideZeroReservations: true });
+    assert.equal(report.summary.grossPayout, 3000);
+    const sections = Array.from(report.html.matchAll(/<section class="property-section">[\s\S]*?<\/section>/g), match => match[0]);
+    const oldSection = sections.find(section => section.includes("<h2>NMB - 400A</h2>")) || "";
+    const newSection = sections.find(section => section.includes("<h2>NMB - 400ANEW</h2>")) || "";
+    assert.match(oldSection, /OLD-400A/);
+    assert.doesNotMatch(oldSection, /NEW-400A/);
+    assert.match(newSection, /NEW-400A/);
+    assert.doesNotMatch(newSection, /OLD-400A/);
+    const onlyNew = buildOwnerReport(owner, [rows[1]], [], settings, { reportKey: "statement", month, year: 2026, hideZeroReservations: true });
+    assert.equal(onlyNew.summary.grossPayout, 2000);
+    assert.doesNotMatch(onlyNew.html, /<h2>NMB - 400A<\/h2>/);
+  }
+});
 
 const novemberStays: Array<[string, number, string]> = [
   ["NMB - 1501", 4450, "2026-11-17"],

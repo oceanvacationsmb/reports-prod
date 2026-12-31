@@ -4,7 +4,7 @@ import crypto from "crypto";
 import { isMike20427, isMikePestRange, ownerSchedule } from "@/lib/reporting/owner-schedule";
 import type { AppSettings, CalculatedReservation, ExpenseLike, NormalizedReservation, OwnerLike, PropertyLike, ReportKey } from "@/lib/types";
 import { calculateReservation, pmcPercent } from "@/lib/reporting/formulas";
-import { griAssignedProperties, ownerPortalProperties, reportPropertyChoices, sameProperty } from "@/lib/reporting/report-options";
+import { griAssignedProperties, ownerPortalProperties, ownerStatementAssignedProperties, reportPropertyChoices, sameProperty } from "@/lib/reporting/report-options";
 import { creditedLock, creditedRecurring } from "./approved-closeouts";
 import { type FinalMonthInput, type StatementProperty } from "@/lib/locked-statements";
 import { localityLine, postalAddressFromProperty, singleLineAddress } from "@/lib/reporting/property-address";
@@ -444,13 +444,19 @@ export function samePerformanceProperty(left: string, right: string) {
 
 function performanceListings(owner: OwnerLike, observed: string[]) {
   const assigned = reportPropertyChoices(griAssignedProperties(owner));
+  if (owner.name.trim().toUpperCase() === "ERAN MARON") {
+    for (const historical of ownerStatementAssignedProperties(owner)) {
+      if (observed.some(listing => samePerformanceProperty(listing, historical)) &&
+          !assigned.some(listing => samePerformanceProperty(listing, historical))) assigned.push(historical);
+    }
+  }
   const listings = assigned.length ? assigned : reportPropertyChoices(observed);
   return listings.filter((listing, index) => !listings.slice(0, index).some((earlier) => samePerformanceProperty(earlier, listing)));
 }
 
 export function ownerStatementPropertyVisible(owner: OwnerLike, property: string) {
   if (owner.name.trim().toUpperCase() !== "ERAN MARON" || !owner.properties?.length) return true;
-  return owner.properties.some((active) => samePerformanceProperty(property, active));
+  return ownerStatementAssignedProperties(owner).some((active) => samePerformanceProperty(property, active));
 }
 
 function propertyRevenueTarget(owner: OwnerLike, property: string) {

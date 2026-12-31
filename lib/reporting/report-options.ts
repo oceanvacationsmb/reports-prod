@@ -32,6 +32,12 @@ export function ownerPortalProperties(owner: { name: string; properties?: string
   return reportPropertyChoices(assigned, owner.name.trim().toUpperCase() === "BREAKERS 1670 LLC" ? ["MB - BRK-1670"] : []);
 }
 
+export function ownerStatementAssignedProperties(owner: { name: string; properties?: string[] }) {
+  // Retired listings retain their statement history without aliasing a replacement listing.
+  return reportPropertyChoices(ownerPortalProperties(owner),
+    owner.name.trim().toUpperCase() === "ERAN MARON" ? ["NMB - 400A"] : []);
+}
+
 export function reportYearChoices(today = new Date()) {
   const year = Math.max(2026, today.getFullYear());
   return {
