@@ -69,9 +69,21 @@ export function taxes(row: NormalizedReservation) {
   return row.rowTaxTotal;
 }
 
-export function pmcPercent(owner: OwnerLike) {
+type PmcOwner = Pick<OwnerLike, "name" | "type" | "percent" | "splitOwnerPercent">;
+
+export function pmcPercent(owner: PmcOwner, effectiveDate?: string) {
   if (owner.type === "split") return 1 - (owner.splitOwnerPercent || 0) / 100;
+  // Statements recognize stays by check-in date, not by when the report is opened.
+  if (owner.name.trim().toUpperCase() === "ERAN MARON" && effectiveDate && /^\d{4}-\d{2}-\d{2}$/.test(effectiveDate.slice(0, 10)) && Number.isFinite(Date.parse(effectiveDate))) {
+    return effectiveDate.slice(0, 10) < "2027-01-01" ? 0.12 : 0.1;
+  }
   return storedPmcFraction(owner.percent);
+}
+
+export function pmcRateLabel(owner: PmcOwner, startDate: string, endDate = startDate, fractionDigits?: number) {
+  const format = new Intl.NumberFormat("en-US", { style: "percent", maximumFractionDigits: fractionDigits ?? 4,
+    minimumFractionDigits: fractionDigits ?? 0 });
+  return [...new Set([pmcPercent(owner, startDate), pmcPercent(owner, endDate)])].map(rate => format.format(rate)).join(" / ");
 }
 
 export function netAccommodationDraft(
@@ -154,7 +166,7 @@ export function calculateReservation(
     : owner.type === "payout" || owner.type === "split"
       ? netAccommodationPayout(row, owner, settings, calculationSource)
       : netAccommodationDraft(row, owner, settings, calculationSource);
-  const percent = pmcPercent(owner);
+  const percent = pmcPercent(owner, row.checkIn);
   const calculatedPmc = netAccommodation * percent;
   const pmc = row.manualPmc != null ? row.manualPmc : calculatedPmc;
   const calculatedOwnerPayoutBeforeExpenses = isOwnerStay

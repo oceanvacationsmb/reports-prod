@@ -3,7 +3,7 @@ import { hasFullYearPropertyProgress, ownerGrossSummaryVisible, ownerReservation
 import crypto from "crypto";
 import { isMike20427, isMikePestRange, ownerSchedule } from "@/lib/reporting/owner-schedule";
 import type { AppSettings, CalculatedReservation, ExpenseLike, NormalizedReservation, OwnerLike, PropertyLike, ReportKey } from "@/lib/types";
-import { calculateReservation, pmcPercent } from "@/lib/reporting/formulas";
+import { calculateReservation, pmcPercent, pmcRateLabel } from "@/lib/reporting/formulas";
 import { griAssignedProperties, ownerPortalProperties, ownerStatementAssignedProperties, reportPropertyChoices, sameProperty } from "@/lib/reporting/report-options";
 import { creditedLock, creditedRecurring } from "./approved-closeouts";
 import { type FinalMonthInput, type StatementProperty } from "@/lib/locked-statements";
@@ -1025,11 +1025,11 @@ function statementSummarySections(
   total: ReturnType<typeof totals>,
   rows: CalculatedReservation[],
   properties: PropertyLike[],
-  options: { includePmcTransferSection?: boolean } = {}
+  options: { includePmcTransferSection?: boolean; rateLabel?: string } = {}
 ) {
   const taxReporting = taxReportingTotal(owner, rows);
   const salesFeePercent = Number(owner.salesFeePercent || 0);
-  const pmcRate = pmcPercent(owner) * 100;
+  const pmcRate = options.rateLabel || `${(pmcPercent(owner) * 100).toFixed(2)}%`;
   const commissionDue = total.pmc * (salesFeePercent / 100);
   const transferExpenses = total.expenses + total.recurringCharges;
   const transferTotal = total.cleaning + transferExpenses + taxReporting;
@@ -1077,7 +1077,7 @@ function statementSummarySections(
         <h2>Transfer PMC From Trust To PMC Account</h2>
         <div class="statement-summary-lines">
           ${line("Total net accommodation", total.netAccommodation)}
-          ${line(`PMC (${pmcRate.toFixed(2)}%)`, total.pmc, { strong: true })}
+          ${line(`PMC (${pmcRate})`, total.pmc, { strong: true })}
         </div>
       </div>`
         : ""}
@@ -1143,8 +1143,8 @@ function statementGrossSummaryHtml(year: number, figures: PropertyPerformance[],
     </dl><div class="net-accommodation-note"><strong>Note:</strong> Gross Revenue includes cleaning fees, taxes, channel fees, credit card processing fees, damage insurance, and booking fees.</div></section><!-- owner-statement-gross-end -->`;
 }
 
-function payoutStatementLines(summary: Record<string, number | string>, percent: number) {
-  const rate = new Intl.NumberFormat("en-US", { style: "percent", maximumFractionDigits: 4 }).format(percent);
+function payoutStatementLines(summary: Record<string, number | string>, percent: number, rateLabel?: string) {
+  const rate = rateLabel || new Intl.NumberFormat("en-US", { style: "percent", maximumFractionDigits: 4 }).format(percent);
   const labels = {
     grossPayout: "Gross Payout", cleaning: "Cleaning Fee", websiteVrboFee: "VRBO/Website Fee",
     netAccommodation: typeof summary.directVrboDeposit === "number" ? "Net Accommodation (Ocean Vacations)" : "Net Accommodation",
@@ -1732,7 +1732,7 @@ function current1099Receipt(owner: OwnerLike, rows: CalculatedReservation[], exp
     const emphasize = label === "Total Gross payout" || label === "Gross Payout" || label === "Net accommodation";
     return `<div${classes.length ? ` class="${classes.join(" ")}"` : ""}><dt>${emphasize ? `<strong>${escapeHtml(label)}</strong>` : escapeHtml(label)}</dt><dd>${emphasize ? `<strong>${value}</strong>` : value}</dd></div>`;
   };
-  const rate = new Intl.NumberFormat("en-US", { style: "percent", maximumFractionDigits: 4 }).format(pmcPercent(owner));
+  const rate = pmcRateLabel(owner, `${year}-01-01`, `${year}-12-31`);
   const pmcLabel = `PMC (${rate})`;
   const repairsAndExpenses = expenseItems.filter((item) => !recurring.includes(item));
   const recurringItems = expenseItems.filter((item) => recurring.includes(item));
@@ -1743,7 +1743,7 @@ function current1099Receipt(owner: OwnerLike, rows: CalculatedReservation[], exp
   const directVrboOwnerNet = year === 2026 && showDirectVrbo && directVrboDeposit !== null
     ? (Math.round(directVrboDeposit * 100) - Math.round(directVrboCleaning * 100)) / 100 : null;
   const recordedVrboPmc = ledgerTotal(directVrbo.filter((item) => receiptExpenseCategory(item) === "Direct Vrbo management commission"));
-  const annualVrboPmc = directVrboOwnerNet === null ? recordedVrboPmc : Math.round(directVrboOwnerNet * pmcPercent(owner) * 100) / 100;
+  const annualVrboPmc = directVrboOwnerNet === null ? recordedVrboPmc : Math.round(directVrboOwnerNet * pmcPercent(owner, `${year}-01-01`) * 100) / 100;
   const body = `<section class="annual-payout-receipt" aria-label="Annual payout receipt"><dl>
     <!-- annual-gross-start -->
     ${usesGroupedBookingFees ? `
@@ -2199,6 +2199,7 @@ export function buildOwnerReport(
   properties: PropertyLike[] = []
 ): ReportResult {
   const period = periodFromRequest(request);
+  owner = { ...owner, percent: pmcPercent(owner, period.startDate) };
   // Owner-wide reports share monthly results. A property filter must never inherit an owner-wide lock.
   const wholeStatement = request.reportKey === "statement" && !request.month &&
     !request.startDate && !request.endDate && !request.recurringOverride &&
@@ -2537,7 +2538,7 @@ export function buildOwnerReport(
     Math.round(total.netAccommodation * 100) === Math.round(lock.totals.netAccommodation * 100) &&
     Math.round(total.pmc * 100) === Math.round(lock.totals.pmc * 100));
   const gross = ownerReservationGrossVisible(owner);
-  const rate = new Intl.NumberFormat("en-US", { style: "percent", maximumFractionDigits: 4 }).format(pmcPercent(owner));
+  const rate = pmcRateLabel(owner, period.startDate, period.endDate);
   const categories = ["Net Acc.", `PMC (${rate})`, "Management Reimbursements", "Recurring Monthly Charges", "Owner Payout", "Expected By"];
   const expenseLines = lock ? lock.expenses : filteredExpenses;
   const recurringLines = lock ? lock.recurring : recurring;
@@ -2732,7 +2733,7 @@ export function buildOwnerReport(
                   combinedOwnerNet: totalWithDirectVrbo(yearToDate.ownerPayout, figures[0].directVrboDeposit)
                 } : {})
               } : {})
-            }, pmcPercent(owner))
+            }, pmcPercent(owner), rate)
             : `<section class="metric-grid">${reportSummaryMetrics(displaySummary(yearToDate))}</section>`}
           ${typeof directVrboOwnerNet === "number" ? vrboCleaningPaymentNote : ""}
           ${request.statementYearOverview && ((!fullYearProgress && request.statementYearOverview === "admin") || ownerGrossSummaryVisible(owner))
@@ -2860,7 +2861,7 @@ export function buildOwnerReport(
     cleaningSplit,
     html: reportShell(`${legalName} Statement`, period.label, monthlyBreakdown + cleaningSplitHtml + body, displaySummary(summary), statementHeader, "Statement",
       performance + statementSummaryHeading(request.month),
-      owner.type === "payout" || /^eran maron$/i.test(owner.name.trim()) ? payoutStatementLines(/^eran maron$/i.test(owner.name.trim()) ? { ...summary, recurringCharges: "" } : summary, pmcPercent(owner))
+      owner.type === "payout" || /^eran maron$/i.test(owner.name.trim()) ? payoutStatementLines(/^eran maron$/i.test(owner.name.trim()) ? { ...summary, recurringCharges: "" } : summary, pmcPercent(owner), rate)
         .replace('class="payout-statement-lines"', 'class="payout-statement-lines payout-monthly-lines"')
         .replace(/<\/dl>$/, () => statementAdjustments + "</dl>") : undefined,
       "", owner.type === "payout" && !/^eran maron$/i.test(owner.name.trim()))
@@ -3320,7 +3321,8 @@ export function buildSummaryReport(
                 <h2>${escapeHtml(owner.name)}</h2>
               </div>
             </header>
-            ${statementSummarySections(owner, total, reportRows, properties, { includePmcTransferSection: true })}
+            ${statementSummarySections(owner, total, reportRows, properties, { includePmcTransferSection: true,
+              rateLabel: pmcRateLabel(owner, period.startDate, period.endDate, 2) })}
           </section>`
         )
         .join("")}

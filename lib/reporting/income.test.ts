@@ -73,6 +73,65 @@ it("keeps Eran's retired 400A reservations separate from 400ANEW after removing 
   }
 });
 
+describe("Eran's 2027 PMC agreement across reports", () => {
+  const eran: OwnerLike = { _id: "eran", name: "ERAN MARON", type: "draft", percent: 0.12, properties: ["NMB - 304B"] };
+  const rows = [
+    { ...reservation("NMB - 304B", 1000, "2026-12-31", 0), checkOut: "2027-01-03" },
+    reservation("NMB - 304B", 1000, "2027-01-01", 1),
+    reservation("NMB - 304B", 2000, "2027-12-15", 2),
+    reservation("NMB - 304B", 1000, "2028-01-01", 3)
+  ];
+  it("uses the same dated amounts in admin statements and the owner portal", () => {
+    for (const calculationSource of ["reports", "portal"] as const) {
+      for (const [year, month, pmc, label] of [[2026, 12, 120, "12%"], [2027, 1, 100, "10%"], [2028, 1, 100, "10%"]] as const) {
+        const report = buildOwnerReport(eran, rows, [], settings, { reportKey: "statement", year, month, calculationSource });
+        assert.equal(report.summary.pmc, pmc);
+        assert.equal(report.summary.draftDue, pmc);
+        assert.ok(report.html.includes(`Property Management Commission (PMC) ${label}`));
+      }
+    }
+    assert.equal(eran.percent, 0.12);
+  });
+  it("applies 10% to yearly PMC reports, owner summaries and statement rollups from 2027 onward", () => {
+    for (const [year, pmc] of [[2026, 120], [2027, 300], [2028, 100]] as const) {
+      const feeds = new Map([["eran", rows]]);
+      const income = buildAdminIncomeData([eran], feeds, new Map(), settings, { year });
+      assert.equal(income.summary.pmc, pmc);
+      assert.equal(income.owners[0].pmc, pmc);
+      const summary = buildSummaryReport([eran], feeds, new Map(), settings, { reportKey: "summary", year });
+      assert.match(summary.html, new RegExp(`PMC \\(${year < 2027 ? "12" : "10"}\\.00%\\)<\\/span>\\s*<strong>\\$${pmc}\\.00`));
+      assert.match(summary.html, year < 2027 ? /PMC \(12\.00%\)/ : /PMC \(10\.00%\)/);
+      const annual = buildOwnerReport(eran, rows, [], settings, { reportKey: "statement", year });
+      assert.equal(annual.summary.pmc, pmc);
+    }
+  });
+  it("does not apply Eran's agreement to other owners in the PMC report", () => {
+    const other: OwnerLike = { ...eran, _id: "other", name: "Other Owner" };
+    const income = buildAdminIncomeData([eran, other], new Map([["eran", rows], ["other", [reservation("Other Cottage", 1000, "2027-01-01", 0)]]]), new Map(), settings, { year: 2027, month: 1 });
+    assert.equal(income.owners.find(row => row.ownerId === "eran")?.pmc, 100);
+    assert.equal(income.owners.find(row => row.ownerId === "other")?.pmc, 120);
+    assert.equal(income.summary.pmc, 220);
+  });
+  it("keeps December's finalized figures and snapshot when later data or base percentages change", () => {
+    const original = buildOwnerReport(eran, rows, [], settings, { reportKey: "statement", year: 2026, month: 12 });
+    const saved = { year: 2026, month: 12, shareId: "december-final", depositRecorded: true, htmlSnapshot: original.html,
+      totals: { netAccommodation: 1000, pmc: 120, ownerPayout: 120, expenses: 0, recurringCharges: 0, grossPayout: 1000, cleaning: 0, websiteVrboFee: 0, taxes: 0 } };
+    const before = JSON.stringify(saved);
+    const changed = buildOwnerReport({ ...eran, percent: 0.1 }, [reservation("NMB - 304B", 9000, "2026-12-31", 0)], [], settings,
+      { reportKey: "statement", year: 2026, month: 12, lockedMonths: [saved] });
+    assert.equal(changed.summary.pmc, 120);
+    assert.equal(changed.summary.draftDue, 120);
+    assert.equal(JSON.stringify(saved), before);
+    assert.match(saved.htmlSnapshot, /Property Management Commission \(PMC\) 12%/);
+  });
+  it("calculates mixed-date ranges row by row and labels both applicable rates", () => {
+    const summary = buildSummaryReport([eran], new Map([["eran", rows]]), new Map(), settings,
+      { reportKey: "summary", startDate: "2026-12-01", endDate: "2027-01-31" });
+    assert.match(summary.html, /PMC \(12\.00% \/ 10\.00%\)<\/span>\s*<strong>\$220\.00/);
+    assert.match(summary.html, /PMC \(12\.00% \/ 10\.00%\)/);
+  });
+});
+
 const novemberStays: Array<[string, number, string]> = [
   ["NMB - 1501", 4450, "2026-11-17"],
   ["NMB - 1704 PERRIN", 1358, "2026-11-11"],
@@ -434,7 +493,8 @@ it("excludes Eran's archived listings and keeps property addresses out of a mult
   assert.doesNotMatch(report.html, /1211A/);
   assert.doesNotMatch(report.html.split("</header>")[0], /Active Street/);
   assert.match(report.performanceHtml || "", /Tuscan C<\/th>[\s\S]*?\$1,000\.00/);
-  assert.equal(report.summary.ownerPayout, 1000);
+  assert.equal(report.summary.pmc, 120);
+  assert.equal(report.summary.ownerPayout, 880);
 });
 
 it("limits archived annual statements to their managed months and keeps October ACH for September", () => {
@@ -526,10 +586,11 @@ it("records Eran's mid-month ACH against the same statement and keeps the final 
   const batch: Batch = { year: 2027, month: 2, _id: "2027-02", payments: [split] };
   const statement = buildOwnerReport(owner, rows, [], settings, { reportKey: "statement", year: 2027, month: 2 });
   assert.equal(statement.cleaningSplit?.processed, "2027-02-15");
-  const payment = { date: "", timestamp: 0, statementPeriod: "2027-02", amount: 45000, kind: "draft" as const, pending: false };
+  const payment = { date: "", timestamp: 0, statementPeriod: "2027-02", amount: 65000, kind: "draft" as const, pending: false };
   assert.equal(checkStatementCopy(monthlyOwnerCopy(statement.html, owner), statement.summary, true,
-    [payment, { ...payment, cleaningSplit: true }], 2027, 2), undefined);
+    [payment, { ...payment, amount: 45000, cleaningSplit: true }], 2027, 2), undefined);
   assert.equal(statement.summary.cleaning, 900);
+  assert.equal(statement.summary.pmc, 200);
   const summary = buildSummaryReport([owner], new Map([["eran", rows]]), new Map(), settings,
     { reportKey: "summary", summaryView: "ach", year: 2027, month: 2 });
   const lines = reviewedLines(summary.instructions!, batch.payments, {}, 2027, 2);
@@ -537,20 +598,20 @@ it("records Eran's mid-month ACH against the same statement and keeps the final 
   assert.equal(lines[0].status, undefined);
   assert.equal(lines[0].amount, Math.round(Number(statement.summary.draftDue) * 100));
   assert.equal(lines[0].kind, "draft");
-  assert.equal(lines[0].amount, 45000);
+  assert.equal(lines[0].amount, 65000);
   batch.payments.push({ ...split, ...lines[0], processed: "2027-03-05" });
   const entries = mergedAch("eran", [], [batch]);
   assert.equal(entries.length, 2);
   assert.equal(mergedAch("eran", entries.map(e => ({ ...e, statementPeriod: undefined })), [batch]).length, 2);
   const check = buildOwnerPaymentCheck(2027, {}, entries);
   assert.equal(check.months[0].net, 0);
-  assert.equal(check.months[1].net, -90000);
-  assert.equal(check.processedNet, -90000);
+  assert.equal(check.months[1].net, -110000);
+  assert.equal(check.processedNet, -110000);
   const overview = buildOwnerReport(owner, rows, [], settings, { reportKey: "statement", year: 2027,
     statementYearOverview: "owner", showAccommodationProgress: true, ownerDetailedStatement: true, lockedMonths: [], annualAchEntries: entries });
   assert.match(overview.yearToDateHtml || "", /02\/15\/2027<\/td><td>Mid-month cleaning draft/);
   assert.match(overview.yearToDateHtml || "", /03\/05\/2027<\/td><td>Draft/);
-  assert.match(overview.yearToDateHtml || "", /ACH processed<\/dt><dd>-\$900\.00/);
+  assert.match(overview.yearToDateHtml || "", /ACH processed<\/dt><dd>-\$1,100\.00/);
 });
 
 it("splits Eran's cleaning from January 2027 and reduces the draft only by confirmed payments", () => {
@@ -1219,7 +1280,8 @@ it("uses a saved zero website fee for manual draft bookings", () => {
     manualAccommodation: 55000, manualCleaningFare: 500, manualWebsiteFee: 0 };
   const report = buildOwnerReport(owner, [row], [], settings, { reportKey: "statement", year: 2027, month: 5 });
   assert.equal(report.summary.websiteVrboFee, 0);
-  assert.equal(report.summary.draftDue, 7100);
+  assert.equal(report.summary.pmc, 5500);
+  assert.equal(report.summary.draftDue, 6000);
 });
 
 it("reconciles Eran's locked draft totals and itemizes owner-level expenses", () => {

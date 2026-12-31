@@ -47,6 +47,7 @@ import { LegacyReportArchive } from "@/components/LegacyReportArchive";
 import { AnnualDocuments } from "@/components/AnnualDocuments";
 import { EranCleaningPaymentControl } from "@/components/EranCleaningPayment";
 import { isMike20427, isMikePestRange, ownerSchedule } from "@/lib/reporting/owner-schedule";
+import { pmcPercent } from "@/lib/reporting/formulas";
 import type { CleaningPaymentSplit } from "@/lib/eran-cleaning";
 import { OwnerPasswordCopy } from "@/components/OwnerPasswordCopy";
 import { OwnerMessenger } from "@/components/OwnerMessenger";
@@ -1246,9 +1247,8 @@ export function DashboardApp({ user }: { user: SessionUser }) {
 
   function calculatedReservationValues(netAccommodation: number, current: Record<string, string>) {
     if (!selectedOwner) return current;
-    const pmcRate = selectedOwner.type === "split"
-      ? 1 - Number(selectedOwner.splitOwnerPercent || 0) / 100
-      : storedPmcFraction(selectedOwner.percent);
+    const effectiveDate = dateInputValue(current.checkIn || "") || `${reportForm.year}-${reportForm.month.padStart(2, "0")}-01`;
+    const pmcRate = pmcPercent(selectedOwner, effectiveDate);
     const pmc = netAccommodation * pmcRate;
     const ownerPayout = selectedOwner.type === "split"
       ? netAccommodation * (Number(selectedOwner.splitOwnerPercent || 0) / 100)
@@ -1763,11 +1763,13 @@ export function DashboardApp({ user }: { user: SessionUser }) {
     if (statementEdit.kind === "reservation") {
       const accommodationChanged =
         moneyToNumber(String(values.netAcc || "0")) !== moneyToNumber(statementEdit.originalValues.netAcc || "0");
+      const rateChanged = selectedOwner && pmcPercent(selectedOwner, dateInputValue(String(values.checkIn || ""))) !==
+        pmcPercent(selectedOwner, dateInputValue(statementEdit.originalValues.checkIn || ""));
       if (values.nights !== undefined) values.nights = Number(values.nights) || 0;
       for (const key of ["grossPayout", "cleaningFee", "netAcc", "vrboWebsiteFee", "pmc", "ownerPayout", "amountDue", "ownerStay"]) {
         if (values[key] !== undefined) values[key] = moneyToNumber(String(values[key] || "0"));
       }
-      if (accommodationChanged || statementEdit.isNew || (!statementEdit.isOwnerStay && ["grossPayout", "cleaningFee", "vrboWebsiteFee"].some((key) =>
+      if (accommodationChanged || rateChanged || statementEdit.isNew || (!statementEdit.isOwnerStay && ["grossPayout", "cleaningFee", "vrboWebsiteFee"].some((key) =>
         values[key] !== undefined && Number(values[key]) !== moneyToNumber(statementEdit.originalValues[key] || "0")))) {
         values.autoRecalculate = 1;
         delete values.pmc;
@@ -3558,7 +3560,7 @@ export function DashboardApp({ user }: { user: SessionUser }) {
                       setStatementEdit({
                         ...statementEdit,
                         values: statementEdit.kind === "reservation" && !statementEdit.isOwnerStay &&
-                          ["grossPayout", "netAcc", "cleaningFee", "vrboWebsiteFee"].includes(field.key)
+                          ["grossPayout", "netAcc", "cleaningFee", "vrboWebsiteFee", "checkIn"].includes(field.key)
                           ? calculatedReservationValues(net, values) : values
                       });
                       }}

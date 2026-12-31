@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { calculateReservation, pmcPercent } from "@/lib/reporting/formulas";
+import { calculateReservation, pmcPercent, pmcRateLabel } from "@/lib/reporting/formulas";
 import {
   RateInputError,
   normalizeOwnerRateInput,
@@ -97,5 +97,39 @@ describe("PMC rate input", () => {
     assert.equal(pmcPercent(owner(12)), 0.12);
     assert.equal(fromExistingFifteen.pmc, 150);
     assert.ok(Math.abs(pmcPercent({ name: "Split", type: "split", splitOwnerPercent: 80, percent: 12 }) - 0.2) < 0.000001);
+  });
+});
+
+describe("Eran's effective PMC schedule", () => {
+  const eran: OwnerLike = { name: "ERAN MARON", type: "draft", percent: 0.12 };
+  it("keeps historical stays at 12% even when the stored base rate is later changed", () => {
+    for (const percent of [0.12, 0.1, 12, 10]) {
+      assert.equal(pmcPercent({ ...eran, percent }, "2026-12-31"), 0.12);
+      assert.equal(pmcPercent({ ...eran, percent }, "2025-01-01"), 0.12);
+      assert.equal(pmcPercent({ ...eran, percent }, "2027-01-01"), 0.1);
+      assert.equal(pmcPercent({ ...eran, percent }, "2028-06-15"), 0.1);
+    }
+  });
+  it("uses check-in date for December stays checking out in January", () => {
+    const december = calculateReservation({ ...stay(1000), checkIn: "2026-12-31", checkOut: "2027-01-03" }, eran, settings);
+    const january = calculateReservation({ ...stay(1000), checkIn: "2027-01-01", checkOut: "2027-01-03" }, eran, settings);
+    assert.equal(december.pmc, 120); assert.equal(december.pmcPercent, 0.12);
+    assert.equal(january.pmc, 100); assert.equal(january.pmcPercent, 0.1);
+    assert.equal(january.ownerPayout, 900);
+  });
+  it("does not alter manual PMC overrides, owner stays, other owners or split contracts", () => {
+    assert.equal(calculateReservation({ ...stay(1000), checkIn: "2027-01-01", manualPmc: 77 }, eran, settings).pmc, 77);
+    assert.equal(calculateReservation({ ...stay(1000), checkIn: "2027-01-01", guestName: "OWNER STAY" }, eran, settings).pmc, 0);
+    assert.equal(pmcPercent(owner(0.12), "2027-01-01"), 0.12);
+    assert.ok(Math.abs(pmcPercent({ ...eran, type: "split", splitOwnerPercent: 80 }, "2027-01-01") - 0.2) < 0.000001);
+    assert.equal(pmcPercent({ ...eran, name: " eran maron " }, "2027-01-01"), 0.1);
+    assert.equal(pmcPercent(eran, "not-a-date"), 0.12);
+  });
+  it("labels historical, future and mixed-period reports with their actual rates", () => {
+    assert.equal(pmcRateLabel(eran, "2026-01-01", "2026-12-31"), "12%");
+    assert.equal(pmcRateLabel(eran, "2027-01-01", "2027-12-31"), "10%");
+    assert.equal(pmcRateLabel(eran, "2026-12-01", "2027-01-31"), "12% / 10%");
+    assert.equal(pmcRateLabel(eran, "2027-01-01", "2027-12-31", 2), "10.00%");
+    assert.equal(eran.percent, 0.12);
   });
 });
