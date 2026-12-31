@@ -2,7 +2,7 @@ import { cleaningAccount } from "../eran-cleaning";
 import { forStatement, dateValue, type AnnualAchEntry } from "./annual-source-import";
 
 export type Instruction = {
-  ownerId: string; account: string; name: string; amount: number; kind: "draft" | "payout";
+  ownerId: string; account: string; name: string; amount: number; kind: "draft" | "payout"; exportHold?: string;
 };
 export type Recorded = Instruction & { processed: string; by: string; recordedAt: Date; bankId?: string;
   reversal?: { returned: string; reason: string; returnedAt: Date; returnedBy: string } };
@@ -106,7 +106,9 @@ export function reviewedLines(lines: Instruction[], recorded: Recorded[], bank: 
       : imported.some(e => !e.pending) ? "Bank activity on file - review"
       : imported.some(e => !lines.some(r => r.ownerId === line.ownerId && r.kind === e.kind && r.amount === e.amount))
         ? "Pending amount differs - review" : undefined;
-    return { ...line, status };
+    // A pending bank entry can be confirmed later, but must not be sent again.
+    const exportHold = line.exportHold || (imported.some(e => e.pending) ? "Pending at bank" : undefined);
+    return { ...line, status, ...(exportHold ? { exportHold } : {}) };
   });
 }
 

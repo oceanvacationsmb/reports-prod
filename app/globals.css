@@ -6746,3 +6746,13 @@ table[data-report-table] :is(tfoot tr, tr[data-report-total]) > :is(th, td) {
   opacity: 0;
   pointer-events: none;
 }
+
+.ach-files.annual-files-dialog {
+  width: min(56rem, calc(100% - 2rem));
+  max-height: 90dvh;
+  overflow: auto;
+}
+.ach-files fieldset { border: 0; padding: 0; min-width: 0; }
+.ach-files input[type="checkbox"] { width: auto; }
+.ach-files .table-wrap { max-height: 34vh; overflow: auto; margin-top: 12px; }
+.ach-files td { white-space: normal; }

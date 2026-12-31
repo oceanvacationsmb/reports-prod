@@ -1,5 +1,6 @@
 "use client";
 
+import { AchFiles } from "./AchFiles";
 import { AchConfirmation } from "./AchConfirmation";
 import type { Review, Instruction } from "@/lib/reporting/ach-records";
 import { combineCloseout, readCloseoutPdf } from "@/lib/closeout-pdf";
@@ -19,6 +20,7 @@ export function Closeouts({ month, year, onEmailAll, emailBusy, onAchChanged }: 
   month: number; year: number; onEmailAll: () => void; emailBusy: boolean; onAchChanged: () => void;
 }) {
   const [packet, setPacket] = useState<CloseoutTaxPacket | null>(null);
+  const [filesOpen, setFilesOpen] = useState(false);
   const [ach, setAch] = useState<{ html: string; busy: boolean; error: string; review?: Review }>({ html: "", busy: false, error: "" });
   const [printing, setPrinting] = useState<Section | null>(null);
   const [ready, setReady] = useState<{ url: string; title: string } | null>(null);
@@ -127,6 +129,10 @@ export function Closeouts({ month, year, onEmailAll, emailBusy, onAchChanged }: 
           <summary>ACH instructions</summary>
           {ach.busy && <p role="status">Loading ACH instructions…</p>}
           {ach.error && <p role="alert">{ach.error}</p>}
+          {ach.review && ach.review.lines.length > 0 && <>
+            <button type="button" className="secondary-action" onClick={() => setFilesOpen(true)}>ACH bank files</button>
+            {filesOpen && <AchFiles review={ach.review} close={() => setFilesOpen(false)} />}
+          </>}
           {ach.review && (ach.review.lines.length > 0 || !!ach.review.history?.length) && (
             <AchConfirmation review={ach.review}
               onSave={async (processed, selected) => {

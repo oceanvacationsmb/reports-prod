@@ -3266,6 +3266,7 @@ export function buildSummaryReport(
       for (const row of entries) {
         if (sskReview.length && row.account) continue;
         instructions.push({ ownerId: row.ownerId, name: row.name, account: row.account,
+          ...(row.review ? { exportHold: "Locked and current totals differ" } : {}),
           kind: key === "ownerDraft" ? "draft" : "payout", amount: Math.round(row[key] * 100) });
       }
       const total = entries.reduce((sum, row) => sum + Math.round(row[key] * 100), 0) / 100;
