@@ -2045,7 +2045,7 @@ function eranPropertyBreakdown(year: number, month: number, propertyNames: strin
   };
   const savedTotals = [savedSummary(/^gross payout$/i), locked?.netAccommodation ?? savedSummary(/^net accommodation$/i),
     locked?.pmc ?? livePmc ?? savedSummary(/^pmc$|^property management commission/i), savedSummary(/^cleaning(?: fees?)?$/i),
-    savedSummary(/^website vrbo fee$|^vrbo\/website fee$/i), locked ? -locked.expenses : null, savedSummary(/^draft due$/i)];
+    savedSummary(/^website vrbo fee$|^vrbo\/website fee$/i), locked ? locked.expenses : null, savedSummary(/^draft due$/i)];
   const liveMatches = reconciled && [0, 3, 4].every((column) => savedTotals[column] == null ||
     sum(live.map((values) => values[column])) === savedTotals[column]);
   const propertyRows = propertyNames.map((property, index) => {
@@ -2055,14 +2055,14 @@ function eranPropertyBreakdown(year: number, month: number, propertyNames: strin
     const charges = sum(expenses.filter((line) => samePerformanceProperty(line.property || "", property)).map((line) => line.amount));
     const stays = sum(rows.filter((row) => row.isOwnerStay && samePerformanceProperty(row.property, property)).map(ownerStayCharge));
     if (values[5] !== null) values[5] += charges + (snapshot === undefined || reconciled ? stays : 0);
-    values.splice(5, 0, -charges);
+    values.splice(5, 0, charges);
     return { property, values };
   });
   const ownerCharges = sum(expenses
     .filter(line => !propertyNames.some(property => samePerformanceProperty(line.property || "", property)))
     .map(line => line.amount));
   if (ownerCharges) propertyRows.push({ property: "Owner Level Charges",
-    values: [null, null, null, null, null, -ownerCharges, ownerCharges] });
+    values: [null, null, null, null, null, ownerCharges, ownerCharges] });
   if (cleaningPayment && draftDue !== undefined) propertyRows.push({ property: "Cleaning payment already processed",
     values: [null, null, null, null, null, null, -cleaningPayment] });
   const columnSums = eranBreakdownColumns.map((_, column) => sum(propertyRows.map(({ values }) => values[column] ?? 0)));

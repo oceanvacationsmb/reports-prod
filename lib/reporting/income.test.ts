@@ -1291,7 +1291,7 @@ it("recovers a locked November draft breakdown when the snapshot has no reservat
     expenses: [{ property: "Cottage A", type: "Repair", amount: 25 }]
   }] });
   const breakdown = locked.html.match(/<!-- statement-property-breakdown-start -->[^]*?<!-- statement-property-breakdown-end -->/)?.[0] || "";
-  assert.match(breakdown, /Cottage A[^<]*<\/th><td>\$1,000\.00<\/td>[^]*?<td>-\$25\.00<\/td>/);
+  assert.match(breakdown, /Cottage A[^<]*<\/th><td>\$1,000\.00<\/td>[^]*?<td>\$25\.00<\/td>/);
   assert.match(breakdown, /Cottage B[^<]*<\/th><td>\$0\.00<\/td>/);
 });
 
@@ -1328,8 +1328,8 @@ it("reconciles Eran's locked draft totals and groups owner-level expenses", () =
   });
   assert.equal(report.html.match(/Owner Level Charges/g)?.length, 1);
   assert.doesNotMatch(report.html.split("November Property Breakdown").at(-1)!.split("</table>")[0], /Shared charge|Repair|Service/);
-  assert.match(report.html, /Owner Level Charges[^]*?<td>-\$666\.47<\/td><td>\$666\.47<\/td>/);
-  assert.match(report.html, /<tfoot><tr><th scope="row">Total<\/th><td>—<\/td><td>\$11,626\.23<\/td><td>\$1,395\.15<\/td><td>\$2,500\.00<\/td><td>\$31\.09<\/td><td>-\$3,035\.18<\/td><td>\$6,961\.42<\/td>/);
+  assert.match(report.html, /Owner Level Charges[^]*?<td>\$666\.47<\/td><td>\$666\.47<\/td>/);
+  assert.match(report.html, /<tfoot><tr><th scope="row">Total<\/th><td>—<\/td><td>\$11,626\.23<\/td><td>\$1,395\.15<\/td><td>\$2,500\.00<\/td><td>\$31\.09<\/td><td>\$3,035\.18<\/td><td>\$6,961\.42<\/td>/);
 });
 
 it("uses the same saved May expense ledger in annual reports and the owner overview", () => {
@@ -1741,9 +1741,23 @@ it("keeps purchase details outside Eran's December breakdown and explains retire
   const december = copy(2026, 12);
   const table = december.split("December Property Breakdown")[1].split("</section>")[0];
   assert.equal(table.match(/Owner Level Charges/g)?.length, 1);
-  assert.match(table, /-\$432\.73/);
+  assert.match(table, />\$432\.73<\/td><td[^>]*>\$432\.73/);
+  assert.doesNotMatch(table, /-\$432\.73/);
   assert.doesNotMatch(table, /Amazon|Supplies|Purchase/);
   assert.match(table, /former Tuscan C and 400A listings are inactive.+January 5, 2027/);
   assert.equal(december.match(/Amazon/g)?.length, 3);
   assert.doesNotMatch(copy(2027, 1), /former Tuscan C|NMB - 400A</);
+});
+
+it("shows Eran's expenses as charges and credits as reductions in the breakdown", () => {
+  const owner = { name: "Eran Maron", type: "draft" as const, properties: ["A", "B"], percent: 0.12 };
+  const expenses = owner.properties.map((property, index) => ({
+    ownerId: "eran", property, year: 2026, month: 12, type: "Service", amount: index ? -25 : 75
+  }));
+  const report = buildOwnerReport(owner, [], expenses, settings, { reportKey: "statement", year: 2026, month: 12 });
+  const table = report.html.split("December Property Breakdown")[1].split("</section>")[0];
+  for (const amount of ["$75.00", "-$25.00", "$50.00"]) {
+    assert.ok(table.includes(`<td>${amount}</td><td>${amount}</td>`), amount);
+  }
+  close(report.summary.draftDue, 50);
 });
