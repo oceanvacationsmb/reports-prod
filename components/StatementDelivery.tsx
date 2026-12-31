@@ -45,10 +45,10 @@ export function StatementDelivery({ year, month, ownerId, onClose }: {
   const visible = ownerId ? recipients.filter((recipient) => recipient.ownerId === ownerId) : recipients;
   const eligible = visible.filter((recipient) => recipient.status === "Not Sent" || (recipient.status === "Failed" && !recipient.sentAt));
   const selectedEligible = eligible.filter((recipient) => selected.includes(recipient.ownerId));
-  const failed = eligible.filter((recipient) => recipient.status === "Failed");
+  const failed = selectedEligible.filter((recipient) => recipient.status === "Failed");
   const excluded = visible.filter((recipient) => recipient.status === "Sent" || recipient.previouslyPrepared || recipient.sentAt);
   const missing = visible.filter((recipient) => recipient.status === "Missing Email Address");
-  const sample = visible.find((recipient) => selected.includes(recipient.ownerId)) || visible[0];
+  const sample = confirmation?.recipients[0] || visible.find((recipient) => selected.includes(recipient.ownerId)) || visible[0];
   const fill = (value: string) => value.replace(/\{(owner|period|transferDate)\}/g, (_, key) =>
     key === "owner" ? sample?.name || "Sample Owner" : key === "period" ? period : transferDate);
   const templateReady = Boolean(template.subject.trim() && template.message.trim());
@@ -72,6 +72,7 @@ export function StatementDelivery({ year, month, ownerId, onClose }: {
   }
 
   async function review(batch: Recipient[], resend = false, auditOnly = false) {
+    if (busy || !batch.length) return;
     setBusy(true);
     const checked: Recipient[] = [];
     const issues: string[] = [];
@@ -112,7 +113,10 @@ export function StatementDelivery({ year, month, ownerId, onClose }: {
       }
     }
     try {
-      setPreview(await deliveryRequest<Preview>(url));
+      const refreshed = await deliveryRequest<Preview>(url);
+      setPreview(refreshed);
+      setSelected(current => current.filter(id => refreshed.recipients.some(row =>
+        row.ownerId === id && (row.status === "Not Sent" || (row.status === "Failed" && !row.sentAt)))));
       if (sent === batch.length) {
         onClose();
         return;
@@ -176,19 +180,29 @@ export function StatementDelivery({ year, month, ownerId, onClose }: {
           <p>Already sent or previously prepared: {excluded.map((recipient) => recipient.name).join(", ") || "None"}</p>
           <div className="inline-actions">
             <button type="button" className="secondary-action" onClick={() => setConfirmation(undefined)}>Cancel</button>
-            <button type="button" className="primary-action" disabled={!sendingEnabled} onClick={() => void sendConfirmed()}>Confirm and send</button>
+            <button type="button" className="primary-action" disabled={!sendingEnabled} onClick={() => void sendConfirmed()}>Confirm and send ({confirmation.recipients.length})</button>
           </div>
         </section> : <>
+          {!ownerId && <div className="inline-actions">
+            <button type="button" className="secondary-action" disabled={busy || selectedEligible.length === eligible.length}
+              onClick={() => setSelected(eligible.map(row => row.ownerId))}>Select All</button>
+            <button type="button" className="secondary-action" disabled={busy || !selected.length}
+              onClick={() => setSelected([])}>Unselect All</button>
+            <span aria-live="polite">{selectedEligible.length} of {eligible.length} eligible owners selected</span>
+          </div>}
           <div className="inline-actions">
-            <button type="button" className="primary-action" disabled={!sendingEnabled || !eligible.length} onClick={() => review(eligible)}>{ownerId ? "Email Individual Statement" : "Email All Statements"}</button>
-            {!ownerId && <button type="button" className="secondary-action" disabled={!sendingEnabled || !selectedEligible.length} onClick={() => review(selectedEligible)}>Email Selected Statements</button>}
-            <button type="button" className="secondary-action" disabled={!sendingEnabled || !failed.length} onClick={() => review(failed)}>Retry Failed Emails</button>
+            <button type="button" className="primary-action" disabled={!sendingEnabled || !selectedEligible.length}
+              onClick={() => review(selectedEligible)}>
+              {ownerId ? "Email Individual Statement" : `Email Selected Statements (${selectedEligible.length})`}
+            </button>
+            {failed.length > 0 && <button type="button" className="secondary-action" disabled={!sendingEnabled}
+              onClick={() => review(failed)}>Retry Selected Failed Emails ({failed.length})</button>}
           </div>
           <div className="table-wrap"><table>
             <thead><tr>{!ownerId && <th scope="col">Select</th>}<th scope="col">Owner</th><th scope="col">Email</th><th scope="col">Status</th><th scope="col">Actions</th></tr></thead>
             <tbody>{visible.map((recipient) => <tr key={recipient.ownerId}>
               {!ownerId && <td><input type="checkbox" aria-label={`Select ${recipient.name}`} disabled={busy || !eligible.includes(recipient)}
-                checked={selected.includes(recipient.ownerId)} onChange={(event) => setSelected(event.target.checked ? [...selected, recipient.ownerId] : selected.filter((id) => id !== recipient.ownerId))} /></td>}
+                checked={eligible.includes(recipient) && selected.includes(recipient.ownerId)} onChange={(event) => setSelected(event.target.checked ? [...selected, recipient.ownerId] : selected.filter((id) => id !== recipient.ownerId))} /></td>}
               <td>{recipient.name}</td><td>{recipient.email}</td><td>{recipient.status}
                 {recipient.sentAt && <div>{new Date(recipient.sentAt).toLocaleString()}</div>}
                 {history && recipient.attempts.map((attempt, index) => <div key={index}>
