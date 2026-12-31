@@ -102,7 +102,7 @@ describe("GRI property address", () => {
       year: 2026
     }, []);
     assert.ok(report.html.includes("gri-address-hint"));
-    assert.ok(report.html.includes("Settings &gt; Properties"));
+    assert.ok(report.html.includes("Settings &gt; Owner Settings &gt; Property Address"));
     assert.equal(report.html.includes("Property address needed"), false);
     assert.match(report.html, /<h1 class="gri-street">NMB - 3104-2<\/h1>/);
   });

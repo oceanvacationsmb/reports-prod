@@ -158,7 +158,7 @@ describe("dated cleaning charges and private costs", () => {
   it("writes one effective year atomically without replacing older or future rates", () => {
     const update = cleaningCostUpdate("Example", 2027, 400).updateOne;
     assert.equal(update.upsert, true);
-    assert.deepEqual(update.update[0].$set.cleaningCostHistory.$concatArrays[0].$filter.cond, { $ne: ["$$rate.effectiveFrom", "2027-01-01"] });
+    assert.deepEqual(update.update[0].$set.cleaningCostHistory.$concatArrays[0].$filter?.cond, { $ne: ["$$rate.effectiveFrom", "2027-01-01"] });
     assert.deepEqual(update.update[0].$set.cleaningCostHistory.$concatArrays[1], { $literal: [{ effectiveFrom: "2027-01-01", amount: 400 }] });
     assert.equal("cleaningCost" in update.update[0].$set, false);
   });

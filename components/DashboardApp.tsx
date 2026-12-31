@@ -1873,13 +1873,13 @@ export function DashboardApp({ user }: { user: SessionUser }) {
           jurisdictionId: propertyForm.jurisdictionId,
           municipality: propertyForm.municipality,
           excludeFromTaxReport: propertyForm.excludeFromTaxReport,
-          taxFlags: flags
+          ...(selectedOwner?.type === "payout" ? { taxFlags: flags } : {})
         })
       });
       setPropertyEditingId(savedProperty._id);
       setPropertyForm(current => ({ ...current, ...propertyTaxLocation(savedProperty), reportAddress: savedProperty.reportAddress || "" }));
       await loadData();
-      setPropertySaveStatus({ name: savedProperty.name, text: `Tax settings saved. Municipality / county code: ${savedProperty.municipalityCode || "Not confirmed"}.` });
+      setPropertySaveStatus({ name: savedProperty.name, text: selectedOwner?.type === "payout" ? `Tax settings saved. Municipality / county code: ${savedProperty.municipalityCode || "Not confirmed"}.` : "Property address saved." });
       flash(propertyEditingId ? "Property updated." : "Property saved.");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Unable to save property.");
@@ -3222,13 +3222,13 @@ export function DashboardApp({ user }: { user: SessionUser }) {
                 )}
               </div>
             </form>
-            {!creatingOwner && selectedOwner?.type === "payout" && (
+            {!creatingOwner && selectedOwner && (
               <details key={selectedOwnerId} className="editor-panel" onToggle={(event) => {
                 if (event.currentTarget.open && taxProperties.length === 1 && !sameProperty(propertyForm.name, taxProperties[0].name)) {
                   loadPropertySettings(taxProperties[0].name);
                 }
               }}>
-                <summary>Tax Settings</summary>
+                <summary>{selectedOwner.type === "payout" ? "Property Address / Tax Settings" : "Property Address"}</summary>
               <form className="editor-panel compact" onSubmit={saveProperty}>
                 {taxProperties.length > 1 ? (
                   <label>
@@ -3244,10 +3244,10 @@ export function DashboardApp({ user }: { user: SessionUser }) {
                   {([["street", "Street address"], ["street2", "Address line 2"], ["city", "City"], ["state", "State"], ["postalCode", "ZIP"]] as const).map(([key, label]) => <label key={key}>{label}<input value={propertyForm[key]} maxLength={key === "state" ? 2 : key === "postalCode" ? 10 : 200} onChange={event => setPropertyForm({ ...propertyForm, [key]: key === "state" ? event.target.value.toUpperCase() : event.target.value })} /></label>)}
                   <label>Unit type<select value={propertyForm.unitType} onChange={event => setPropertyForm({ ...propertyForm, unitType: event.target.value })}><option value="">None</option><option value="UNIT">Unit</option><option value="APT">Apartment</option><option value="STE">Suite</option></select></label>
                   <label>Unit number<input value={propertyForm.unit} maxLength={40} onChange={event => setPropertyForm({ ...propertyForm, unit: event.target.value })} /></label>
-                  <label>Municipality / county code<select value={propertyForm.municipalityCode} onChange={event => setPropertyForm({ ...propertyForm, municipalityCode: event.target.value })}><option value="">Not confirmed</option>{scLocationCodes.map(([code, label]) => <option key={code} value={code}>{label} ({code})</option>)}</select></label>
+                  {selectedOwner.type === "payout" && <label>Municipality / county code<select value={propertyForm.municipalityCode} onChange={event => setPropertyForm({ ...propertyForm, municipalityCode: event.target.value })}><option value="">Not confirmed</option>{scLocationCodes.map(([code, label]) => <option key={code} value={code}>{label} ({code})</option>)}</select></label>}
                 </div>
-                {(!propertyForm.street || !propertyForm.city || !propertyForm.state || !propertyForm.postalCode || !propertyForm.municipalityCode) && <p role="status">Tax location details incomplete.</p>}
-                <div className="flag-row">
+                {(!propertyForm.street || !propertyForm.city || !propertyForm.state || !propertyForm.postalCode) && <p role="status">Property address incomplete.</p>}
+                {selectedOwner.type === "payout" && <div className="flag-row">
                   {Object.entries({ SC: "South Carolina", MB: "Myrtle Beach", NMB: "North Myrtle Beach", SSB: "Surfside Beach", HC: "Horry County", GTC: "Georgetown County" }).map(([flag, label]) => (
                     <label key={flag}>
                       <input
@@ -3264,9 +3264,9 @@ export function DashboardApp({ user }: { user: SessionUser }) {
                       {label}
                     </label>
                   ))}
-                </div>
+                </div>}
                 <button className="secondary-action" disabled={busy === "property"}>
-                  <Save size={17} /> Update tax settings
+                  <Save size={17} /> {selectedOwner.type === "payout" ? "Update tax settings" : "Save property address"}
                 </button>
                 {propertySaveStatus && sameProperty(propertySaveStatus.name, propertyForm.name) && <p role={propertySaveStatus.error ? "alert" : "status"}>{propertySaveStatus.text}</p>}
                 </>}

@@ -1407,7 +1407,7 @@ function griReportDocument(property: string, propertyAddress: string, rows: Calc
           <span>843-222-6516</span>
         </div>
       </header>
-      ${hasAddress ? "" : `<section class="gri-property-card missing-address"><small class="gri-address-hint">Add the street, city, state, and ZIP for ${escapeHtml(property)} in Settings &gt; Properties before sending this report.</small></section>`}
+      ${hasAddress ? "" : `<section class="gri-property-card missing-address"><small class="gri-address-hint">Add the street, city, state, and ZIP for ${escapeHtml(property)} in Settings &gt; Owner Settings &gt; Property Address before sending this report.</small></section>`}
       <section class="metric-grid">
         <div class="metric"><span>Report Date</span><strong>${escapeHtml(reportDate)}</strong></div>
         <div class="metric"><span>Gross Revenue</span><strong>${formatMoney(grossPayout)}</strong></div>

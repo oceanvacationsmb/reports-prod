@@ -1,6 +1,7 @@
 import { Owner, Property } from "@/lib/models";
 import type { PropertyLike } from "@/lib/types";
 import { missingPropertyNames, propertyTaxLocation } from "@/lib/property-tax-settings";
+import { propertyAddressBackfills } from "@/lib/property-address-backfill";
 
 // Only missing records/fields are created. Existing saved tax choices are never replaced.
 export async function ensurePropertyTaxSettings(names?: string[]) {
@@ -18,4 +19,6 @@ export async function ensurePropertyTaxSettings(names?: string[]) {
     }
   }
   if (operations.length) await Property.bulkWrite(operations);
+  const addressUpdates = propertyAddressBackfills(assigned, await Property.find().lean() as PropertyLike[]);
+  if (addressUpdates.length) await Property.bulkWrite(addressUpdates);
 }

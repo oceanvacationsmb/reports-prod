@@ -16,6 +16,7 @@ import { asPlain, fail, ok } from "@/lib/http";
 import { listFinalMonths, reportFromFinalWithProgress, statementAvailability, statementHistory } from "@/lib/locked-statement-store";
 import { normalizeBasis } from "@/lib/reporting/ten-ninety-nine";
 import { getSettings } from "@/lib/settings";
+import { propertyAddressBackfills } from "@/lib/property-address-backfill";
 import { reservationQueryForPeriod } from "@/lib/reporting/reservation-query";
 import { assertSavedAmount, buildAllOwnersTaxReport, buildOwnerReport, buildSummaryReport, periodFromRequest, recurringExpenses } from "@/lib/reporting/reports";
 import { renderPdf } from "@/lib/reporting/render-pdf";
@@ -369,6 +370,11 @@ export async function POST(req: NextRequest) {
 
     const rows = await loadOwnerRows(owner, { startDate: period.startDate, endDate: period.endDate, property: body.property });
     const expenses = asPlain(await Expense.find({ ownerId }).lean()) as ExpenseLike[];
+    if (body.reportKey === "gri" && !staff) {
+      const existing = asPlain(await Property.find().lean()) as PropertyLike[];
+      const updates = propertyAddressBackfills(owner.properties || [], existing, rows);
+      if (updates.length) await Property.bulkWrite(updates);
+    }
     const properties = asPlain(await Property.find().lean()) as PropertyLike[];
     const current1099 = body.current1099 && (staff || isPrimaryAdmin(user));
     const lockedMonths = body.reportKey === "1099" || body.reportKey === "statement"
