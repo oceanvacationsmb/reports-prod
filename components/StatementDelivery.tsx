@@ -48,6 +48,7 @@ export function StatementDelivery({ year, month, ownerId, onClose }: {
 
   const recipients = preview?.recipients || [];
   const visible = ownerId ? recipients.filter((recipient) => recipient.ownerId === ownerId) : recipients;
+  const scheduled = visible.filter(row => row.status === "Scheduled");
   const eligible = visible.filter((recipient) => recipient.status === "Not Sent" || (recipient.status === "Failed" && !recipient.sentAt));
   const selectedEligible = eligible.filter((recipient) => selected.includes(recipient.ownerId));
   const failed = selectedEligible.filter((recipient) => recipient.status === "Failed");
@@ -111,15 +112,29 @@ export function StatementDelivery({ year, month, ownerId, onClose }: {
     } finally { setBusy(false); }
   }
 
-  async function cancelScheduled(recipient: Recipient) {
-    if (busy || !window.confirm(`Cancel the scheduled statement for ${recipient.name}?`)) return;
+  async function cancelScheduled(recipient?: Recipient) {
+    const batch = recipient ? [recipient] : scheduled;
+    if (busy || !batch.length) return;
+    const prompt = recipient
+      ? `Cancel the scheduled statement for ${recipient.name} for ${period}?`
+      : `Cancel all ${batch.length} scheduled statement emails for ${period}?\n\n${batch.map(row => row.name).join("\n")}\n\nEmails already sending or sent cannot be cancelled.`;
+    if (!window.confirm(prompt)) return;
     setBusy(true);
+    setMessage("Cancelling scheduled delivery…");
     try {
-      await deliveryRequest(url, { action: "cancel", year, month, ownerId: recipient.ownerId, version: recipient.version });
-      setPreview(await deliveryRequest<Preview>(url));
-      setMessage(`Cancelled the scheduled email for ${recipient.name}.`);
-    } catch (error) {
-      setMessage((error as Error).message);
+      // The server checks month, owner, status and version for each confirmed schedule.
+      const results = await Promise.allSettled(batch.map(({ ownerId, version }) =>
+        deliveryRequest(url, { action: "cancel", year, month, ownerId, version })));
+      const unconfirmed = batch.filter((_, i) => results[i].status === "rejected");
+      const refreshed = await deliveryRequest<Preview>(url);
+      setPreview(refreshed);
+      const remaining = refreshed.recipients.filter(row => row.status === "Scheduled").length;
+      setMessage(unconfirmed.length
+        ? `Cancelled ${batch.length - unconfirmed.length} of ${batch.length}. Check delivery status for ${unconfirmed.map(row => row.name).join(", ")}.`
+        : recipient ? `Cancelled the scheduled email for ${recipient.name}.`
+        : `Cancelled ${batch.length} scheduled emails for ${period}. ${remaining} still scheduled.`);
+    } catch {
+      setMessage("Could not refresh delivery status. Reopen Statement Email Delivery to check which schedules remain.");
     } finally { setBusy(false); }
   }
 
@@ -235,6 +250,11 @@ export function StatementDelivery({ year, month, ownerId, onClose }: {
             <button type="button" className="primary-action" disabled={!sendingEnabled} onClick={() => void sendConfirmed()}>Confirm and send ({confirmation.recipients.length})</button>
           </div>
         </section> : <>
+          {!ownerId && scheduled.length > 0 && <div className="inline-actions">
+            <strong>{scheduled.length} scheduled for {period}</strong>
+            <button type="button" className="secondary-action" disabled={busy}
+              onClick={() => void cancelScheduled()}>Cancel All Scheduled Emails</button>
+          </div>}
           {!ownerId && <div className="inline-actions">
             <button type="button" className="secondary-action" disabled={busy || selectedEligible.length === eligible.length}
               onClick={() => setSelected(eligible.map(row => row.ownerId))}>Select All</button>
