@@ -4,6 +4,7 @@ import { GuestyCache, ReservationOverride } from "@/lib/models";
 import { normalizeGuestyPayload } from "@/lib/reporting/normalize";
 import { getSettings } from "@/lib/settings";
 import type { NormalizedReservation, OwnerLike } from "@/lib/types";
+import { preserveReservationOverrides, preserveReservationRows } from "@/lib/reservation-archive";
 
 export type GuestyQuery = {
   limit?: number;
@@ -12,6 +13,7 @@ export type GuestyQuery = {
   endDate?: string;
   property?: string;
   allProperties?: boolean;
+  refresh?: boolean;
 };
 
 function ownerId(owner: OwnerLike) {
@@ -66,6 +68,7 @@ async function applyReservationOverrides(id: string, rows: NormalizedReservation
     manual?: boolean;
     deleted?: boolean;
   }>;
+  await preserveReservationOverrides(id, overrides);
   if (!overrides.length) return rows;
 
   const byReservation = new Map(overrides.map((override) => [override.reservationId, override]));
@@ -121,9 +124,12 @@ export async function getGuestyReservations(owner: OwnerLike, query: GuestyQuery
   const key = guestyCacheKey(query);
   const id = ownerId(owner);
   const now = new Date();
-  const cached = await GuestyCache.findOne({ ownerId: id, cacheKey: key, expiresAt: { $gt: now } }).lean();
+  const cached = await GuestyCache.findOne({ ownerId: id, cacheKey: key }).lean();
+  if (Array.isArray(cached?.payload)) {
+    await preserveReservationRows(id, cached.payload, new Date(cached.createdAt || 0), "guesty-cache");
+  }
 
-  if (cached?.payload) {
+  if (!query.refresh && cached?.payload && new Date(cached.expiresAt).getTime() > now.getTime()) {
     const rows = await applyReservationOverrides(id, cached.payload as NormalizedReservation[]);
     return filterProperty(rows, query.property);
   }
@@ -144,6 +150,8 @@ export async function getGuestyReservations(owner: OwnerLike, query: GuestyQuery
 
   const payload = await response.json();
   const normalized = normalizeGuestyPayload(payload);
+  await preserveReservationRows(id, normalized, now, "guesty-live");
+  const rows = await applyReservationOverrides(id, normalized);
   // An empty snapshot must not stick for the normal TTL. A new owner's report can be
   // empty for a few minutes and then receive the first stays; income and statements
   // share this cache and would otherwise keep disagreeing.
@@ -164,6 +172,5 @@ export async function getGuestyReservations(owner: OwnerLike, query: GuestyQuery
     { upsert: true }
   );
 
-  const rows = await applyReservationOverrides(id, normalized);
   return filterProperty(rows, query.property);
 }
