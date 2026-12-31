@@ -3,7 +3,7 @@ import { hasFullYearPropertyProgress, ownerGrossSummaryVisible, ownerReservation
 import crypto from "crypto";
 import { isLora12014, isMike20427, isMikePestRange, ownerSchedule } from "@/lib/reporting/owner-schedule";
 import type { AppSettings, CalculatedReservation, ExpenseLike, NormalizedReservation, OwnerLike, PropertyLike, ReportKey } from "@/lib/types";
-import { calculateReservation, guestCleaningFare, usesPayoutNet, pmcPercent, pmcRateLabel } from "@/lib/reporting/formulas";
+import { calculateReservation, cleaningDeduction, usesPayoutNet, pmcPercent, pmcRateLabel } from "@/lib/reporting/formulas";
 import { datedCleaningCost } from "@/lib/reporting/cleaning-costs";
 import { griAssignedProperties, ownerPortalProperties, ownerStatementAssignedProperties, reportPropertyChoices, sameProperty } from "@/lib/reporting/report-options";
 import { creditedLock, creditedRecurring } from "./approved-closeouts";
@@ -1154,7 +1154,7 @@ function eranMonthlyLines(rows: CalculatedReservation[], summary: Record<string,
   const line = (label: string, amount: number, subtotal = false) =>
     `<div${subtotal ? ' class="statement-monthly-total"' : ""}><dt>${label}</dt><dd>${formatMoney(amount / 100)}</dd></div>`;
   const gross = sum(row => row.grossPayout);
-  const cleaning = sum(guestCleaningFare);
+  const cleaning = sum(row => cleaningDeduction(row, row.cleaning));
   const taxes = sum(row => row.taxes);
   const booking = sum(row => row.websiteVrboFee);
   const cards = sum(row => row.feeCreditCard);
@@ -1171,7 +1171,7 @@ function eranMonthlyLines(rows: CalculatedReservation[], summary: Record<string,
     ? line(Math.abs(value) === 1 ? "Rounding adjustment" : label, value) : "";
   return '<dl class="payout-statement-lines">' +
     line("Gross Payout", gross) +
-    line("Guest Cleaning Fees", -cleaning) +
+    line(guests.some(row => row.checkIn.startsWith("2026-")) ? "Cleaning Deduction ($500 cap per stay)" : "Cleaning Deduction", -cleaning) +
     line("Accommodation Taxes", -taxes) +
     line("Vrbo / Direct Booking Fees", -booking) +
     line("Credit Card Processing Fees", -cards) +

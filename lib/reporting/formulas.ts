@@ -26,9 +26,9 @@ function findCleaningCap(row: NormalizedReservation, owner: OwnerLike, settings:
   return caps.find((cap) => !cap.property || cap.property.toLowerCase() === row.property.toLowerCase());
 }
 
-// Guest cleaning is part of the platform payout. The owner's cleaning price
-// is a separate draft charge and can be capped or manually negotiated.
-export function guestCleaningFare(row: NormalizedReservation) {
+// In 2026 Eran uses the same capped cleaning for net accommodation and billing.
+export function cleaningDeduction(row: NormalizedReservation, billed: number) {
+  if (row.checkIn.startsWith("2026-")) return billed;
   return lower(row.status).includes("cancel") ? 0 : Math.max(0, row.cleaningFare);
 }
 
@@ -37,14 +37,14 @@ export function usesPayoutNet(owner: OwnerLike, checkIn: string) {
 }
 
 export function cleaningFee(row: NormalizedReservation, owner: OwnerLike, settings: AppSettings) {
-  if (row.manualCleaningFare != null) return row.manualCleaningFare;
+  const limit = ownerReservationGrossVisible(owner) && row.checkIn.startsWith("2026-") ? 500 : Infinity;
+  if (row.manualCleaningFare != null) return Math.min(row.manualCleaningFare, limit);
   if (lower(row.status).includes("cancel")) return 0;
   if (/^eran maron$/i.test(owner.name.trim()) && row.checkIn >= "2027-01-01") return 600;
   let cleaning = row.cleaningFare;
   const cap = findCleaningCap(row, owner, settings);
   if (cap) cleaning = Math.min(cleaning, cap.maxAmount);
-  if (usesPayoutNet(owner, row.checkIn)) cleaning = Math.min(cleaning, 500);
-  return Math.max(0, cleaning);
+  return Math.max(0, Math.min(cleaning, limit));
 }
 
 export function websiteVrboFee(
@@ -112,7 +112,7 @@ export function netAccommodationDraft(
 
   // Payout already includes refunds and discounts. Do not reverse them.
   if (usesPayoutNet(owner, row.checkIn)) {
-    return Math.max(0, grossPayout(row) - guestCleaningFare(row) - taxes(row) - websiteFee - row.feeCreditCard);
+    return Math.max(0, grossPayout(row) - cleaningDeduction(row, cleaningFee(row, owner, settings)) - taxes(row) - websiteFee - row.feeCreditCard);
   }
 
   const net =

@@ -1639,14 +1639,14 @@ it("reconciles Eran's post-refund payout separately from capped cleaning and the
   ];
   for (const calculationSource of ["reports", "portal"] as const) {
     const report = buildOwnerReport(owner, rows, [], settings, { reportKey: "statement", month: 12, year: 2026, calculationSource, lockedMonths: [] });
-    close(report.summary.netAccommodation, 3426.29);
-    close(report.summary.pmc, 411.1548);
-    close(report.summary.draftDue, 1961.1548);
+    close(report.summary.netAccommodation, 3526.29);
+    close(report.summary.pmc, 423.1548);
+    close(report.summary.draftDue, 1973.1548);
     const ach = buildSummaryReport([owner], new Map([["eran", rows]]), new Map(), settings,
       { reportKey: "summary", summaryView: "ach", year: 2026, month: 12, calculationSource });
-    assert.equal(ach.instructions?.[0].amount, 196115);
+    assert.equal(ach.instructions?.[0].amount, 197315);
     const copy = monthlyOwnerCopy(report.html, owner);
-    assert.match(copy, /Gross Payout<\/dt><dd>\$5,176.29.*Guest Cleaning Fees<\/dt><dd>-\$1,600.00.*Accommodation Taxes<\/dt><dd>-\$90.00.*Direct Booking Fees<\/dt><dd>-\$50.00.*Processing Fees<\/dt><dd>-\$10.00.*Net Accommodation<\/dt><dd>\$3,426.29.*Cleaning Charged to Owner<\/dt><dd>-\$1,500.00/s);
+    assert.match(copy, /Gross Payout<\/dt><dd>\$5,176.29.*Cleaning Deduction \(\$500 cap per stay\)<\/dt><dd>-\$1,500.00.*Accommodation Taxes<\/dt><dd>-\$90.00.*Direct Booking Fees<\/dt><dd>-\$50.00.*Processing Fees<\/dt><dd>-\$10.00.*Net Accommodation<\/dt><dd>\$3,526.29.*Cleaning Charged to Owner<\/dt><dd>-\$1,500.00/s);
     assert.equal(checkStatementCopy(copy, report.summary, true, [], 2026, 12), undefined);
   }
 });
