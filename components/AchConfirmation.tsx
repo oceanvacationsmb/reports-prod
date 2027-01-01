@@ -2,7 +2,7 @@
 
 import { AchReturn } from "./AchReturn";
 import { useRef, useState } from "react";
-import { validEffectiveDate, validProcessingDate, keyOf, periodKey, type Review, type Instruction } from "@/lib/reporting/ach-records";
+import { keyOf, periodKey, type Review, type Instruction } from "@/lib/reporting/ach-records";
 
 const money = (cents: number) => (cents / 100).toLocaleString("en-US", { style: "currency", currency: "USD" });
 
@@ -25,40 +25,6 @@ export function AchConfirmation({ review, onSave, refresh }: {
   const nextEnd = new Date(Date.UTC(review.year, review.month + 1, 0)).toISOString().slice(0, 10);
   const total = (kind: Instruction["kind"]) => money(selected.reduce((sum, line) =>
     sum + (line.kind === kind ? line.amount : 0), 0));
-
-  async function previewBatch(file: File) {
-    setError("");
-    setKeys([]);
-    setEffective(""); setDate("");
-    setBusy(true);
-    try {
-      if (file.size > 100000) throw new Error("Choose a small ACH batch file.");
-      const data = JSON.parse(await file.text());
-      if (data.period !== period ||
-          !Array.isArray(data.rows) || !data.rows.length) throw new Error("Check the file format and statement month.");
-      const normalize = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, "");
-      const matches = data.rows.map((row: Instruction, index: number) => {
-        const found = eligible.filter(line => (!line.exportHold || line.exportHold === "Pending at bank") &&
-          normalize(line.name) === normalize(row.name) && line.kind === row.kind && line.amount === row.amount &&
-          (!row.account || normalize(line.account || "") === normalize(row.account)));
-        if (found.length !== 1) throw new Error("Check row " + (index + 1) + " against current instructions and history. Nothing selected.");
-        return keyOf(found[0]);
-      });
-      if (new Set(matches).size !== matches.length) throw new Error("Duplicate entry. Nothing selected.");
-      if (data.effective !== undefined && (!data.processed || typeof data.effective !== "string" ||
-          !validEffectiveDate(data.effective, data.processed, review.year, review.month))) {
-        throw new Error("Check the effective date. Nothing selected.");
-      }
-      if (data.processed) {
-        if (!validProcessingDate(data.processed, period, review.today)) throw new Error("Check the bank processing date. Nothing selected.");
-        setDate(data.processed);
-        setEffective(data.effective || "");
-      }
-      setKeys(matches);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Check the batch file.");
-    } finally { setBusy(false); }
-  }
 
   async function confirm() {
     if (!date || !selected.length || busy) return;
@@ -107,12 +73,6 @@ export function AchConfirmation({ review, onSave, refresh }: {
           Check each recipient against the December bank batch before saving. The earlier closeout and ACH instructions differed.
         </p>}
         <fieldset disabled={busy} style={{ border: 0, padding: 0, minWidth: 0 }}>
-          <label>Load processed ACH (.json)<input type="file" accept=".json" onChange={event => {
-            const file = event.target.files?.[0];
-            event.target.value = "";
-            if (file) void previewBatch(file);
-          }} /></label>
-          <p>Loading a batch selects matching statement rows for review. Verify the processing date and totals before confirming.</p>
           <label>{effective ? "Submission date" : "Bank processing date"}<input type="date" required min={period + "-01"} max={review.today}
             value={date} onChange={e => setDate(e.target.value)} /></label>
           <label>Bank effective date (optional, following month)<input type="date"
