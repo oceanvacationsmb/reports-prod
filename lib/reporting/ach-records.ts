@@ -4,18 +4,18 @@ import { forStatement, dateValue, type AnnualAchEntry } from "./annual-source-im
 export type Instruction = {
   ownerId: string; account: string; name: string; amount: number; kind: "draft" | "payout"; exportHold?: string;
 };
-export type Recorded = Instruction & { processed: string; by: string; recordedAt: Date; bankId?: string;
+export type Recorded = Instruction & { effective?: string; processed: string; by: string; recordedAt: Date; bankId?: string;
   reversal?: { returned: string; reason: string; returnedAt: Date; returnedBy: string } };
 export type ReturnInput = { id: string; returned: string; reason: string; confirmed: true };
 export type CancelInput = { id: string; period: string; reason: string; confirmed: true };
 export type Cancellation = { original: Recorded; reason: string; cancelledAt: Date; cancelledBy: string };
-export type History = Instruction & { id: string; cancelled?: string; imported?: boolean; processed: string; returned?: string; reason?: string };
+export type History = Instruction & { effective?: string; id: string; cancelled?: string; imported?: boolean; processed: string; returned?: string; reason?: string };
 export function paymentId(row: Recorded) {
   return row.bankId || keyOf(row) + ":" + row.recordedAt.toISOString();
 }
 export function historyRow(row: Recorded): History {
   const { ownerId, name, account, amount, kind, processed } = row;
-  return { ownerId, name, account, amount, kind, processed, id: paymentId(row), imported: !!row.bankId,
+  return { ownerId, name, account, amount, kind, processed, effective: row.effective, id: paymentId(row), imported: !!row.bankId,
     returned: row.reversal?.returned, reason: row.reversal?.reason };
 }
 
@@ -53,6 +53,12 @@ export function validProcessingDate(date: string, period: string, today: string)
     Number.isFinite(Date.parse(date)) && new Date(date).toISOString().slice(0, 10) === date;
 }
 
+// A submitted batch may close a statement before its bank effective date.
+export function validEffectiveDate(effective: string, submitted: string, year: number, month: number) {
+  const next = new Date(Date.UTC(year, month, 1)).toISOString().slice(0, 7);
+  return validProcessingDate(effective, next, next + "-31") && effective >= submitted;
+}
+
 // Replace one matching bank row per confirmation, including a scheduled row
 // that settled on a different day. Keep separate equal-value split payments.
 export function mergedAch(ownerId: string, bank: AnnualAchEntry[], batches: Batch[]) {
@@ -61,14 +67,14 @@ export function mergedAch(ownerId: string, bank: AnnualAchEntry[], batches: Batc
   for (const batch of batches) {
     for (const row of batch.payments) {
       if (row.ownerId !== ownerId) continue;
-      const [year, month, day] = row.processed.split("-");
+      const [year, month, day] = (row.effective || row.processed).split("-");
       const date = [month, day, year].join("/");
       const timestamp = dateValue(date);
       const match = (e: AnnualAchEntry) => e.amount === row.amount && e.kind === row.kind;
       let i = remaining.findIndex(e => match(e) && e.timestamp === timestamp);
       if (i < 0) i = remaining.findIndex(e => match(e) && e.pending && forStatement(e, batch.year, batch.month));
       if (i >= 0) remaining.splice(i, 1);
-      manual.push({ ...(row.reversal ? { returned: row.reversal.returned } : {}), date, timestamp, amount: row.amount, kind: row.kind, pending: false, statementPeriod: batch._id, cleaningSplit: row.account === cleaningAccount });
+      manual.push({ ...(row.effective ? { submitted: row.processed } : {}), ...(row.reversal ? { returned: row.reversal.returned } : {}), date, timestamp, amount: row.amount, kind: row.kind, pending: false, statementPeriod: batch._id, cleaningSplit: row.account === cleaningAccount });
     }
   }
   return [...remaining, ...manual];

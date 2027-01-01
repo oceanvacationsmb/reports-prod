@@ -2,7 +2,7 @@ import { cleaningAccount } from "@/lib/eran-cleaning";
 import type { OwnerLike } from "@/lib/types";
 import { connectDb } from "@/lib/db";
 import { nyCalendarToday } from "@/lib/owner-request-dates";
-import { cancelRecording, type CancelInput, historyRow, paymentId, importedPayments, recordReturn, type ReturnInput, mergedAch, periodKey, reviewedLines, verifiedSelection, type Batch, type Instruction, type Review } from "@/lib/reporting/ach-records";
+import { validEffectiveDate, cancelRecording, type CancelInput, historyRow, paymentId, importedPayments, recordReturn, type ReturnInput, mergedAch, periodKey, reviewedLines, verifiedSelection, type Batch, type Instruction, type Review } from "@/lib/reporting/ach-records";
 import type { AnnualAchEntry } from "@/lib/reporting/annual-source-import";
 import { readAnnualSource } from "@/lib/annual-source-store";
 import { LockedStatement, Owner, User } from "@/lib/models";
@@ -34,7 +34,8 @@ async function ledger() {
 export async function loadAnnualAchEntries(year: number, owners: ImportOwner[]): Promise<Record<string, AnnualAchEntry[]>> {
   const [bank, batches] = await Promise.all([
     bankEntries(year, owners),
-    (await ledger()).find({ $or: [{ year }, { "payments.processed": { $regex: "^" + year + "-" } }],
+    (await ledger()).find({ $or: [{ year }, { "payments.processed": { $regex: "^" + year + "-" } },
+      { "payments.effective": { $regex: "^" + year + "-" } }],
       "payments.ownerId": { $in: owners.map(o => o._id) } }).toArray()
   ]);
   if (!batches.length) return bank;
@@ -43,7 +44,7 @@ export async function loadAnnualAchEntries(year: number, owners: ImportOwner[]):
 }
 
 export async function reviewAch(year: number, month: number, ownerId: string | undefined, owners: (ImportOwner & Pick<OwnerLike, "cleaningPaymentConfirmations">)[],
-  lines: Instruction[], adminId: string, confirmation?: { processed: string; selected: Instruction[] }, reversal?: ReturnInput | CancelInput): Promise<Review> {
+  lines: Instruction[], adminId: string, confirmation?: { effective?: string; processed: string; selected: Instruction[] }, reversal?: ReturnInput | CancelInput): Promise<Review> {
   const collection = await ledger();
   const _id = periodKey(year, month);
   const [batch, bank] = await Promise.all([collection.findOne({ _id }), bankEntries(year, owners)]);
@@ -101,12 +102,12 @@ export async function reviewAch(year: number, month: number, ownerId: string | u
     return { ...review, lines: [], history: [] };
   }
   if (!confirmation) return review;
-  const { processed, selected } = confirmation;
+  const { processed, selected, effective } = confirmation;
   const verified = verifiedSelection(review, selected, processed);
-  if (!verified) throw Object.assign(new Error("Check the processing date and refresh the ACH instructions. No entries saved."), { status: 409 });
+  if (!verified || (effective !== undefined && !validEffectiveDate(effective, processed, year, month))) throw Object.assign(new Error("Check the processing date and refresh the ACH instructions. No entries saved."), { status: 409 });
   const recordedAt = new Date();
   const payments = verified.map(({ ownerId, name, account, amount, kind }) =>
-    ({ ownerId, name, account, amount, kind, processed, recordedAt, by: adminId }));
+    ({ ownerId, name, account, amount, kind, processed, ...(effective ? { effective } : {}), recordedAt, by: adminId }));
   // A single atomic write for the selection. A concurrent confirmation invalidates this review.
   const conflict = () => Object.assign(new Error("Payments changed. Reload the instructions before confirming again."), { status: 409 });
   try {

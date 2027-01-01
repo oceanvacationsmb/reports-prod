@@ -76,6 +76,7 @@ const schema = z.object({
   returnAch: z.object({ id: z.string().min(1).max(300), reason: z.string().trim().min(1).max(300),
     returned: z.string().length(10), confirmed: z.literal(true) }).optional(),
   recordAch: z.object({
+    effective: z.string().length(10).optional(),
     processed: z.string().length(10),
     selected: z.array(z.object({
       ownerId: z.string().min(1).max(64), account: z.string().max(100), name: z.string().max(300),

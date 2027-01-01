@@ -2802,11 +2802,11 @@ export function DashboardApp({ user }: { user: SessionUser }) {
                 annualBatchRequestId.current++;
                 setAnnualBatch(undefined);
                 return runReport({ preservePosition: true });
-              }} onSave={async (processed, selected) => {
+              }} onSave={async (processed, selected, effective) => {
                 const { year, month, ownerId } = currentReport.achReview!;
                 const result = await api<{ report: ReportResponse }>("/api/reports", {
                   method: "POST", body: JSON.stringify({ reportKey: "summary", summaryView: "ach",
-                    year, month, ownerId, recordAch: { processed, selected } })
+                    year, month, ownerId, recordAch: { processed, selected, effective } })
                 });
                 if (!result.report.achReview) throw new Error("Reload the report to verify payment status.");
                 setCurrentReport(old => old === currentReport ? result.report : old);
