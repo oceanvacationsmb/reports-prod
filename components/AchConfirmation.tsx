@@ -2,7 +2,7 @@
 
 import { AchReturn } from "./AchReturn";
 import { useRef, useState } from "react";
-import { keyOf, periodKey, type Review, type Instruction } from "@/lib/reporting/ach-records";
+import { validProcessingDate, keyOf, periodKey, type Review, type Instruction } from "@/lib/reporting/ach-records";
 
 const money = (cents: number) => (cents / 100).toLocaleString("en-US", { style: "currency", currency: "USD" });
 
@@ -22,6 +22,35 @@ export function AchConfirmation({ review, onSave, refresh }: {
   const period = periodKey(review.year, review.month);
   const total = (kind: Instruction["kind"]) => money(selected.reduce((sum, line) =>
     sum + (line.kind === kind ? line.amount : 0), 0));
+
+  async function previewBatch(file: File) {
+    setError("");
+    setKeys([]);
+    setDate("");
+    setBusy(true);
+    try {
+      if (file.size > 100000) throw new Error("Choose a small ACH batch file.");
+      const data = JSON.parse(await file.text());
+      if (data.period !== period ||
+          !Array.isArray(data.rows) || !data.rows.length) throw new Error("Check the file format and statement month.");
+      const normalize = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, "");
+      const matches = data.rows.map((row: Instruction, index: number) => {
+        const found = eligible.filter(line => (!line.exportHold || line.exportHold === "Pending at bank") &&
+          normalize(line.name) === normalize(row.name) && line.kind === row.kind && line.amount === row.amount &&
+          (!row.account || normalize(line.account || "") === normalize(row.account)));
+        if (found.length !== 1) throw new Error("Check row " + (index + 1) + " against current instructions and history. Nothing selected.");
+        return keyOf(found[0]);
+      });
+      if (new Set(matches).size !== matches.length) throw new Error("Duplicate entry. Nothing selected.");
+      if (data.processed) {
+        if (!validProcessingDate(data.processed, period, review.today)) throw new Error("Check the bank processing date. Nothing selected.");
+        setDate(data.processed);
+      }
+      setKeys(matches);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Check the batch file.");
+    } finally { setBusy(false); }
+  }
 
   async function confirm() {
     if (!date || !selected.length || busy) return;
@@ -70,6 +99,12 @@ export function AchConfirmation({ review, onSave, refresh }: {
           Check Yen and GTI against the bank before recording December. The earlier closeout and ACH instructions differed.
         </p>}
         <fieldset disabled={busy} style={{ border: 0, padding: 0, minWidth: 0 }}>
+          <label>Load processed ACH (.json)<input type="file" accept=".json" onChange={event => {
+            const file = event.target.files?.[0];
+            event.target.value = "";
+            if (file) void previewBatch(file);
+          }} /></label>
+          <p>Loading a batch selects matching statement rows for review. Verify the processing date and totals before confirming.</p>
           <label>Bank processing date<input type="date" required min={period + "-01"} max={review.today}
             value={date} onChange={e => setDate(e.target.value)} /></label>
           {!(review.year === 2026 && review.month === 12) && <p><label><input type="checkbox" style={{ width: "auto" }}
@@ -88,7 +123,7 @@ export function AchConfirmation({ review, onSave, refresh }: {
           <p><strong>{selected.length} selected</strong> / Drafts {total("draft")} / Payouts {total("payout")}</p>
           {error && <p role="alert" className="message error">{error}</p>}
           <div className="inline-actions">
-            <button className="secondary-action" type="button" onClick={() => dialog.current?.close()}>Cancel</button>
+            <button className="secondary-action" type="button" disabled={busy} onClick={() => dialog.current?.close()}>Cancel</button>
             <button className="primary-action" type="submit" disabled={!date || !selected.length}>
               {busy ? "Recording..." : "Confirm ACH processed"}</button>
           </div>
